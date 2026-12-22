@@ -359,3 +359,20 @@ test_that("Interrupting parallel resampling stops its workers", {
               nReplicates = 2000L, maxReplicates = 5L)"
   ))
 })
+
+# --- Every resampling replicate runs to completion ---
+
+test_that("Parallel resampling does not cut short its last replicates", {
+  # Each replicate must outlast the main thread's 200 ms poll
+  ds <- make_ts_data(inapplicable.phyData[["Zhu2013"]])
+  Scores <- function(nReplicates) {
+    set.seed(1)
+    TreeSearch:::ts_parallel_resample(
+      ds$contrast, ds$tip_data, ds$weight, ds$levels,
+      nReplicates = nReplicates, nThreads = 2L, maxReplicates = 1L
+    )$scores
+  }
+  # Seeds are drawn per replicate, so a replicate's score should not depend on
+  # whether others are queued behind it
+  expect_equal(Scores(2L), Scores(4L)[1:2])
+})

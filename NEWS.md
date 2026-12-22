@@ -4,6 +4,10 @@
   threads before returning to the prompt. Previously they kept running on
   freed memory, which could crash R.
 
+- `Resample()` with several threads now runs every replicate to completion.
+  Previously the last few searches, up to one per thread, were cut short, so
+  could return suboptimal trees and thus misstate support values.
+
 - `WideSample(effort = 1)` on tree sets too large for a distance matrix
   converts the trees to splits once, rather than once per selected tree,
   when `dist` is a split-based TreeDist distance such as the default

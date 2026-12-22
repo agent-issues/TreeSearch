@@ -761,6 +761,7 @@ std::vector<ResampleResult> parallel_resample(
 
   std::vector<ResampleResult> results(n_replicates);
   std::atomic<int> next_rep(0);
+  std::atomic<int> reps_done(0);
   std::atomic<bool> stop_flag(false);
 
   auto worker = [&](int /*thread_id*/) {
@@ -798,6 +799,7 @@ std::vector<ResampleResult> parallel_resample(
           concavity, params,
           info_amounts_r, info_max_steps, cd_ptr,
           xpiwe, xpiwe_r, xpiwe_max_f, obs_count_r);
+      reps_done.fetch_add(1, std::memory_order_relaxed);
     }
 
     ts::thread_rng = nullptr;
@@ -810,11 +812,12 @@ std::vector<ResampleResult> parallel_resample(
     workers.spawn(worker, t);
   }
 
-  // Main thread polls for interrupt
+  // Main thread polls for interrupt.  Wait until every replicate is finished,
+  // not merely claimed: joining sets stop_flag, which would cut short any
+  // search still in progress.
   while (true) {
     std::this_thread::sleep_for(std::chrono::milliseconds(200));
-    if (next_rep.load(std::memory_order_relaxed) >= n_replicates) break;
-    if (stop_flag.load(std::memory_order_relaxed)) break;
+    if (reps_done.load(std::memory_order_relaxed) >= n_replicates) break;
 
     r_call_with_workers([] { R_CheckUserInterrupt(); });
   }
