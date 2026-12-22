@@ -76,6 +76,10 @@
   all trees in `tree` are identical.  Its documentation no longer states that
   `tree` is used as a starting tree; this has not been the case since searches
   moved from `Morphy()` to `MaximizeParsimony()`.
+- `StepInformation()` returns correct values for characters in which more than
+  32 tokens each occur more than once; steps were previously undercounted.
+  The internal function `mc_fitch_scores()` now reports an error if given
+  negative or missing counts, which could corrupt memory.
 
 - `WideSample(effort = 1)` on tree sets too large for a distance matrix
   converts the trees to splits once, rather than once per selected tree,

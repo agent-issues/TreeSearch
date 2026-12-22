@@ -364,3 +364,57 @@ test_that("Multi-state characters with many tips do not overflow", {
                     TreeTools::LnUnrootedMult(split)) / log(2))
   }
 })
+
+test_that("mc_fitch_scores() rejects invalid counts", {
+  # Regression: a negative count shrank the tip buffer below the number of
+  # entries written to it, causing an out-of-bounds write.
+  expect_error(mc_fitch_scores(c(5L, -1L), 3L), "`state_counts`.*non-negative")
+  expect_error(mc_fitch_scores(c(-1L, 5L), 3L), "`state_counts`.*non-negative")
+  expect_error(mc_fitch_scores(c(5L, NA), 3L), "`state_counts`.*non-negative")
+  expect_error(mc_fitch_scores(rep(.Machine[["integer.max"]], 2), 3L),
+               "too many tips")
+  expect_error(mc_fitch_scores(c(5L, 1L), -1L), "`mcSamples`.*non-negative")
+  expect_error(mc_fitch_scores(c(5L, 1L), NA_integer_),
+               "`mcSamples`.*non-negative")
+})
+
+test_that("mc_fitch_scores() handles degenerate counts", {
+  expect_identical(mc_fitch_scores(integer(0), 3L), integer(3))
+  expect_identical(mc_fitch_scores(1L, 3L), integer(3))
+  expect_identical(mc_fitch_scores(c(0L, 5L), 3L), integer(3))
+  expect_identical(mc_fitch_scores(c(5L, 1L), 0L), integer(0))
+  expect_identical(mc_fitch_scores(c(1L, 1L), 3L), rep(1L, 3))
+
+  # States that do not occur have no effect
+  set.seed(1L); present <- mc_fitch_scores(c(6L, 4L), 50L)
+  set.seed(1L); absent <- mc_fitch_scores(c(6L, rep(0L, 70), 4L), 50L)
+  expect_identical(absent, present)
+})
+
+test_that("mc_fitch_scores() supports any number of states", {
+  # Regression: states beyond the 32nd shared a bit with earlier states.
+  # If each tip has a unique state, every tree requires k - 1 steps.
+  for (k in c(32L, 33L, 40L, 64L, 65L, 130L)) {
+    expect_identical(mc_fitch_scores(rep(1L, k), 5L), rep(k - 1L, 5))
+  }
+
+  # With two paired tokens and the rest unique, the minimum of k - 1 steps is
+  # attained only if the paths joining each pair do not meet, i.e. on the one
+  # in three trees whose induced quartet separates the pairs.
+  k <- 40L
+  set.seed(1L)
+  scores <- mc_fitch_scores(rep(1:2, c(k - 2L, 2L)), 20000L)
+  expect_setequal(scores, c(k - 1L, k))
+  expect_equal(mean(scores == k - 1L), 1 / 3, tolerance = 0.05)
+})
+
+test_that("StepInformation() handles more than 32 repeated tokens", {
+  k <- 40L
+  set.seed(1L)
+  info <- StepInformation(rep(seq_len(k), each = 2L), mcSamples = 5000L)
+  expect_true(all(is.finite(info)))
+  expect_true(all(diff(info) <= 0))
+  expect_equal(names(info)[1], as.character(k - 1L))
+  # Pairs seldom form cherries, so most need an additional step
+  expect_gt(info[["60"]], 1)
+})
