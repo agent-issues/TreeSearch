@@ -1,5 +1,9 @@
 library(shiny)
 library(shinyjs)
+# As global.R: the module calls their functions unqualified
+library(TreeSearch)
+library(TreeTools)
+library(TreeDist)
 
 # Global constants the module needs
 aJiffy <- 42
@@ -374,4 +378,147 @@ test_that("Dropped tips are listed whatever their names contain", {
   for (name in oddNames) {
     expect_match(html, htmltools::htmlEscape(name), fixed = TRUE)
   }
+})
+
+# Data for nine leaves t1..t9; `seed` gives different codings
+support_data <- function(seed, tips = paste0("t", 1:9)) {
+  set.seed(seed)
+  TreeTools::MatrixToPhyDat(matrix(
+    sample(c("0", "1"), length(tips) * 12, replace = TRUE),
+    length(tips), dimnames = list(tips, NULL)
+  ))
+}
+
+test_that("Split support and plot cache follow the dataset", {
+  tree <- TreeTools::PectinateTree(paste0("t", 1:9))
+  first <- support_data(1)
+  second <- support_data(2)
+  r <- make_cons_state(trees = structure(list(tree), class = "multiPhylo"),
+                       treeHash = "support-data", dataset = first,
+                       # As when the plot is drawn before r$dataHash is updated
+                       dataHash = "stale", outgroup = "t1")
+  r$keepNTips <- 9L
+  testServer(
+    consensus_server,
+    args = stub_cons_args(r, AnyTrees = reactive(TRUE),
+                          HaveData = reactive(!is.null(r$dataset)),
+                          tipLabels = reactive(tree$tip.label),
+                          nChars = reactive(12L)),
+    {
+      session$setInputs(
+        outgroup = "t1", neverDrop = character(0), consP = 1, whichTree = 0L,
+        concordance = "qc", mapDisplay = character(0), excludedTip = ""
+      )
+      session$elapse(200)
+      shown <- session$getReturned()$DisplayedTree()
+      expect_equal(concordance(), TreeSearch::QuartetConcordance(shown, first))
+      firstPlot <- output$treePlot$src
+
+      r$dataset <- second
+      session$flushReact()
+      expect_equal(concordance(), TreeSearch::QuartetConcordance(shown, second))
+      expect_false(identical(output$treePlot$src, firstPlot))
+    }
+  )
+})
+
+test_that("Split support is calculated for each cluster's tree", {
+  set.seed(1)
+  trees <- ape::rmtree(6, 9, tip.label = paste0("t", 1:9))
+  dataset <- support_data(1)
+  r <- make_cons_state(trees = trees, treeHash = "support-clusters",
+                       dataset = dataset, outgroup = "t1")
+  r$keepNTips <- 9L
+  args <- stub_cons_args(r, AnyTrees = reactive(TRUE),
+                         HaveData = reactive(TRUE),
+                         tipLabels = reactive(trees[[1]]$tip.label))
+  args$plotFormat <- reactive("clus")
+  # A cluster of one tree has a resolved consensus
+  args$clusterings <- reactive(list(sil = 1, n = 2,
+                                    cluster = c(1, 2, 2, 2, 2, 2)))
+  labelled <- list()
+  testServer(consensus_server, args = args, {
+    modEnv <- environment(consensus_server)
+    assign("LabelSplits", function(tree, labels, ...) {
+      labelled[[length(labelled) + 1L]] <<- list(tree = tree, labels = labels)
+    }, envir = modEnv)
+    on.exit(rm("LabelSplits", envir = modEnv))
+
+    session$setInputs(
+      outgroup = "t1", neverDrop = character(0), consP = 0.5, whichTree = 0L,
+      concordance = "none", mapDisplay = character(0), excludedTip = ""
+    )
+    session$elapse(200)
+    session$setInputs(concordance = "qc")
+    shown <- session$getReturned()$DisplayedTree()
+    expected <- lapply(shown, TreeSearch::QuartetConcordance, dataset)
+    expect_equal(concordance(), expected, ignore_attr = TRUE)
+
+    labelled <<- list()
+    pdf(NULL)
+    session$getReturned()$MainPlot()
+    dev.off()
+    expect_equal(lapply(labelled, `[[`, "tree"), unclass(shown),
+                 ignore_attr = TRUE)
+    expect_equal(lapply(labelled, `[[`, "labels"), lapply(expected, signif, 3),
+                 ignore_attr = TRUE)
+  })
+})
+
+test_that("Split support needs data for the plotted leaves only", {
+  set.seed(1)
+  tree <- ape::rtree(9, tip.label = paste0("t", 1:9))
+  notes <- character(0)
+  modEnv <- environment(consensus_server)
+  oldNotification <- get("Notification", modEnv)
+  assign("Notification", function(ui, ...) notes <<- c(notes, ui),
+         envir = modEnv)
+  on.exit(assign("Notification", oldNotification, envir = modEnv))
+
+  r <- make_cons_state(trees = structure(list(tree, tree, tree),
+                                         class = "multiPhylo"),
+                       treeHash = "support-dropped",
+                       dataset = support_data(1), outgroup = "t1")
+  r$keepNTips <- 7L
+  testServer(
+    consensus_server,
+    args = stub_cons_args(r, AnyTrees = reactive(TRUE),
+                          HaveData = reactive(!is.null(r$dataset)),
+                          tipLabels = reactive(tree$tip.label)),
+    {
+      session$setInputs(
+        outgroup = "t1", neverDrop = character(0), consP = 1, whichTree = 0L,
+        concordance = "qc", mapDisplay = character(0), excludedTip = ""
+      )
+      session$elapse(200)
+      expect_length(DroppedTips(), 2L)
+      shown <- session$getReturned()$DisplayedTree()
+      expected <- TreeSearch::QuartetConcordance(shown, r$dataset)
+      expect_gt(length(expected), 0L)
+      expect_equal(concordance(), expected)
+      expect_length(notes, 0L)
+
+      # No data for a leaf that isn't plotted
+      r$dataset <- r$dataset[setdiff(names(r$dataset), DroppedTips()[1])]
+      session$flushReact()
+      expect_equal(concordance(), expected)
+      expect_length(notes, 0L)
+
+      # No data for a leaf that is
+      r$dataset <- r$dataset[setdiff(names(r$dataset), KeptTips()[1])]
+      session$flushReact()
+      expect_null(concordance())
+      expect_match(notes, paste("no character data for", KeptTips()[1]))
+
+      r$dataset <- NULL
+      session$flushReact()
+      expect_null(concordance())
+      expect_match(notes[2], "Load character data")
+
+      # Frequency among trees doesn't need data
+      session$setInputs(concordance = "p")
+      expect_true(all(concordance() == 1))
+      expect_length(notes, 2L)
+    }
+  )
 })

@@ -1172,7 +1172,7 @@ search_server <- function(id, r, AnyTrees, HaveData, UpdateAllTrees, log_fns) {
     # Dataset change: reset search stats + update timeout default
     ##########################################################################
 
-    observeEvent(r$dataset, {
+    ResetSearchStats <- function() {
       r$searchTotalHits <- 0L
       r$searchTotalReps <- 0L
       r$searchReplicateScores <- numeric(0)
@@ -1187,6 +1187,17 @@ search_server <- function(id, r, AnyTrees, HaveData, UpdateAllTrees, log_fns) {
       profileDataset(NULL)
       profileDataHash(NULL)
       profilePrepHash(NULL)
+      # UpdateData() displayed the results before these values were reset
+      DisplayTreeScores()
+    }
+
+    # No dataset remains if a file could not be read
+    observeEvent(is.null(r$dataset), {
+      if (is.null(r$dataset)) ResetSearchStats()
+    }, ignoreInit = TRUE)
+
+    observeEvent(r$dataset, {
+      ResetSearchStats()
       nTip <- length(r$dataset)
       nChar <- sum(attr(r$dataset, "weight", exact = TRUE))
       defaultTimeout <- max(1L, min(15L, ceiling(nTip * nChar / 20000L)))
