@@ -198,7 +198,6 @@ importFrom(TreeTools,
 )
 importFrom(abind,abind)
 importFrom(ape,
-  keep.tip,
   nodelabels,
   plot.phylo,
   read.nexus,

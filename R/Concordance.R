@@ -866,7 +866,6 @@ MutualClusteringConcordance <- function(tree, dataset) {
 #'   - `"quartet"`: each resolved quartet counts once,
 #'     analogous to the site concordance factor \insertCite{Minh2020}{TreeSearch}.
 #' @references \insertAllCited{}
-#' @importFrom ape keep.tip
 #' @importFrom cli cli_progress_bar cli_progress_update
 #' @importFrom utils combn
 #' @importFrom TreeTools as.Splits PhyDatToMatrix TipLabels
@@ -1509,7 +1508,7 @@ SharedPhylogeneticConcordance <- function(tree, dataset) {
     if (.NoLeaves(char)) {
       return(blankRet)
     }
-    trimmed <- lapply(splits, keep.tip, TipLabels(char))
+    trimmed <- lapply(splits, KeepTip, TipLabels(char))
     cbind(mi = SharedPhylogeneticInfo(char, trimmed),
           possible = ClusteringInfo(trimmed))
   }, matrix(NA_real_, length(splits), 2)), dims = 2)
