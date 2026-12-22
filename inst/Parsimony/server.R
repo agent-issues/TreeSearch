@@ -192,7 +192,8 @@ server <- function(input, output, session) {
     lastFile      = LastFile,
     mainPlot      = co$MainPlot,
     rCode         = co$RCode,
-    saveDetails   = saveDetails
+    saveDetails   = saveDetails,
+    plottedTree   = co$DisplayedTree
   )
   references_server("refs", weighting = se$weighting)
   

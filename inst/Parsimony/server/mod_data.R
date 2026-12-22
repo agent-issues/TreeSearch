@@ -390,6 +390,7 @@ data_server <- function(id, r, parent_session, callbacks, log_fns) {
         fileInput <- input$dataFile
         r$dataset <- NULL
         r$chars <- NULL
+        r$charNotes <- NULL # Not every format has notes to replace these
         if (is.null(fileInput)) {
           Notification(type = "error", "No data file selected")
           return("No data file selected.")
@@ -734,7 +735,12 @@ data_server <- function(id, r, parent_session, callbacks, log_fns) {
     observeEvent(input$readxlSkip, UpdateData(), ignoreInit = TRUE)
     observeEvent(input$readxlSkipCols, UpdateData(), ignoreInit = TRUE)
 
-    observeEvent(r$dataset, {
+    # ignoreNULL: `r$dataset` becomes NULL if a file could not be read
+    observeEvent(r$dataset, ignoreNULL = FALSE, {
+      if (is.null(r$dataset)) {
+        r$dataHash <- NULL
+        return()
+      }
       r$dataHash <- rlang::hash(r$dataset)
       # Clear stale trees only when they are incompatible with the new dataset.
       # UpdateData() may call UpdateAllTrees() *before* this observer fires, so

@@ -17,6 +17,24 @@
   in the selected range, with a notification saying so, and errors that arise
   while processing loaded trees are now shown instead of ending the session.
 
+- `EasyTrees()` saves the tree shown on screen. "Save plot" as Newick or Nexus
+  could write a previously viewed tree instead, when returning to a plot that
+  had already been drawn.
+
+- "Never drop" in `EasyTrees()` no longer removes additional taxa from the
+  consensus: protected taxa were left out of the number of taxa to show.
+
+- `EasyTrees()` lists dropped tips when more than one is dropped; the list
+  previously failed to appear.
+
+- `EasyTrees()` no longer shows results from the previous dataset once new data
+  are loaded: split support values, character notes and "runs hit best score"
+  are now updated or cleared.
+
+- `EasyTrees()` shows split support on each cluster's consensus tree, and on
+  trees from which taxa have been dropped, where it is calculated from the
+  remaining taxa. A message explains when a measure cannot be calculated.
+
 - C++ code no longer executes the x86 POPCNT instruction on CPUs that lack
   it, which crashed R with "illegal operation" on some virtual machines
   (ms609/TreeTools#287). Requires TreeTools > 2.4.1.

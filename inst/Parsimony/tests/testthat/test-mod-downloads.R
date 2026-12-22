@@ -9,7 +9,6 @@ make_args <- function() {
   stub_state <- reactiveValues(
     allTrees    = NULL,
     trees       = NULL,
-    plottedTree = NULL,
     dataFiles   = 0L,
     excelFiles  = 0L,
     treeFiles   = 0L
@@ -29,7 +28,8 @@ make_args <- function() {
     rCode         = reactive(c("# placeholder", "", "# line3", "# line4",
                                "# - pkg ver1",  "# - pkg ver2", "# - pkg ver3",
                                "# - pkg ver4",  "# - pkg ver5")),
-    saveDetails   = reactive(list(fileName = "TestFile", title = "Test", asp = 1))
+    saveDetails   = reactive(list(fileName = "TestFile", title = "Test", asp = 1)),
+    plottedTree   = reactive(NULL)
   )
 }
 
@@ -68,17 +68,25 @@ test_that("savePlotZip testmode: filename uses saveDetails and content is writte
   })
 })
 
-test_that("savePlotNwk and savePlotNex use state$plottedTree", {
+test_that("savePlotNwk and savePlotNex save the current plottedTree()", {
   library(ape)
   args <- make_args()
-  args$state$plottedTree <- rtree(5)
+  current <- reactiveVal(rtree(5))
+  args$plottedTree <- current
 
   testServer(downloads_server, args = args, {
     nwk_path <- output$savePlotNwk
     expect_true(file.exists(nwk_path))
     expect_equal(basename(nwk_path), "TreeSearch-consensus.nwk")
-    recovered <- read.tree(nwk_path)
-    expect_equal(Ntip(recovered), 5L)
+    expect_equal(Ntip(read.tree(nwk_path)), 5L)
+    expect_equal(Ntip(read.nexus(output$savePlotNex)), 5L)
+  })
+
+  # One tree per cluster
+  current(c(rtree(6), rtree(6)))
+  testServer(downloads_server, args = args, {
+    expect_equal(length(read.tree(output$savePlotNwk)), 2L)
+    expect_equal(length(read.nexus(output$savePlotNex)), 2L)
   })
 })
 

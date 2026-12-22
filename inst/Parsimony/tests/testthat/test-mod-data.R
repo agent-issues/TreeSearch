@@ -522,3 +522,38 @@ test_that("Repeated taxa in Nexus files prompt a warning", {
   expect_length(upload_nexus(rows[-3])$warnings, 0)
   expect_length(upload_nexus(rows[-3], nTax = NULL)$warnings, 0)
 })
+
+test_that("Loading new data clears notes and hash from the old", {
+  matrixLines <- c("t1 0011", "t2 0011", "t3 0101", "t4 1100", "t5 1100")
+  tntFile <- tempfile(fileext = ".tnt")
+  junkFile <- tempfile(fileext = ".txt")
+  on.exit(unlink(c(tntFile, junkFile)))
+  writeLines(c("xread", "4 5", matrixLines, ";", "proc /;"), tntFile)
+  writeLines("this is not a data file", junkFile)
+
+  r <- make_data_state(readTreeFile = NULL)
+  shiny::testServer(
+    data_server,
+    args = list(r = r, parent_session = shiny::MockShinySession$new(),
+                callbacks = stub_callbacks, log_fns = stub_log_fns),
+    {
+      session$setInputs(nTree = 1L, dataSource = "file")
+      session$setInputs(dataSource = "Sun2018")
+      expect_gt(length(r$charNotes), 0L)
+      sunHash <- r$dataHash
+      expect_false(is.null(sunHash))
+
+      session$setInputs(dataSource = "file")
+      session$setInputs(dataFile = data.frame(name = "new.tnt",
+                                              datapath = tntFile))
+      expect_length(r$dataset, 5L)
+      expect_null(r$charNotes)
+      expect_equal(r$dataHash, rlang::hash(r$dataset))
+
+      session$setInputs(dataFile = data.frame(name = "junk.txt",
+                                              datapath = junkFile))
+      expect_null(r$dataset)
+      expect_null(r$dataHash)
+    }
+  )
+})
