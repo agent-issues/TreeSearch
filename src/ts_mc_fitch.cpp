@@ -12,6 +12,22 @@ extern "C" {
 
 using namespace Rcpp;
 
+// Seed for one stream of the random-tree generator, determined by the
+// character alone (32-bit FNV-1a over the state counts).  `basis` separates the
+// two streams.
+static uint32_t character_seed(const IntegerVector& state_counts,
+                               uint32_t basis) {
+  uint32_t h = basis;
+  for (int i = 0; i < state_counts.size(); ++i) {
+    uint32_t v = static_cast<uint32_t>(state_counts[i]);
+    for (int byte = 0; byte < 4; ++byte) {
+      h = (h ^ (v & 0xffu)) * 16777619u;
+      v >>= 8;
+    }
+  }
+  return h;
+}
+
 //' Monte Carlo Fitch scores for a single character
 //'
 //' Generates `mcSamples` random trees and scores each with a Fitch parsimony
@@ -24,23 +40,34 @@ using namespace Rcpp;
 //'   the number of tips (n).  For example, `c(13, 13, 12)` defines a
 //'   3-state character with 38 tips.
 //' @param mcSamples Number of random trees to generate and score.
+//' @param fixedSeed Logical.  If `FALSE`, trees are drawn using R's random
+//'   number stream, so vary between calls unless [set.seed()] is used.
+//'   If `TRUE`, the seed is derived from `state_counts`: the same character
+//'   always meets the same trees, and R's random number stream is not advanced.
 //' @return Integer vector of length `mcSamples` containing the Fitch parsimony
 //'   score (number of state changes) for each random tree.
 //' @keywords internal
 //' @export
 // [[Rcpp::export]]
-IntegerVector mc_fitch_scores(IntegerVector state_counts, int mcSamples) {
+IntegerVector mc_fitch_scores(IntegerVector state_counts, int mcSamples,
+                              bool fixedSeed = false) {
   int k = state_counts.size();
   int n = 0;
   for (int i = 0; i < k; i++) n += state_counts[i];
   if (n < 2) return IntegerVector(mcSamples, 0);
 
-  // Seed the random-tree MWC generator from R's RNG so that profile parsimony
-  // (whose Monte Carlo information estimate scores random trees via this path)
-  // is reproducible under set.seed().  The Rcpp wrapper has already established
-  // an RNGScope, so R's RNG state is loaded; draw two non-zero 32-bit seeds.
-  unsigned long zs = 1UL + static_cast<unsigned long>(R::unif_rand() * 4294967294.0);
-  unsigned long ws = 1UL + static_cast<unsigned long>(R::unif_rand() * 4294967294.0);
+  // A character's profile must not depend on when it is computed, or trees
+  // scored in separate calls could not be compared: StepInformation() therefore
+  // requests `fixedSeed`.  Otherwise draw two non-zero 32-bit seeds from R's RNG
+  // (whose state the Rcpp wrapper's RNGScope has loaded).
+  unsigned long zs, ws;
+  if (fixedSeed) {
+    zs = character_seed(state_counts, 2166136261u);
+    ws = character_seed(state_counts, 521288629u);
+  } else {
+    zs = 1UL + static_cast<unsigned long>(R::unif_rand() * 4294967294.0);
+    ws = 1UL + static_cast<unsigned long>(R::unif_rand() * 4294967294.0);
+  }
   seed_random_tree(zs, ws);
 
   // Build tip state bitmasks: one bit per state

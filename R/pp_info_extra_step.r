@@ -17,9 +17,7 @@
 #' When the Maddison & Slatkin computation would be infeasible (exponential
 #' in the number of tips for a given number of tokens), behaviour depends on
 #' the `approx` argument.  With `"auto"` (default), the exact solver is used
-#' where feasible and the Monte Carlo approximation is used otherwise; the
-#' exact solver is allowed a time budget of `maxSeconds`, past which the
-#' calculation falls back to the Monte Carlo approximation.
+#' where feasible and the Monte Carlo approximation is used otherwise.
 #' With `"mc"`, the Monte Carlo approximation is always used.
 #' The MC approximation computes the exact
 #' minimum-steps probability analytically, uses random trees for the
@@ -29,8 +27,24 @@
 #' beyond ~27 tips, 4-state beyond ~13 tips, and 5-state beyond
 #' ~9 tips trigger the approximation.
 #' With `"exact"`, the full Maddison & Slatkin recursion is forced regardless
-#' of the feasibility gate (may be very slow for large or complex
-#' characters), still subject to `maxSeconds`.
+#' of the feasibility gate.  This may take a minute or so per character;
+#' characters too large for the solver's memory are approximated, with a warning.
+#'
+#' @section Repeatability:
+#' The result depends only on the number of leaves with each token, `approx` and
+#' `mcSamples`.  In particular, the Monte Carlo approximation always
+#' uses the same random trees for a given character: it is unaffected by, and
+#' does not affect, R's random number stream (see [set.seed()]).
+#' Profile parsimony scores can thus be compared between function calls,
+#' sessions and computers.
+#'
+#' Repeatable does not mean exact.  An approximated profile still contains
+#' sampling and interpolation error, which is largest for step counts
+#' that few random trees exhibit.  Changing `mcSamples` selects a different
+#' sample, and so gives an indication of the size of the sampling error.
+#'
+#' Setting a finite `maxSeconds` waives this guarantee, as whether
+#' the exact solver finishes in time depends on the speed of the computer.
 #'
 #' @param char Vector of tokens listing states for the character in question.
 #' @param ambiguousTokens Vector specifying which tokens, if any, correspond to
@@ -42,7 +56,9 @@
 #'   Monte Carlo for large or complex characters (see Details).
 #' @param maxSeconds Non-negative numeric giving the time budget, in seconds,
 #'   allowed to the exact solver (under `"auto"` or `"exact"`) before falling
-#'   back to the Monte Carlo approximation.
+#'   back to the Monte Carlo approximation.  The default, `Inf`, imposes no
+#'   limit; `"auto"` only attempts characters that the solver can complete in a
+#'   few seconds.
 #' @param mcSamples Integer.  Number of random trees used by the MC approximation.
 #'   Larger values improve accuracy but increase computation time.
 #'   Default: 100 000.
@@ -64,7 +80,7 @@
 #' @family profile parsimony functions
 #' @export
 StepInformation <- function(char, ambiguousTokens = c("-", "?"),
-                            approx = c("auto", "mc", "exact"), maxSeconds = 2,
+                            approx = c("auto", "mc", "exact"), maxSeconds = Inf,
                             mcSamples = 1e5L) {
   NIL <- c("0" = 0)
   char <- char[!char %fin% ambiguousTokens]
@@ -89,15 +105,24 @@ StepInformation <- function(char, ambiguousTokens = c("-", "?"),
   nTips <- sum(split)
   method <- match.arg(approx)
   if (!is.numeric(maxSeconds) || length(maxSeconds) != 1L ||
-      is.na(maxSeconds) || !is.finite(maxSeconds) || maxSeconds < 0) {
-    stop("`maxSeconds` must be a non-negative, finite, numeric value.")
+      is.na(maxSeconds) || maxSeconds < 0) {
+    stop("`maxSeconds` must be a single non-negative numeric value.")
   }
 
   # Exact MaddisonSlatkin is only instantiated for k <= 5; larger k always
   # uses MC (bitmask Fitch in mc_fitch_scores supports up to 32 states).
-  # For k <= 5, use partition-aware split_count to decide feasibility.
-  infeasible <- k > 5L || (k >= 3L &&
-    .MSSplitCount(split) > .MS_SC_THRESHOLD[k])
+  # For k <= 5, feasibility is decided from the partition alone, never from
+  # elapsed time, so that a character has the same profile on every machine.
+  infeasible <- k > 5L || (k >= 3L && (
+    .MSSplitCount(split) > .MS_SC_THRESHOLD[k] ||
+      .MSDraws(split) > .MS_MAX_DRAWS[k]))
+  
+  if (identical(method, "exact") && k >= 3L && k <= 5L &&
+      .MSOverflows(split)) {
+    warning("Character too large for exact solution; ",
+            "using Monte Carlo approximation.")
+    method <- "mc"
+  }
   
   if (identical(method, "mc") ||
       (infeasible && !identical(method, "exact"))) {
@@ -172,7 +197,8 @@ StepInformation <- function(char, ambiguousTokens = c("-", "?"),
 
   # 2. MC: generate and score random trees via compiled Fitch downpass.
   #    No R object allocation per tree; ~0.01 ms per tree.
-  mc_scores <- mc_fitch_scores(split, mcSamples)
+  #    A fixed seed gives each character a single, repeatable profile.
+  mc_scores <- mc_fitch_scores(split, mcSamples, fixedSeed = TRUE)
 
   mu_hat <- mean(mc_scores)
   sd_hat <- sd(mc_scores)
@@ -347,7 +373,8 @@ StepInformation <- function(char, ambiguousTokens = c("-", "?"),
 #'   entry 3 = ambiguous state `{1,2}` (binary `011`), and so on.
 #'   Only observed singleton states need non-zero counts; polymorphic entries
 #'   are typically zero.
-#' @param maxSeconds Numeric giving maximum computation time in seconds.
+#' @param maxSeconds Numeric giving maximum computation time in seconds;
+#'   `Inf` imposes no limit.
 #'   `NA` is returned when the budget is exceeded.
 #' 
 #' @return `Carter1()` returns the number of unrooted binary trees on which a

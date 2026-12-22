@@ -4,7 +4,7 @@
 \alias{mc_fitch_scores}
 \title{Monte Carlo Fitch scores for a single character}
 \usage{
-mc_fitch_scores(state_counts, mcSamples)
+mc_fitch_scores(state_counts, mcSamples, fixedSeed = FALSE)
 }
 \arguments{
 \item{state_counts}{Integer vector giving the number of tips in each
@@ -13,6 +13,11 @@ the number of tips (n).  For example, \code{c(13, 13, 12)} defines a
 3-state character with 38 tips.}
 
 \item{mcSamples}{Number of random trees to generate and score.}
+
+\item{fixedSeed}{Logical.  If \code{FALSE}, trees are drawn using R's random
+number stream, so vary between calls unless \code{\link[=set.seed]{set.seed()}} is used.
+If \code{TRUE}, the seed is derived from \code{state_counts}: the same character
+always meets the same trees, and R's random number stream is not advanced.}
 }
 \value{
 Integer vector of length \code{mcSamples} containing the Fitch parsimony

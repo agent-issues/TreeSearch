@@ -165,14 +165,15 @@ BEGIN_RCPP
 END_RCPP
 }
 // mc_fitch_scores
-IntegerVector mc_fitch_scores(IntegerVector state_counts, int mcSamples);
-RcppExport SEXP _TreeSearch_mc_fitch_scores(SEXP state_countsSEXP, SEXP mcSamplesSEXP) {
+IntegerVector mc_fitch_scores(IntegerVector state_counts, int mcSamples, bool fixedSeed);
+RcppExport SEXP _TreeSearch_mc_fitch_scores(SEXP state_countsSEXP, SEXP mcSamplesSEXP, SEXP fixedSeedSEXP) {
 BEGIN_RCPP
     Rcpp::RObject rcpp_result_gen;
     Rcpp::RNGScope rcpp_rngScope_gen;
     Rcpp::traits::input_parameter< IntegerVector >::type state_counts(state_countsSEXP);
     Rcpp::traits::input_parameter< int >::type mcSamples(mcSamplesSEXP);
-    rcpp_result_gen = Rcpp::wrap(mc_fitch_scores(state_counts, mcSamples));
+    Rcpp::traits::input_parameter< bool >::type fixedSeed(fixedSeedSEXP);
+    rcpp_result_gen = Rcpp::wrap(mc_fitch_scores(state_counts, mcSamples, fixedSeed));
     return rcpp_result_gen;
 END_RCPP
 }

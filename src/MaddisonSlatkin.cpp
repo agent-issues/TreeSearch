@@ -926,6 +926,7 @@ class SolverT {
   // and, more importantly, prevents the open-addressing probe_slot() infinite
   // loop that a full table would otherwise cause.
   bool cache_overflow = false;
+  unsigned int n_calls = 0;  // LogPVec calls, to pace interrupt checks
   std::vector<double> bailout_vec;  // filled with NEG_INF at c_size
     
     // Specialized ValidDraws cache
@@ -1157,6 +1158,8 @@ class SolverT {
         cache_overflow = true;
         return bailout_vec;
       }
+      // Callers may waive the time budget, so let the user stop a long run.
+      if ((++n_calls & 0xffff) == 0) Rcpp::checkUserInterrupt();
 
       // --- Base case n == 1 ---
       if (n == 1) {
@@ -1318,16 +1321,17 @@ public:
     // Sized against the worst character `.MS_SC_THRESHOLD` admits to this
     // solver, measured at the entry high-water mark rather than guessed:
     //
-    //   k=5 (2,2,2,2,1) sc=35   logB   142   logPVec  4990
-    //   k=4 (4,3,3,3)   sc=50   logB   305   logPVec  9555
-    //   k=3 (8,7,5)     sc=42   logB   422   logPVec 12047
-    //   k=3 (9,9,9)     sc=75   logB   990   logPVec 27951
+    //   k=5 (2,2,2,2,1) sc=35   logB   142   logPVec  4991
+    //   k=4 (4,3,3,3)   sc=50   logB   305   logPVec  4785
+    //   k=3 (8,7,5)     sc=42   logB   422   logPVec  3017
+    //   k=3 (9,9,9)     sc=75   logB   990   logPVec  6993
     //
     // logPVec_idx previously reserved 4096, so `at_capacity()` bailed on every
     // one of them: the exact solver returned NA and every multistate character
     // the gate admits fell back to Monte Carlo without the caller asking.
     logB_cache.reserve(8192);     // OAFlatMap: capacity 16384, bails above 8192
     logPVec_idx.reserve(32768);   // OAFlatMap: capacity 65536, bails above 32768
+                                  // Keep in sync with `.MS_CAPACITY` in R.
 
     logRD_cache.reserve(1024);
     validDraws_cache.reserve(256);
@@ -1657,8 +1661,8 @@ static double logCarter1_cpp(int m, int a, int b) {
 // [[Rcpp::export]]
 NumericVector MaddisonSlatkin(IntegerVector steps, IntegerVector states,
                               double maxSeconds = 2.0) {
-  if (!std::isfinite(maxSeconds) || maxSeconds < 0.0) {
-    stop("`maxSeconds` must be a non-negative finite number.");
+  if (std::isnan(maxSeconds) || maxSeconds < 0.0) {
+    stop("`maxSeconds` must be a non-negative number.");
   }
   int len = states.size();
   if (len <= 0) stop("`states` must have positive length.");
