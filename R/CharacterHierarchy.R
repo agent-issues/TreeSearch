@@ -23,7 +23,8 @@
 #' @param ... Named arguments where each name is the index of a controlling
 #'   character (coerced to integer) and each value is an integer vector of
 #'   the character indices it controls.  Use nested [`list()`]s for deeper
-#'   hierarchies (see Examples).
+#'   hierarchies (see Examples).  Nested hierarchies can be constructed, but are
+#'   not yet supported by scoring and search functions, which will give an error.
 #'
 #' @return An object of class `"CharacterHierarchy"`.
 #'
@@ -222,9 +223,17 @@ ValidateHierarchy <- function(hierarchy, dataset) {
 
   claimed <- integer(0)
 
-  .ValidateBlock <- function(node, depth = 1L) {
+  .ValidateBlock <- function(node) {
     ctrl <- node$controlling
     deps <- node$dependents
+
+    # Scoring nested blocks independently would count a change in a
+    # sub-controlling character twice
+    if (length(node$children) > 0L) {
+      stop("Nested hierarchies are not yet supported: character ",
+           node$children[[1]]$controlling, " is controlled by character ",
+           ctrl, " but controls further characters.", call. = FALSE)
+    }
 
     # Check indices exist
     allIdx <- c(ctrl, deps)
@@ -276,11 +285,6 @@ ValidateHierarchy <- function(hierarchy, dataset) {
           ))
         }
       }
-    }
-
-    # Recurse into children
-    for (child in node$children) {
-      .ValidateBlock(child, depth + 1L)
     }
   }
 

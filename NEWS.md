@@ -15,6 +15,9 @@
   which silently changed scores, or if an index is not a whole number, which was
   silently truncated.
 
+- Scoring with a nested `CharacterHierarchy()` now reports that nesting is not
+  yet supported, rather than that a character appears in multiple blocks.
+
 - `WideSample(effort = 1)` on tree sets too large for a distance matrix
   converts the trees to splits once, rather than once per selected tree,
   when `dist` is a split-based TreeDist distance such as the default

@@ -10,7 +10,8 @@ CharacterHierarchy(...)
 \item{...}{Named arguments where each name is the index of a controlling
 character (coerced to integer) and each value is an integer vector of
 the character indices it controls.  Use nested \code{\link[=list]{list()}}s for deeper
-hierarchies (see Examples).}
+hierarchies (see Examples).  Nested hierarchies can be constructed, but are
+not yet supported by scoring and search functions, which will give an error.}
 }
 \value{
 An object of class \code{"CharacterHierarchy"}.

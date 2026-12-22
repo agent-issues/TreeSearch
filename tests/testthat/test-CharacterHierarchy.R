@@ -50,6 +50,22 @@ test_that("CharacterHierarchy rejects non-integer indices", {
                "Sub-hierarchy names must be integer")
 })
 
+test_that("Nested hierarchies are reported as unsupported", {
+  mat <- cbind(c(1, 1, 0, 0), c(1, 1, "-", "-"), c(0, 0, "-", "-"))
+  rownames(mat) <- paste0("t", 1:4)
+  dataset <- TreeTools::MatrixToPhyDat(mat)
+  h <- CharacterHierarchy("1" = list("2" = 3))
+  expect_error(ValidateHierarchy(h, dataset),
+               "Nested .* not yet supported: character 2 .* by character 1")
+  for (method in c("hsj", "xform")) {
+    expect_error(
+      TreeLength(TreeTools::BalancedTree(4), dataset, hierarchy = h,
+                 inapplicable = method),
+      "Nested .* not yet supported"
+    )
+  }
+})
+
 test_that("CharacterHierarchy rejects repeated characters", {
   expect_error(CharacterHierarchy("1" = c(2, 2, 3)),
                "Character\\(s\\) 2 repeated within the block .* character 1")
