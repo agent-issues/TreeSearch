@@ -153,6 +153,12 @@ struct DrivenParams {
   // equal-score topologies get returned.  See TreePool::raise_max_size().
   int enum_pool_max_size = 0;
 
+  // After the enumeration walk, exactly score every SPR neighbour of each
+  // optimal tree so that none is missed (collect_equal_neighbours()).  Off by
+  // default: callers that read only the best tree (resampling, successive
+  // approximations) have no use for the extra trees.
+  bool enum_neighbours = false;
+
   // Timeout (seconds). 0 or negative = no timeout.
   double max_seconds = 0.0;
 
