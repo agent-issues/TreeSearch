@@ -3,6 +3,7 @@ library(shiny)
 # referenced (unqualified) by the sourced module + the SearchConfidenceText
 # stub below; attach the package so they resolve in this test scope.
 library(TreeSearch)
+library(TreeTools, quietly = TRUE) # RootTree()
 
 # Source the module under test (relative to tests/testthat/)
 # local = TRUE so the module captures the test environment (for stub lookups)
@@ -726,6 +727,90 @@ test_that("Run counts disappear from the results when the data change", {
         expect_no_match(Results(), "runs hit best score")
         expect_equal(r$searchTotalHits, 0L)
       }
+    }
+  )
+})
+
+# ---------- Duplicate trees ----------
+
+test_that("TopologyKeys() ignores rooting, rotation and numbering", {
+  leaves <- paste0("t", 1:7)
+  Reroot <- function(tree, tip) {
+    tree <- RootTree(tree, tip)
+    tree$edge.length <- seq_len(nrow(tree$edge)) # T-313
+    RenumberTips(ape::rotateConstr(tree, rev(leaves)), rev(leaves))
+  }
+  binary <- PectinateTree(leaves)
+  polytomy <- CollapseNode(binary, 10)
+  star <- StarTree(leaves)
+  other <- BalancedTree(leaves)
+
+  trees <- structure(
+    c(lapply(leaves, Reroot, tree = binary),
+      lapply(leaves, Reroot, tree = polytomy),
+      list(star, other)),
+    class = "multiPhylo"
+  )
+  expect_equal(match(TopologyKeys(trees), unique(TopologyKeys(trees))),
+               rep(1:4, c(7, 7, 1, 1)))
+})
+
+# Run a search, allowing its result to arrive
+run_search <- function(session, r) {
+  before <- r$searchCount
+  session$setInputs(go = before + 1L)
+  deadline <- Sys.time() + 30
+  while (r$searchCount == before && Sys.time() < deadline) {
+    later::run_now(0.1)
+    session$flushReact()
+  }
+}
+
+test_that("Repeating a search does not duplicate trees", {
+  r <- make_search_state()
+  # Several equally parsimonious trees
+  set.seed(3)
+  r$dataset <- MatrixToPhyDat(matrix(
+    sample(0:1, 64, TRUE), 8L, 8L, dimnames = list(paste0("t", 1:8), NULL)
+  ))
+  r$dataHash <- "repeat"
+  logged <- character(0)
+  log_fns <- stub_log_fns
+  log_fns$LogCode <- function(...) logged <<- c(logged, ...)
+
+  shiny::testServer(
+    search_server,
+    args = list(
+      r = r,
+      AnyTrees       = reactive(length(r$trees) > 0),
+      HaveData       = reactive(TRUE),
+      UpdateAllTrees = function(x) r$trees <- r$allTrees <- c(x),
+      log_fns        = log_fns
+    ),
+    {
+      session$setInputs(implied.weights = "off", epsilon = 0, targetHits = 2,
+                        maxReplicates = 4, nThreads = 1)
+      for (i in 1:3) run_search(session, r)
+      expect_equal(r$searchCount, 3L)
+      expect_gt(length(r$allTrees), 1)
+      distances <- as.matrix(TreeDist::RobinsonFoulds(r$allTrees))
+      expect_true(all(distances[upper.tri(distances)] > 0))
+
+      # The logged code identifies the same duplicates
+      first <- which(logged == "combined <- c(allTrees, newTrees)")[[1]]
+      last <- which(logged == "newTrees <- combined[!duplicated(topology)]")[[1]]
+      polytomy <- StarTree(paste0("t", 1:8))
+      env <- list2env(list(
+        allTrees = c(r$allTrees, polytomy),
+        newTrees = c(RootTree(r$allTrees, "t5"), polytomy,
+                     CollapseNode(BalancedTree(polytomy), 11))
+      ))
+      eval(parse(text = logged[first:last]), env)
+      expect_length(env$newTrees, length(r$allTrees) + 2)
+      expect_equal(
+        env$newTrees,
+        env$combined[!duplicated(TopologyKeys(env$combined))]
+      )
     }
   )
 })

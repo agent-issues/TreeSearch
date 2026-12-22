@@ -39,6 +39,24 @@ search_ui <- function(id) {
 }
 
 # ---------------------------------------------------------------------------
+# Topology comparison
+# ---------------------------------------------------------------------------
+
+# One string per tree, equal if trees have the same unrooted topology. Based on
+# splits, so ignores the position of the root, the rotation and numbering of
+# nodes, the order of tips, and branch lengths (T-313). Unlike as.TreeNumber(),
+# this supports polytomies.
+TopologyKeys <- function(trees) {
+  leaves <- TipLabels(trees[[1]])
+  vapply(trees, function(tree) {
+    splits <- PolarizeSplits(as.Splits(tree, leaves), 1L)
+    # unique(): the same split may occur on both sides of the root
+    paste(sort(unique(apply(unclass(splits), 1, paste, collapse = ""))),
+          collapse = " ")
+  }, character(1L))
+}
+
+# ---------------------------------------------------------------------------
 # Server
 # ---------------------------------------------------------------------------
 search_server <- function(id, r, AnyTrees, HaveData, UpdateAllTrees, log_fns) {
@@ -1116,7 +1134,9 @@ search_server <- function(id, r, AnyTrees, HaveData, UpdateAllTrees, log_fns) {
         treesToStore <- if (
           !is.null(newScore) && !is.null(r$bestSearchScore) &&
           isTRUE(abs(newScore - r$bestSearchScore) < sqrt(.Machine$double.eps)) &&
-          prevCount > 0L
+          prevCount > 0L &&
+          # Trees from before a change to "Exclude taxa" can't be combined
+          setequal(TipLabels(newTrees[[1]]), TipLabels(r$allTrees[[1]]))
         ) {
           LogComment("Same optimal score: accumulating trees across search runs")
           r$searchTotalHits <- r$searchTotalHits + newHits
@@ -1127,25 +1147,17 @@ search_server <- function(id, r, AnyTrees, HaveData, UpdateAllTrees, log_fns) {
           }
           # Keep existing last_improved_rep (new search didn't improve score)
           combined <- c(r$allTrees, newTrees)
-          # Deduplicate by canonical Newick (ladderized topology string).
-          # T-313: strip branch lengths (and any root edge) first — write.tree()
-          # serialises them, so topologically identical trees with different BLs
-          # (e.g. user-loaded trees carrying BLs alongside branch-length-free
-          # parsimony trees) would otherwise fail to deduplicate, inflating the
-          # pool and the displayed tree count.
-          nwk <- vapply(combined, function(t) {
-            t[["edge.length"]] <- NULL
-            t[["root.edge"]] <- NULL
-            write.tree(ape::ladderize(t))
-          }, character(1L))
-          combined <- combined[!duplicated(nwk)]
+          combined <- combined[!duplicated(TopologyKeys(combined))]
           LogCode(
             "combined <- c(allTrees, newTrees)",
-            "newick <- vapply(combined, function(tree) {",
-            "  tree[c(\"edge.length\", \"root.edge\")] <- NULL",
-            "  write.tree(ape::ladderize(tree))",
+            "# Identify trees by their splits, ignoring the position of the root",
+            "leaves <- TipLabels(combined[[1]])",
+            "topology <- vapply(combined, function(tree) {",
+            "  splits <- PolarizeSplits(as.Splits(tree, leaves), 1)",
+            "  paste(sort(unique(apply(unclass(splits), 1, paste, collapse = \"\"))),",
+            "        collapse = \" \")",
             "}, character(1))",
-            "newTrees <- combined[!duplicated(newick)]"
+            "newTrees <- combined[!duplicated(topology)]"
           )
           # Filter out trees exceeding current poolSuboptimal threshold
           tol <- tolerance()

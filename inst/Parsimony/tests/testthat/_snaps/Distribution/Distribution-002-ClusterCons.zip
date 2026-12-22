@@ -130,7 +130,7 @@ allSplits <- lapply(allCons, TreeTools::as.Splits)
 # Plot each consensus tree in turn:
 for (i in seq_len(3)) {
   cons <- allCons[[i]]
-  nTip <- ape::Ntip(cons)
+  nTip <- NTip(cons)
   mySplits <- allSplits[[i]]
   otherIdx <- setdiff(seq_len(3), i)
   shared <- integer(length(mySplits))
