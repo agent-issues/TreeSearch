@@ -222,13 +222,22 @@
     }
   }
 
-  consWeight <- attr(constraint, "weight")
-  consExpectedScore <- sum(
-    MinimumLength(constraint, compress = TRUE) * consWeight
-  )
-
-  consTipData <- matrix(unlist(constraint, use.names = FALSE),
-                        nrow = length(constraint), byrow = TRUE)
+  # The C++ engine double-checks compliance by scoring a tree against the
+  # constraint, and calls the tree compliant if its length is exactly
+  # `consExpectedScore`.  Build the characters it scores from the retained splits
+  # rather than from `constraint`, so that this check asks for precisely what
+  # `consSplitMatrix` enforces.  The engine's length omits steps that every tree
+  # must pay (those of an ignored character, or of a state seen in one taxon),
+  # whereas MinimumLength() counts them: scoring `constraint` itself against its
+  # minimum length can thus reject every compliant tree and admit violating ones.
+  # Each retained split has two or more taxa per group, so it costs one step on a
+  # tree that displays it, and two or more on any other.
+  consContrast <- matrix(c(1, 0,
+                           0, 1,
+                           1, 1), ncol = 2, byrow = TRUE)
+  consTipData <- matrix(3L, nrow = ncol(consSplits), ncol = nSplits)
+  consTipData[t(consZero == 1L)] <- 1L
+  consTipData[t(consSplits == 1L)] <- 2L
 
   # Fold the two groups into the single membership matrix the C++ engine reads:
   # 1 = "together", 0 = "apart", NA = free to fall on either side.  A tip that
@@ -244,9 +253,9 @@
     consZero = consZero,
     consContrast = consContrast,
     consTipData = consTipData,
-    consWeight = as.integer(consWeight),
-    consLevels = attr(constraint, "levels"),
-    consExpectedScore = as.integer(consExpectedScore)
+    consWeight = rep(1L, nSplits),
+    consLevels = c("0", "1"),
+    consExpectedScore = nSplits
   )
 }
 
