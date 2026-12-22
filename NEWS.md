@@ -20,6 +20,9 @@
 - `EasyTrees()` offers to colour trees by "When first found" only if the trees
   record this information, which searches no longer provide.
 
+- The legend for tree space plots coloured by parsimony score in `EasyTrees()` is
+  no longer upside down: the best (lowest) scores are green.
+
 - `EasyTrees()` retains taxon names when loading data from an Excel
   spreadsheet, instead of naming taxa after the column header (`Taxon1`,
   `Taxon2`, ...); the R script that it logs now does the same.

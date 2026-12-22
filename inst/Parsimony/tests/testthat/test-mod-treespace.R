@@ -136,7 +136,8 @@ run_treespace_script <- function(trees, inputs, scores = NULL,
                                  clustering = list(
                                    sil = 1, n = 2,
                                    cluster = rep(1:2, length.out = length(trees))
-                                 )) {
+                                 ),
+                                 scriptScores = NULL) {
   dists <- TreeDist::ClusteringInfoDistance(trees)
   code <- character(0)
   log_fns <- stub_log_fns
@@ -170,7 +171,10 @@ run_treespace_script <- function(trees, inputs, scores = NULL,
   env <- list2env(list(trees = trees, dists = dists,
                        clustering = clustering$cluster,
                        nClusters = clustering$n,
-                       clusterCol = palettes[[clustering$n]]),
+                       clusterCol = palettes[[clustering$n]],
+                       dataset = NULL,
+                       # Stands in for scoring `trees` against a dataset
+                       TreeLength = function(...) scriptScores),
                   parent = globalenv())
   eval(parse(text = code), env)
   env
@@ -200,6 +204,14 @@ test_that("Exported tree space scripts run", {
   expect_equal(substr(env$treeCols, 1, 7),
                rep(hcl.colors(3, "viridis"), each = 2))
   expect_length(env$treePch, 6)
+
+  # Legend for scores: trees with the lowest score are green
+  scores <- c(12, 10, 15, 11, 10, 14)
+  env <- run_treespace_script(
+    trees, list(spacePch = "clust", spaceCol = "score", spaceDim = 2),
+    scores = scores, scriptScores = scores)
+  expect_equal(as.numeric(env$leg[c(1, 108)]), c(10, 15))
+  expect_equal(substr(env$treeCols[c(2, 3)], 1, 7), env$goodToBad[c(1, 108)])
 
   # Two trees can't be mapped
   expect_null(run_treespace_script(trees[1:2], c(base, spaceDim = 1))$map)

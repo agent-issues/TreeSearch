@@ -451,7 +451,7 @@ treespace_server <- function(id, r, clusterings, silThreshold, scores,
         } else if (input$spaceCol == "score") {
           legendRes <- length(badToGood)
           leg <- rep(NA, legendRes)
-          leg[c(legendRes, 1)] <- signif(range(scores()))
+          leg[c(1, legendRes)] <- signif(range(scores()))
           legend("bottomright", bty = "n", border = NA,
                  legend = leg, fill = rev(badToGood),
                  y.intersp = 0.04, cex = 1.1)
@@ -680,7 +680,7 @@ treespace_server <- function(id, r, clusterings, silThreshold, scores,
           },
           "leg <- rep_len(NA, 108)",
           paste0("leg[c(1, 108)] <- ",
-                 EnC(rev(signif(range(scores()))))),
+                 EnC(signif(range(scores())))),
           "legend(",
           "  \"bottomright\",",
           "  legend = leg,",

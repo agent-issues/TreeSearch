@@ -157,7 +157,7 @@ plot.new() # Use new panel to plot legends
 
 # Add legend for symbol colours
 leg <- rep_len(NA, 108)
-leg[c(1, 108)] <- c(37.6545, 34.2596)
+leg[c(1, 108)] <- c(34.2596, 37.6545)
 legend(
   "bottomright",
   legend = leg,

@@ -203,8 +203,7 @@
   # these counters reset to 0 per-session — so two tabs' first uploads both
   # produced "treeFile-01.txt" and silently clobbered each other. Namespace
   # by session so concurrent tabs never collide (T-356).
-  # Hash the token: file names appear in scripts that users share, and a live
-  # session's token gives access to its download links.
+  # Hash the token, as file names appear in scripts that users share.
   sessionTag <- substr(rlang::hash(session$token), 1, 12)
   DataFileName <- function(n) if (length(n)) {
     paste0("dataFile-", sessionTag, "-", TwoWide(n), ".txt")

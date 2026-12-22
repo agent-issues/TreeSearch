@@ -185,7 +185,7 @@ legend(
 
 # Add legend for symbol colours
 leg <- rep_len(NA, 108)
-leg[c(1, 108)] <- c(29.8759, 25.9279)
+leg[c(1, 108)] <- c(25.9279, 29.8759)
 legend(
   "bottomright",
   legend = leg,
