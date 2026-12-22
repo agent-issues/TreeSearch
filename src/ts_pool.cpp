@@ -18,35 +18,50 @@ bool TreePool::is_duplicate(uint64_t hash, const SplitSet& ss) const {
 }
 
 bool TreePool::add(const TreeState& tree, double score) {
+  if (!admissible(tree, score)) return false;
+  return insert(tree, score, compute_splits(tree));
+}
+
+bool TreePool::add_collapsed(const TreeState& tree, double score,
+                             const std::vector<uint8_t>& collapsed) {
+  if (collapsed.empty()) return add(tree, score);
+  if (!admissible(tree, score)) return false;
+  // Dedup on collapsed splits (skip zero-length edges)
+  return insert(tree, score, compute_collapsed_splits(tree, collapsed));
+}
+
+bool TreePool::admissible(const TreeState& tree, double score) const {
   // Reject if worse than threshold (when pool is non-empty)
-  if (!entries_.empty() && score > best_score_ + suboptimal) {
+  if (!entries_.empty() && !score_within(score, best_score_ + suboptimal)) {
     return false;
   }
-
   // Reject any tree displaying a forbidden clade (converse-constraint search).
-  if (forbidden_ && displays_forbidden_clade(tree, *forbidden_)) {
-    return false;
-  }
+  return !(forbidden_ && displays_forbidden_clade(tree, *forbidden_));
+}
 
-  SplitSet ss = compute_splits(tree);
+bool TreePool::insert(const TreeState& tree, double score, SplitSet&& ss) {
   uint64_t hash = hash_splits(ss);
 
   if (is_duplicate(hash, ss)) {
     // Duplicate topology: still counts as a hit if it matches the best score
-    if (score <= best_score_) {
-      ++hits_to_best_;
-    }
+    if (at_best(score)) ++hits_to_best_;
     return false;
   }
 
-  // New best score found
-  if (score < best_score_) {
+  if (score_improves(score, best_score_)) {
+    // New best score found
     best_score_ = score;
     hits_to_best_ = 1;
     evict();
-  } else if (score <= best_score_) {
-    // Ties with best (score == best_score_)
+  } else if (at_best(score)) {
+    // Ties with best
     ++hits_to_best_;
+    if (score < best_score_) {
+      // Same score, but rounded lower.  Track the minimum, so that ties are
+      // always judged against the lowest score seen and cannot drift upwards.
+      best_score_ = score;
+      evict();
+    }
   }
 
   // If pool is full, evict an entry to make room
@@ -60,127 +75,40 @@ bool TreePool::add(const TreeState& tree, double score) {
         worst_idx = i;
       }
     }
-    if (score > worst_score) return false;  // new tree worse than all
+    if (!score_within(score, worst_score)) return false;  // worse than all
 
-    if (score < worst_score) {
-      // Strictly better than worst — just evict worst
-      entries_[worst_idx] = PoolEntry{tree, score, hash, std::move(ss)};
-    } else {
-      // Tied with worst (common when pool has converged to best score).
-      // Diversity-aware eviction: among entries at worst_score, evict the
-      // one most similar to the new tree (most shared splits).
-      int wps = ss.words_per_split;
-      int evict_idx = worst_idx;
-      if (wps > 0 && ss.n_splits > 0) {
-        std::unordered_set<uint64_t> new_hashes;
-        new_hashes.reserve(ss.n_splits);
-        for (int s = 0; s < ss.n_splits; ++s) {
-          new_hashes.insert(hash_single_split(ss.split(s), wps));
+    int evict_idx = worst_idx;
+    // If strictly better than worst, just evict worst.  Otherwise, tied with
+    // worst (common when pool has converged to best score):
+    // Diversity-aware eviction: among entries at worst_score, evict the
+    // one most similar to the new tree (most shared splits).
+    int wps = ss.words_per_split;
+    if (!score_improves(score, worst_score) && wps > 0 && ss.n_splits > 0) {
+      std::unordered_set<uint64_t> new_hashes;
+      new_hashes.reserve(ss.n_splits);
+      for (int s = 0; s < ss.n_splits; ++s) {
+        new_hashes.insert(hash_single_split(ss.split(s), wps));
+      }
+
+      int max_shared = -1;
+      for (int i = 0; i < static_cast<int>(entries_.size()); ++i) {
+        if (score_improves(entries_[i].score, worst_score)) continue;
+        int shared = 0;
+        for (int s = 0; s < entries_[i].splits.n_splits; ++s) {
+          uint64_t sh = hash_single_split(entries_[i].splits.split(s), wps);
+          if (new_hashes.count(sh)) ++shared;
         }
-
-        int max_shared = -1;
-        for (int i = 0; i < static_cast<int>(entries_.size()); ++i) {
-          if (entries_[i].score != worst_score) continue;
-          int shared = 0;
-          for (int s = 0; s < entries_[i].splits.n_splits; ++s) {
-            uint64_t sh = hash_single_split(
-                entries_[i].splits.split(s), wps);
-            if (new_hashes.count(sh)) ++shared;
-          }
-          if (shared > max_shared) {
-            max_shared = shared;
-            evict_idx = i;
-          }
+        if (shared > max_shared) {
+          max_shared = shared;
+          evict_idx = i;
         }
       }
-      entries_[evict_idx] = PoolEntry{tree, score, hash, std::move(ss)};
     }
+    entries_[evict_idx] = PoolEntry{tree, score, hash, std::move(ss)};
     return true;
   }
 
   entries_.push_back(PoolEntry{tree, score, hash, std::move(ss)});
-  return true;
-}
-
-bool TreePool::add_collapsed(const TreeState& tree, double score,
-                             const std::vector<uint8_t>& collapsed) {
-  if (collapsed.empty()) return add(tree, score);
-
-  // Reject if worse than threshold
-  if (!entries_.empty() && score > best_score_ + suboptimal) {
-    return false;
-  }
-
-  // Reject any tree displaying a forbidden clade (converse-constraint search).
-  if (forbidden_ && displays_forbidden_clade(tree, *forbidden_)) {
-    return false;
-  }
-
-  // Compute collapsed splits (skip zero-length edges) for dedup
-  SplitSet css = compute_collapsed_splits(tree, collapsed);
-  uint64_t chash = hash_splits(css);
-
-  if (is_duplicate(chash, css)) {
-    if (score <= best_score_) ++hits_to_best_;
-    return false;
-  }
-
-  // New best score found
-  if (score < best_score_) {
-    best_score_ = score;
-    hits_to_best_ = 1;
-    evict();
-  } else if (score <= best_score_) {
-    ++hits_to_best_;
-  }
-
-  // If pool is full, evict an entry to make room
-  if (static_cast<int>(entries_.size()) >= max_size) {
-    int worst_idx = 0;
-    double worst_score = entries_[0].score;
-    for (int i = 1; i < static_cast<int>(entries_.size()); ++i) {
-      if (entries_[i].score > worst_score) {
-        worst_score = entries_[i].score;
-        worst_idx = i;
-      }
-    }
-    if (score > worst_score) return false;
-
-    if (score < worst_score) {
-      entries_[worst_idx] =
-          PoolEntry{tree, score, chash, std::move(css)};
-    } else {
-      // Diversity-aware eviction using collapsed splits
-      int wps = css.words_per_split;
-      int evict_idx = worst_idx;
-      if (wps > 0 && css.n_splits > 0) {
-        std::unordered_set<uint64_t> new_hashes;
-        new_hashes.reserve(css.n_splits);
-        for (int s = 0; s < css.n_splits; ++s) {
-          new_hashes.insert(hash_single_split(css.split(s), wps));
-        }
-        int max_shared = -1;
-        for (int i = 0; i < static_cast<int>(entries_.size()); ++i) {
-          if (entries_[i].score != worst_score) continue;
-          int shared = 0;
-          for (int s = 0; s < entries_[i].splits.n_splits; ++s) {
-            uint64_t sh = hash_single_split(
-                entries_[i].splits.split(s), wps);
-            if (new_hashes.count(sh)) ++shared;
-          }
-          if (shared > max_shared) {
-            max_shared = shared;
-            evict_idx = i;
-          }
-        }
-      }
-      entries_[evict_idx] =
-          PoolEntry{tree, score, chash, std::move(css)};
-    }
-    return true;
-  }
-
-  entries_.push_back(PoolEntry{tree, score, chash, std::move(css)});
   return true;
 }
 
@@ -202,7 +130,7 @@ void TreePool::evict() {
   double threshold = best_score_ + suboptimal;
   entries_.erase(
     std::remove_if(entries_.begin(), entries_.end(),
-      [threshold](const PoolEntry& e) { return e.score > threshold; }),
+      [threshold](const PoolEntry& e) { return !score_within(e.score, threshold); }),
     entries_.end());
 }
 
@@ -218,7 +146,7 @@ uint64_t TreePool::compute_consensus_hash() const {
   // Collect best-score entries
   std::vector<const PoolEntry*> best_entries;
   for (const auto& e : entries_) {
-    if (e.score <= best_score_) {
+    if (at_best(e.score)) {
       best_entries.push_back(&e);
     }
   }
@@ -273,7 +201,7 @@ SplitFrequencyTable TreePool::compute_split_frequencies() const {
   // Collect best-score entries
   std::vector<const PoolEntry*> best_entries;
   for (const auto& e : entries_) {
-    if (e.score <= best_score_) {
+    if (at_best(e.score)) {
       best_entries.push_back(&e);
     }
   }
@@ -300,7 +228,7 @@ std::vector<uint64_t> TreePool::extract_consensus_splits(
   // Collect best-score entries
   std::vector<const PoolEntry*> best_entries;
   for (const auto& e : entries_) {
-    if (e.score <= best_score_) {
+    if (at_best(e.score)) {
       best_entries.push_back(&e);
     }
   }

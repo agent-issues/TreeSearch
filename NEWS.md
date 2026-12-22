@@ -1,5 +1,12 @@
 # To integrate into 2.0.0 notes
 
+- `MaximizeParsimony()` no longer drops equally optimal trees whose scores
+  differ only by floating-point rounding, under implied weights, profile
+  parsimony or `inapplicable = "hsj"`. Losing these trees could leave
+  unsupported clades in the strict consensus. The hit count used by
+  `targetHits` and other stopping rules likewise now recognizes such ties, as
+  do `MultiRatchet()` and `Suboptimality()`.
+
 - `WideSample(effort = 1)` on tree sets too large for a distance matrix
   converts the trees to splits once, rather than once per selected tree,
   when `dist` is a split-based TreeDist distance such as the default

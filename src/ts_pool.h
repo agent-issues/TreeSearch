@@ -11,6 +11,7 @@
 #include "ts_data.h"
 #include "ts_splits.h"
 #include "ts_collapsed.h"
+#include "ts_score_tie.h"
 #include <vector>
 #include <cstdint>
 #include <unordered_set>
@@ -101,11 +102,14 @@ public:
   // Number of entries in the pool.
   int size() const { return static_cast<int>(entries_.size()); }
 
-  // Count entries at exactly the best score.
+  // Does `score` match the best score, allowing for rounding error?
+  bool at_best(double score) const { return score_within(score, best_score_); }
+
+  // Count entries at the best score.
   int count_at_best() const {
     int count = 0;
     for (const auto& e : entries_) {
-      if (e.score == best_score_) ++count;
+      if (at_best(e.score)) ++count;
     }
     return count;
   }
@@ -150,6 +154,12 @@ private:
   int consensus_unchanged_;
 
   bool is_duplicate(uint64_t hash, const SplitSet& ss) const;
+
+  // Could `tree` enter the pool, going by its score and forbidden clades?
+  bool admissible(const TreeState& tree, double score) const;
+
+  // Shared body of add() and add_collapsed(); `ss` is the dedup key.
+  bool insert(const TreeState& tree, double score, SplitSet&& ss);
 };
 
 } // namespace ts
