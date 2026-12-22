@@ -125,7 +125,10 @@ PrepareDataProfile <- function (dataset, approx = "auto", maxSeconds = 2,
     qmLevel <- length(allLevels) + 1L
   }
   
-  ambigs <- which(contSums > 1L & contSums < ncol(cont))
+  # Several tokens may be fully ambiguous: `{01}` is synonymous with `?` in
+  # binary data.  Represent all by the first, lest the others count as states.
+  ambigs <- c(which(contSums > 1L & contSums < ncol(cont)), qmLevel[-1])
+  qmLevel <- qmLevel[[1]]
   inappLevel <- which(colnames(cont) == "-")
   if (length(inappLevel) != 0L) {
     # cli_inform() routes through message(), so callers can suppress it with
@@ -160,7 +163,7 @@ PrepareDataProfile <- function (dataset, approx = "auto", maxSeconds = 2,
   
   for (j in seq_len(ncol(mataset))) {
     col <- mataset[, j]
-    nonAmbig <- col[col != qmLevel[1]]
+    nonAmbig <- col[col != qmLevel]
     if (length(nonAmbig) == 0L) next
     
     tab <- table(nonAmbig)
@@ -170,7 +173,7 @@ PrepareDataProfile <- function (dataset, approx = "auto", maxSeconds = 2,
     # Convert singletons to ambiguous
     singletonTokens <- as.integer(names(tab[!informative]))
     if (length(singletonTokens) > 0L) {
-      mataset[mataset[, j] %in% singletonTokens, j] <- qmLevel[1]
+      mataset[mataset[, j] %in% singletonTokens, j] <- qmLevel
     }
     
     maxInformative <- max(maxInformative, nInf)
@@ -196,7 +199,7 @@ PrepareDataProfile <- function (dataset, approx = "auto", maxSeconds = 2,
   
   for (j in seq_len(ncol(mataset))) {
     col <- mataset[, j]
-    nonAmbig <- sort(unique(col[col != qmLevel[1]]))
+    nonAmbig <- sort(unique(col[col != qmLevel]))
     
     newCol <- rep(AMBIG_TOKEN, length(col))
     for (i in seq_along(nonAmbig)) {
@@ -218,7 +221,12 @@ PrepareDataProfile <- function (dataset, approx = "auto", maxSeconds = 2,
   
   cipher <- seq_len(max(kept))
   cipher[kept] <- order(kept)
-  index <- cipher[firstOccurrence][index]
+  newPattern <- cipher[firstOccurrence]
+  index <- newPattern[index]
+  
+  # Sum the weights of merged patterns.  Take these from the `weight` attribute
+  # rather than tabulating `index`, which would discard any reweighting.
+  weight <- as.vector(tapply(at[["weight"]], newPattern, sum))
   
   mataset <- mataset[, !dupCols, drop = FALSE]
   dataset[] <- lapply(seq_len(length(dataset)), function (i) mataset[i, ])
@@ -245,7 +253,6 @@ PrepareDataProfile <- function (dataset, approx = "auto", maxSeconds = 2,
     dim(info) <- c(1L, length(info))
   }
   attr(dataset, "index") <- index
-  weight <- as.integer(table(index))
   attr(dataset, "weight") <- weight
   attr(dataset, "nr") <- length(weight)
   attr(dataset, "info.amounts") <- info

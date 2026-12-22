@@ -1,5 +1,14 @@
 # To integrate into 2.0.0 notes
 
+- Profile parsimony treats every fully ambiguous token as missing data. Where a
+  dataset contained more than one such token (e.g. `?` and `{01}` in binary
+  data), all but the first were counted as an additional character state,
+  inflating scores.
+
+- Profile parsimony respects character weights (`attr(dataset, "weight")`),
+  including zero and fractional weights, which `PrepareDataProfile()` previously
+  discarded.
+
 - `WideSample(effort = 1)` on tree sets too large for a distance matrix
   converts the trees to splits once, rather than once per selected tree,
   when `dist` is a split-based TreeDist distance such as the default
