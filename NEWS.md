@@ -10,6 +10,9 @@
   matching its score for a list of trees, and the score reported by
   `MaximizeParsimony()`.
 
+- Character weights so large that tree scores could exceed the range of an
+  integer now produce an error, instead of a wrong and often negative score.
+
 - `WideSample(effort = 1)` on tree sets too large for a distance matrix
   converts the trees to splits once, rather than once per selected tree,
   when `dist` is a split-based TreeDist distance such as the default

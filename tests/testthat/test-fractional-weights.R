@@ -188,3 +188,60 @@ test_that("Implied weights: tree, list and search share a scale", {
   expect_equal(TreeLength(tr, frac, 10), expected * 100 / weight_multiplier)
   expect_equal(TreeLength(tr, frac, 10), TreeLength(list(tr), frac, 10))
 })
+
+test_that("Weights that could overflow scores are refused", {
+  tr <- TreeTools::PectinateTree(paste0("t", 1:8))
+  huge <- WeightedData(rep(3e8, 3)) # Length: 8 * 3e8 > .Machine$integer.max
+  tooLarge <- "weights are too large"
+  expect_error(TreeLength(tr, huge), tooLarge)
+  expect_error(TreeLength(list(tr), huge), tooLarge)
+  expect_error(EdgeListScore(tr[["edge"]][, 1], tr[["edge"]][, 2],
+                             PrepareData(huge)), tooLarge)
+  expect_error(AdditionTree(huge), tooLarge)
+  expect_error(MaximizeParsimony(huge, verbosity = 0L), tooLarge)
+  expect_error(MaximizeParsimony(huge, concavity = 10, verbosity = 0L),
+               tooLarge)
+  expect_error(SuccessiveApproximations(tr, huge), tooLarge)
+  expect_error(Resample(huge, nReplicates = 1L), tooLarge)
+  expect_error(Resample(huge, nReplicates = 2L), tooLarge)
+
+  # Scaling fractional weights can bring a total over the limit
+  scaled <- WeightedData(rep(3e8 / weight_multiplier + 0.5, 3))
+  expect_error(TreeLength(tr, scaled), tooLarge)
+
+  expect_error(TreeLength(tr, WeightedData(c(1, 1, 3e9))), "integer.max")
+
+  # Lengths and implied-weights scores do not overflow
+  expect_equal(CharacterLength(tr, huge), c(4, 1, 3))
+  expect_equal(TreeLength(tr, huge, 10), (3 / 13 + 2 / 12) * 3e8)
+  expect_equal(TreeLength(list(tr), huge, 10), (3 / 13 + 2 / 12) * 3e8)
+})
+
+test_that("Large weights are accepted where scores cannot overflow", {
+  tr <- TreeTools::PectinateTree(paste0("t", 1:8))
+  # No tree is longer than 4 + 4 + 4 steps
+  large <- WeightedData(rep(6e7, 3))
+  expect_equal(TreeLength(tr, large), 8 * 6e7)
+  expect_equal(TreeLength(list(tr), large), 8 * 6e7)
+
+  # A heavy invariant character adds no steps, as in a long alignment.
+  # Missing entries do not count as variation.
+  tips <- paste0("t", 1:8)
+  invariant <- TreeTools::MatrixToPhyDat(matrix(
+    c(0, 1, 0, 1, 0, 1, 0, 1, 0, 0, 0, 0, 0, 0, "?", "?"),
+    nrow = 8, dimnames = list(tips, NULL)
+  ))
+  attr(invariant, "weight") <- c(1L, 2000000000L)
+  expect_equal(TreeLength(tr, invariant), 4)
+
+  # Inapplicable tokens
+  inapp <- TreeTools::MatrixToPhyDat(matrix(
+    c("-", "-", 0, 1, "-", "-", 1, 0),
+    nrow = 8, dimnames = list(tips, NULL)
+  ))
+  steps <- TreeLength(tr, inapp)
+  attr(inapp, "weight") <- 190000000L
+  expect_equal(TreeLength(tr, inapp), steps * 190000000)
+  attr(inapp, "weight") <- 210000000L
+  expect_error(TreeLength(tr, inapp), "weights are too large")
+})
