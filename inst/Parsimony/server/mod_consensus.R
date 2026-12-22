@@ -1052,7 +1052,7 @@ consensus_server <- function(id, r,
         LogIndent(+2)
         LogCodeP(
           "cons <- allCons[[i]]",
-          "nTip <- ape::Ntip(cons)",
+          "nTip <- NTip(cons)",
           "mySplits <- allSplits[[i]]",
           paste0("otherIdx <- setdiff(seq_len(", cl$n, "), i)"),
           "shared <- integer(length(mySplits))",
