@@ -84,6 +84,23 @@ data_ui <- function(id) {
   )
 }
 
+# Number of taxa that a Nexus file declares for its matrix; NA if none
+NexusNTax <- function(filepath) {
+  lines <- readLines(filepath, warn = FALSE)
+  lines <- toupper(iconv(lines, to = "ASCII", sub = "?"))
+  matrixStart <- grep("^\\s*MATRIX\\b", lines)
+  if (length(matrixStart)) {
+    lines <- lines[seq_len(matrixStart[1])]
+  }
+  pattern <- "^.*\\bNTAX\\s*=\\s*(\\d+).*$"
+  declared <- grep(pattern, lines, value = TRUE, perl = TRUE)
+  if (length(declared)) {
+    as.integer(sub(pattern, "\\1", declared[length(declared)], perl = TRUE))
+  } else {
+    NA_integer_
+  }
+}
+
 #' @param id Module namespace id.
 #' @param r AppState reactiveValues.
 #' @param parent_session The top-level Shiny session (for cross-module
@@ -425,7 +442,9 @@ data_server <- function(id, r, parent_session, callbacks, log_fns) {
 
             firstCol <- SheetStart(input$readxlSkipCols) - 1L
             chars <- colnames(tibble)[-seq_len(firstCol)]
-            taxNames <- gsub(" ", "_", trimws(unlist(tibble[, firstCol])))
+            # `[[`, not unlist(): MatrixToPhyDat() would use the names that
+            # unlist() adds ("Taxon1", "Taxon2", ...) as the leaf labels
+            taxNames <- gsub(" ", "_", trimws(tibble[[firstCol]]))
             output$readxl_taxa <- renderUI(HTML(paste(
               "<em>Taxon names</em>:",
               paste(head(taxNames, 3), collapse = ", "), "...\n")))
@@ -460,8 +479,8 @@ data_server <- function(id, r, parent_session, callbacks, log_fns) {
               ")",
               paste0("dat <- as.matrix(excelSheet[, -seq_len(",
                      firstCol, ")])"),
-              paste0("rownames(dat) <- unlist(excelSheet[, ",
-                     firstCol, "])"),
+              paste0("rownames(dat) <- gsub(\" \", \"_\", trimws(excelSheet[[",
+                     firstCol, "]]))"),
               "dataset <- MatrixToPhyDat(dat)"
             ))
 
@@ -493,7 +512,28 @@ data_server <- function(id, r, parent_session, callbacks, log_fns) {
               })
 
             r$readDataFile <- "ReadAsPhyDat(dataFile)"
-            ReadAsPhyDat(dataFile)
+            repeated <- NULL
+            dat <- withCallingHandlers(
+              ReadAsPhyDat(dataFile),
+              warning = function(w) {
+                # Reported by TreeTools > 2.5.0
+                if (grepl("listed more than once", conditionMessage(w))) {
+                  repeated <<- conditionMessage(w)
+                }
+              })
+            if (is.null(repeated)) {
+              # Earlier versions of TreeTools merge repeated taxa silently
+              nTax <- NexusNTax(dataFile)
+              if (!is.na(nTax) && nTax != length(dat)) {
+                repeated <- paste0(
+                  "File specifies ", nTax, " taxa (NTAX), but ", length(dat),
+                  " were loaded. Is a taxon missing, or listed twice?")
+              }
+            }
+            if (!is.null(repeated)) {
+              Notification(type = "warning", repeated)
+            }
+            dat
           }, error = function(e) {
             r$readDataFile <- NULL
             NULL
