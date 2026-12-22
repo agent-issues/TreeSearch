@@ -146,6 +146,51 @@ IntegerMatrix nni(const IntegerMatrix edge,
   return TreeTools::preorder_edges_and_nodes(ret(_, 0), ret(_, 1));
 }
 
+inline int edge_above(const int vert, unique_ptr<int[]> &parent_edge) {
+  return parent_edge[vert - 1];
+}
+
+// Re-root the fragment descended from `fragment_root` on edge `new_root`, leaving
+// the rest of the tree as it is.  `base_right` and `base_left` are the edges
+// leading from `fragment_root`, neither of which may be `new_root`.
+//
+// The matrix returned is not in preorder.
+static IntegerMatrix reroot_at(const IntegerMatrix &edge,
+                               const int new_root,
+                               const int fragment_root,
+                               const int base_right,
+                               const int base_left,
+                               unique_ptr<int[]> &parent_edge) {
+  int invert_next = new_root;
+  IntegerMatrix rerooted = clone(edge);
+
+  rerooted(invert_next, 0) = fragment_root; // Borrow fragment-root node id
+  rerooted(invert_next, 1) = edge(invert_next, 0);
+
+  do {
+    invert_next = edge_above(edge(invert_next, 0), parent_edge);
+    rerooted(invert_next, 0) = edge(invert_next, 1);
+    rerooted(invert_next, 1) = edge(invert_next, 0);
+  } while (edge(invert_next, 0) != fragment_root);
+
+  const int repurposed_edge = invert_next == base_right ?
+    base_left :
+    base_right;
+  rerooted(invert_next, 1) = edge(repurposed_edge, 1);
+  rerooted(repurposed_edge, 1) = edge(new_root, 1);
+  return rerooted;
+}
+
+// List SPR moves, one per row, with edges counted from zero.  Columns:
+//   0: The edge to bisect.
+//   1: The edge on which to graft the part that is pruned.
+//   2: The edge above the vertex that moves.
+//   3: An edge below that vertex, other than that in column 0.
+//
+// If column 2 differs from column 0, the part below the bisected edge is pruned.
+// If they match, the other part is pruned, and the graft edge is below the
+// bisected edge.  Edge 0 is the exception: it is pruned with column 2 = -1.
+//
 // edge must be in preorder
 //  [[Rcpp::export]]
 IntegerMatrix spr_moves(const IntegerMatrix edge) {
@@ -176,6 +221,7 @@ IntegerMatrix spr_moves(const IntegerMatrix edge) {
     above = std::make_unique<int[]>((n_edge - 1) * (n_edge - 3)),
     bside = std::make_unique<int[]>((n_edge - 1) * (n_edge - 3))
   ;
+  std::vector<int> edges_above(n_edge), edges_beside(n_edge);
   int n_moves = 0, root_daughter_2 = 0;
   
   // Root edge first
@@ -251,6 +297,57 @@ IntegerMatrix spr_moves(const IntegerMatrix edge) {
       above[j] = edge_above;
       bside[j] = edge_beside;
     }
+    edges_beside[prune_candidate] = edge_beside;
+    edges_above[prune_candidate] = edge_above;
+  }
+  
+  // Moves that complete the neighbourhood are listed last, so that they do not
+  // alter the index of those above.  Bisecting an edge allows at most
+  // n_edge - 4 moves in total, so there is space for them.
+  std::vector<int> n_below(n_edge + 2); // Edges descended from each vertex
+  for (int i = n_edge; i--; ) {
+    n_below[edge(i, 0)] += 1 + n_below[edge(i, 1)];
+  }
+  for (int prune_candidate = 2; prune_candidate != n_edge; prune_candidate++) {
+    // Graft beside leaf 1
+    if (edges_above[prune_candidate] != 1) {
+      prune[n_moves] = prune_candidate;
+      graft[n_moves] = 1;
+      above[n_moves] = edges_above[prune_candidate];
+      bside[n_moves] = edges_beside[prune_candidate];
+      ++n_moves;
+    }
+    
+    const int below = n_below[edge(prune_candidate, 1)];
+    
+    // If the pruned part follows its sibling, the loop above takes every later
+    // edge to be within it
+    if (below && edges_beside[prune_candidate] < prune_candidate) {
+      for (int i = prune_candidate + below + 1; i < n_edge; i++) {
+        prune[n_moves] = prune_candidate;
+        graft[n_moves] = i;
+        above[n_moves] = edges_above[prune_candidate];
+        bside[n_moves] = edges_beside[prune_candidate];
+        ++n_moves;
+      }
+    }
+    
+    // Prune the part that contains leaf 1
+    if (below > 2) {
+      const int
+        base_right = prune_candidate + 1,
+        base_left = base_right + 1 + n_below[edge(base_right, 1)]
+      ;
+      for (int i = base_right + 1; i <= prune_candidate + below; i++) {
+        if (i != base_left) {
+          prune[n_moves] = prune_candidate;
+          graft[n_moves] = i;
+          above[n_moves] = prune_candidate;
+          bside[n_moves] = base_left;
+          ++n_moves;
+        }
+      }
+    }
   }
   
   IntegerMatrix ret(n_moves, 4);
@@ -281,7 +378,16 @@ IntegerMatrix spr (const IntegerMatrix edge,
   
   IntegerMatrix ret = clone(edge);
   
-  if (prune_edge) { // We are breaking a non-root edge
+  if (prune_edge && move_list(move_id, 2) == prune_edge) {
+    // Pruning the part that contains leaf 1 is equivalent to re-rooting the rest
+    const int n_edge = edge.nrow();
+    std::unique_ptr<int[]> parent_edge = std::make_unique<int[]>(n_edge + 1);
+    for (int i = n_edge; i--; ) {
+      parent_edge[edge(i, 1) - 1] = i;
+    }
+    ret = reroot_at(edge, graft_edge, edge(prune_edge, 1), prune_edge + 1,
+                    move_list(move_id, 3), parent_edge);
+  } else if (prune_edge) { // We are breaking a non-root edge
     const int
       edge_above = move_list(move_id, 2),
       edge_beside = move_list(move_id, 3)
@@ -393,10 +499,6 @@ inline void add_children(unique_ptr<int[]> &n_children,
   n_children[parent - 1] += n_children[child - 1];
 }
 
-inline int edge_above(const int vert, unique_ptr<int[]> &parent_edge) {
-  return parent_edge[vert - 1];
-}
-
 inline IntegerMatrix fuse(const IntegerMatrix& tree_bits,
                           const int* graft_edge, const int* break_edge, 
                           const int* spare_edge, const int* spare_node) {
@@ -432,25 +534,9 @@ static std::vector<IntegerMatrix> reroot_fragment(
       continue;
     }
 
-    int invert_next = new_root;
-    IntegerMatrix rerooted = clone(two_bits);
-
-    rerooted(invert_next, 0) = fragment_root; // Borrow fragment-root node id
-    rerooted(invert_next, 1) = two_bits(invert_next, 0);
-
-    do {
-      invert_next = edge_above(two_bits(invert_next, 0), parent_edge);
-      rerooted(invert_next, 0) = two_bits(invert_next, 1);
-      rerooted(invert_next, 1) = two_bits(invert_next, 0);
-    } while (two_bits(invert_next, 0) != fragment_root);
-
-    const bool new_root_on_right = invert_next == fragment_base_right;
-    const int repurposed_edge = new_root_on_right ?
-      fragment_base_left :
-      fragment_base_right;
-    rerooted(invert_next, 1) = two_bits(repurposed_edge, 1);
-    rerooted(repurposed_edge, 1) = two_bits(new_root, 1);
-    ret.push_back(rerooted);
+    ret.push_back(reroot_at(two_bits, new_root, fragment_root,
+                            fragment_base_right, fragment_base_left,
+                            parent_edge));
   }
   return ret;
 }

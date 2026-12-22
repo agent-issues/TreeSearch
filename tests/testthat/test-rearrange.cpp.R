@@ -301,6 +301,28 @@ if (FALSE) test_that("SPR works", {
 
 })
 
+test_that("cSPR() can reach the complete SPR neighbourhood", {
+  Test <- function (tree) {
+    tree <- Preorder(RootTree(tree, 1))
+    nTip <- NTip(tree)
+    # Every bisection of each external and internal edge; see "SPR works"
+    nMoves <- nTip * (2 * nTip - 6) + (nTip - 3) * (2 * nTip - 8)
+    expect_equal(nrow(TreeSearch:::spr_moves(tree[["edge"]])), nMoves)
+    reached <- TopologyKey(lapply(seq_len(nMoves) - 1, function (move) {
+      cSPR(tree, move)
+    }))
+    # No move leaves the tree unchanged
+    expect_setequal(reached, SPRNeighbours(tree))
+    # Indices wrap
+    expect_equal(cSPR(tree, nMoves + 2), cSPR(tree, 2))
+  }
+  for (nTip in 4:8) {
+    Test(BalancedTree(nTip))
+    Test(PectinateTree(nTip))
+  }
+  Test(as.phylo(9876, 8))
+})
+
 test_that("SPR move indices do not overflow in large trees", {
   # int_fast16_t has 16 bits on Windows and macOS: a tree with 120 leaves has
   # more than 2^15 - 1 moves.
@@ -312,8 +334,8 @@ test_that("SPR move indices do not overflow in large trees", {
   expect_true(all(moves[, 1:2] >= 0 & moves[, 1:2] < nEdge))
   expect_false(any(duplicated(moves[, 1:2])))
   # Every edge can be pruned except (counting from zero) 1, which represents the
-  # same split as 0; and 3, which leaves only the edge between leaves 1 and 2
-  expect_setequal(moves[, 1], setdiff(seq_len(nEdge) - 1, c(1, 3)))
+  # same split as 0
+  expect_setequal(moves[, 1], setdiff(seq_len(nEdge) - 1, 1))
 
   for (move in c(0, 32766, 32767, 32768, nrow(moves) - 1)) {
     result <- cSPR(tr, move)
