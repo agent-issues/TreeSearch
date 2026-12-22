@@ -76,7 +76,7 @@
 #' @template MRS
 #' @importFrom fastmatch %fin%
 #' @importFrom stats setNames dnorm sd
-#' @importFrom TreeTools Log2Unrooted LnUnrooted NUnrooted NUnrootedMult
+#' @importFrom TreeTools Log2Unrooted LnUnrooted LnUnrootedMult
 #' @family profile parsimony functions
 #' @export
 StepInformation <- function(char, ambiguousTokens = c("-", "?"),
@@ -193,7 +193,8 @@ StepInformation <- function(char, ambiguousTokens = c("-", "?"),
   s_max <- n - 1L
 
   # 1. Exact P(s_min) via product-of-double-factorials formula O(k)
-  log_p_min <- log(NUnrootedMult(split)) - log(NUnrooted(n))
+  #    Logarithms throughout: NUnrooted(n) overflows once n > 152
+  log_p_min <- LnUnrootedMult(split) - LnUnrooted(n)
 
   # 2. MC: generate and score random trees via compiled Fitch downpass.
   #    No R object allocation per tree; ~0.01 ms per tree.

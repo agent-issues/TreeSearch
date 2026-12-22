@@ -104,6 +104,10 @@
   now take a minute or so per character, rather than approximating
   after two seconds.
 
+- `StepInformation()` and `PrepareDataProfile()` support multi-state characters
+  with more than 152 informative leaves, which previously caused an error
+  ("too large to represent").
+
 - `constraint` now binds the trees `MaximizeParsimony()` returns, at three
   boundaries where it did not.  A starting tree supplied through `tree` was
   never checked against the constraint; because a constrained search rejects

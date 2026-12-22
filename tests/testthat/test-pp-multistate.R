@@ -350,3 +350,17 @@ test_that("Profile scores are reproducible between calls", {
                               targetHits = 1L, verbosity = 0L, collapse = FALSE)
   expect_equal(TreeLength(result[[1]], dat, "profile"), attr(result, "score"))
 })
+
+test_that("Multi-state characters with many tips do not overflow", {
+  # NUnrooted(n) cannot be represented once n > 152
+  for (split in list(rep(51L, 3), c(300L, 200L, 100L, 50L))) {
+    char <- rep(seq_along(split), split)
+    info <- StepInformation(char, mcSamples = 200L)
+    expect_true(all(is.finite(info)))
+    expect_true(all(diff(info) <= sqrt(.Machine[["double.eps"]])))
+    # Information at the minimum step count has a closed form
+    expect_equal(info[[1]],
+                 (TreeTools::LnUnrooted(sum(split)) -
+                    TreeTools::LnUnrootedMult(split)) / log(2))
+  }
+})
