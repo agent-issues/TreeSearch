@@ -3,8 +3,17 @@
 #' The smallest and largest length that a phylogenetic character can attain on
 #' any tree.
 #' 
-#' Ambiguous inapplicable states (e.g. `{0, -}`) are currently replaced with the
-#' plain inapplicable token `-`.
+#' Lengths are those calculated by [`TreeLength()`] under its default treatment
+#' of inapplicable tokens \insertCite{Brazeau2019}{TreeSearch}.
+#' A leaf whose applicability is ambiguous (e.g. `{0, -}`) is thus treated as
+#' inapplicable only where a tree can reconstruct it as such.
+#' 
+#' `MinimumLength()` is exact: some tree attains the length returned.
+#' 
+#' No tree is longer than `MaximumLength()`, and some tree usually attains it.
+#' It may be an overestimate where tokens overlap without all sharing a state
+#' (e.g. `{01}`, `{12}` and `{02}`), if the character also includes inapplicable
+#' tokens or has six or more states.
 #' 
 #' @param x An object of class `phyDat`;
 #' or a string to be coerced to a `phyDat` object via 
@@ -41,47 +50,52 @@
 #' # Calculate length of a single character from its textual representation
 #' MinimumLength("-{-1}{-2}{-3}2233")
 #' MaximumLength("----0011")
+#' @references \insertAllCited{}
 #' @template MRS
 #' @family tree scoring
 #' @export
 MinimumLength <- function (x, compress = FALSE) UseMethod("MinimumLength")
 
+# Decompose the tokens of a `phyDat` object by applicability.
+# @return A list of three matrices, with a row per character and a column per
+# leaf:
+# - `states`: integer whose bits denote the applicable states in each token;
+# - `isInapp`: is the token unambiguously inapplicable?
+# - `maybeInapp`: is the token {-, X}, i.e. of ambiguous applicability?
+.TokenStates <- function(x) {
+  at <- attributes(x)
+  levels <- at[["levels"]]
+  cont <- at[["contrast"]]
+  isGap <- levels == "-"
+  powersOf2 <- 2L ^ (seq_len(sum(!isGap)) - 1L)
+  
+  states <- as.integer(cont[, !isGap, drop = FALSE] %*% powersOf2)
+  hasGap <- rowSums(cont[, isGap, drop = FALSE]) > 0
+  
+  token <- unlist(x, use.names = FALSE)
+  .ByChar <- function(value) matrix(value[token], at[["nr"]], length(x))
+  list(states = .ByChar(states),
+       isInapp = .ByChar(hasGap & states == 0),
+       maybeInapp = .ByChar(hasGap & states != 0))
+}
+
 #' @rdname MinimumLength
 #' @export
 MinimumLength.phyDat <- function (x, compress = FALSE) {
+  tokens <- .TokenStates(x)
+  states <- tokens[["states"]]
+  maybeInapp <- tokens[["maybeInapp"]]
   
-  at <- attributes(x)
-  levels <- at[["levels"]]
-  nLevel <- length(levels)
-  nChar <- at[["nr"]]
-  nTip <- length(x)
-  cont <- at[["contrast"]]
-  if (is.null(colnames(cont))) {
-    colnames(cont) <- as.character(levels)
-  }
+  # Applicability is reconstructed before states are, with ties resolved in
+  # favour of applicability.  A {-, X} leaf can therefore only be inapplicable
+  # if an inapplicable region can exist: that is, if there are two inapplicable
+  # leaves, or if there is one and no leaf is unambiguously applicable.
+  nInapp <- rowSums(tokens[["isInapp"]])
+  nApp <- length(x) - nInapp - rowSums(maybeInapp)
+  gapPossible <- nInapp > 1 | (nInapp == 1 & nApp == 0)
+  states[gapPossible & maybeInapp] <- 0L
   
-  inappLevel <- levels == "-"
-  powersOf2 <- 2L ^ (seq_len(nLevel - sum(inappLevel)) - 1L)
-  
-  # Treat {-, 1} as {1}
-  unlisted <- unlist(x, use.names = FALSE)
-  tmp <- as.integer(cont[, colnames(cont) != "-", drop = FALSE] %*% powersOf2)
-  ambigIsApp <- matrix(tmp[unlisted], nChar, nTip)
-  
-  if (any(inappLevel)) {
-    # Treat {-, 1} as {-}
-    tmp[cont[, "-"] == 1] <- 0
-    ambigIsInapp <- matrix(tmp[unlisted], nChar, nTip)
-    
-    inappCount <- rowSums(matrix(unlisted %in% which(at[["allLevels"]] == "-"),
-                                 nChar, nTip))
-    binaryMatrix <- ambigIsApp
-    binaryMatrix[inappCount > 1, ] <- ambigIsInapp[inappCount > 1, ]
-  } else {
-    binaryMatrix <- ambigIsApp
-  }
-  
-  ret <- apply(binaryMatrix, 1, MinimumLength.numeric)
+  ret <- apply(states, 1, MinimumLength.numeric)
   
   # Return:
   if (compress) {
@@ -95,44 +109,60 @@ MinimumLength.phyDat <- function (x, compress = FALSE) {
 #' @export
 MinimumLength.numeric <- function (x, compress = NA) {
   
-  uniqueStates <- unique(x[x > 0])
-  if (length(uniqueStates) < 2) {
+  uniqueTokens <- unique(x[x > 0])
+  if (length(uniqueTokens) < 2) {
     return (0)
   }
-  tokens <- vapply(uniqueStates, intToBits, raw(32)) != 00
-  tokens <- tokens[rowSums(tokens) > 0, ]
+  tokens <- vapply(uniqueTokens, intToBits, raw(32)) != 00
   
-  lastDim <- dim(tokens)
-  tokensUsed <- 0
-  
-  repeat {
-    tokens <- tokens[!duplicated(tokens), , drop = FALSE]
-    unambiguous <- colSums(tokens) == 1
-    tokenNecessary <- rowSums(tokens[, unambiguous, drop = FALSE]) > 0
-    statesRemaining <- !unambiguous
-    statesRemaining[statesRemaining] <- colSums(
-      tokens[tokenNecessary, statesRemaining, drop = FALSE]) == 0
-    tokensUsed <- tokensUsed + sum(tokenNecessary)
-    
-    if (!any(statesRemaining)) {
-      # Return:
-      return (tokensUsed - 1L)
-    }
-    
-    tokens <- tokens[!tokenNecessary, statesRemaining, drop = FALSE]
-    if (identical(dim(tokens), lastDim)) {
-      occurrences <- rowSums(tokens)
-      unnecessary <- occurrences == 1
-      if (any(unnecessary)) {
-        tokens <- tokens[!unnecessary, , drop = FALSE]
-      } else {
-        squish <- which.max(occurrences)
-        tokensUsed <- tokensUsed + 1L
-        tokens <- tokens[, !tokens[squish, ], drop = FALSE]
-      }
-    }
-    lastDim <- dim(tokens)
+  # Return:
+  .FewestStates(tokens[rowSums(tokens) > 0, , drop = FALSE]) - 1
+}
+
+# Size of the smallest set of states that includes a state from every token.
+# This is the minimum hitting set problem, solved exactly by branch and bound.
+# @param tokens Logical matrix: is state (row) a member of token (column)?
+# @param best Integer: size of the smallest set known; return this value if it
+# cannot be improved upon.
+.FewestStates <- function(tokens, best = nrow(tokens)) {
+  if (ncol(tokens) == 0) {
+    return(0)
   }
+  if (best < 2) {
+    return(best)
+  }
+  
+  # Any state that satisfies a token also satisfies its supersets
+  tokens <- tokens[, !duplicated(tokens, MARGIN = 2), drop = FALSE]
+  nShared <- crossprod(tokens)
+  superset <- colSums(nShared == diag(nShared)) > 1
+  tokens <- tokens[, !superset, drop = FALSE]
+  
+  tokenSize <- colSums(tokens)
+  if (all(tokenSize == 1)) {
+    return(min(best, ncol(tokens)))
+  }
+  
+  # Ignore states that occur only where some other state also occurs
+  tokens <- tokens[!duplicated(tokens), , drop = FALSE]
+  nShared <- tcrossprod(tokens)
+  dominated <- rowSums(nShared == diag(nShared)) > 1
+  tokens <- tokens[!dominated, , drop = FALSE]
+  
+  # Abandon this branch if even the most widespread states are insufficient
+  nTokens <- rowSums(tokens)
+  if (sum(cumsum(sort(nTokens, decreasing = TRUE)) < ncol(tokens)) + 1 >= best) {
+    return(best)
+  }
+  
+  # One state from the smallest token must be selected: try each in turn,
+  # starting with the most widespread
+  options <- which(tokens[, which.min(colSums(tokens))])
+  for (state in options[order(nTokens[options], decreasing = TRUE)]) {
+    remaining <- tokens[, !tokens[state, ], drop = FALSE]
+    best <- min(best, 1 + .FewestStates(remaining, best - 1))
+  }
+  best
 }
 
 #' @importFrom TreeTools NexusTokens StringToPhyDat
@@ -164,7 +194,7 @@ MinimumSteps <- function(x) {
 #' @rdname MinimumLength
 #' @return `MaximumLength()` returns a vector of integers specifying the
 #' maximum number of steps that each character can attain in a parsimonious
-#' reconstruction on a tree.  Inapplicable tokens are not yet supported.
+#' reconstruction on a tree.
 #' @export
 MaximumLength <- function(x, compress = FALSE) {
   UseMethod("MaximumLength")
@@ -173,125 +203,71 @@ MaximumLength <- function(x, compress = FALSE) {
 #' @rdname MinimumLength
 #' @export
 MaximumLength.numeric <- function(x, compress = NA) {
-  
-  counts <- tabulate(x[x > 0])
-  nInapp <- sum(x == 0)
-  regions <- max(1, nInapp - 1)
-  steps <- 0
-  if (length(counts) > 0 && sum(counts > 0) > 1) {
-    nState <- floor(log2(length(counts))) + 1L
-    # Guard against overflow: nState > 30 would cause nToken to overflow
-    # integer capacity and create prohibitively large matrices
-    if (nState > 30L) {
-      stop("MaximumLength() does not support more than 30 character states.")
-    }
-    nToken <- 2 ^ nState - 1
-    counts <- c(counts, double(nToken - length(counts)))
-    
-    rawTokens <- vapply(seq_len(nToken), intToBits, raw(32))[seq_len(nState), ]
-    tokens <- rawTokens != 00
-    tokenSums <- colSums(tokens)
-    active <- c(rep(TRUE, nToken - 1), FALSE)
-    
-    # Use integer bitwise operations to avoid raw overflow when nToken > 255
-    bitTokens <- seq_len(nToken)
-    nonIntersect <- outer(bitTokens, bitTokens, bitwAnd) == 0L
-    unions <- matrix(tokenSums[outer(bitTokens, bitTokens, bitwOr)],
-                     nToken, nToken)
-    .Merge <- function(a, b) sum(2 ^ (which(tokens[, a] | tokens[, b]) - 1))
-    loopCount <- 0
-    
-    
-    # Think of this algorithm as building up a tree by joining regions in a
-    # manner guaranteed to add a Fitch step, wherever possible.
-    # 
-    # The best we can do is include a leaf with each token 0..n to make a
-    # region whose ancestral state is {012....n}
-    # 
-    # If we have inapplicable tokens, we can then plant these regions in a sea
-    # of inapplicable tokens just large enough to make each region denote a
-    # separate origin of each token, if we have enough (a) regions and (b)
-    # inapplicable tokens.
-    
-    # Start with the token denoting the most ambiguous states
-    repeat {
-      amb <- max(-Inf, tokenSums[counts > 0 & active])
-      if (amb < 1) {
-        break
-      }
-      loopCount <- loopCount + 1
-      if (loopCount > 1e4) {
-        stop("MaximumLength() failed.",                                         # nocov
-             " Please report this bug to TreeSearch maintainer.")               # nocov
-      }
-      escape <- FALSE
-      
-      #  We should optimally pair ...+++ with +++... to yield ++++++
-      #  before considering ++.... for ++.+++
-      for (unionSize in nState:(amb + 1)) {
-        for (i in which(tokenSums == amb & counts > 0 & active)) {
-          options <- counts > 0 & nonIntersect[i, ] & active
-          candidates <- options & unions[i, ] == unionSize
-          if (any(options)) {
-            if (any(candidates)) {
-              chosen <- which(candidates)[which.max(counts[candidates])]
-              counts[c(i, chosen)] <- counts[c(i, chosen)] - 1
-              product <- .Merge(i, chosen)
-              counts[[product]] <- counts[[product]] + 1
-              steps <- steps + 1
-              escape <- TRUE
-              break
-            }
-          } else {
-            # There will never be a match for this ambiguity; disable 
-            active[[i]] <- FALSE
-          }
-        }
-        if (escape) {
-          break
-        }
-      }
-    }
-  }
-  # Return:
-  steps + max(0, min(sum(counts), regions) - 1)
+  .MaxLength(x[x > 0], sum(x == 0))
 }
 
+# @param states Integer vector whose bits denote the applicable states of each
+# leaf that is not unambiguously inapplicable.
+# @param nInapp Integer: number of unambiguously inapplicable leaves.
+# @param maybeInapp Logical vector: might each entry of `states` alternatively
+# be inapplicable?
+.MaxLength <- function(states, nInapp, maybeInapp = logical(length(states))) {
+  if (any(states >= 2 ^ 30)) {
+    stop("MaximumLength() does not support more than 30 character states.")
+  }
+  
+  if (nInapp > 0) {
+    # A {-, X} leaf that includes every state present can never add a step
+    repeat {
+      uninformative <- maybeInapp & states == Reduce(bitwOr, states, 0L)
+      if (!any(uninformative)) {
+        break
+      }
+      states <- states[!uninformative]
+      maybeInapp <- maybeInapp[!uninformative]
+    }
+  }
+  
+  if (length(states) == 0) {
+    return(0)
+  }
+  
+  # Assigning a single state to every node gives a reconstruction with (at most)
+  # one step per leaf that lacks that state, so no tree can be longer than this.
+  # This length is attained by joining leaves or clades whose state sets are
+  # disjoint, each such union adding a step and removing one leaf that lacks
+  # each state, until all that remain have a state in common.  (With six or more
+  # states, tokens can overlap in ways that make the limit unattainable.)
+  hasState <- vapply(states, intToBits, raw(32)) != 00
+  steps <- length(states) - max(rowSums(hasState))
+  
+  # Inapplicable leaves can divide the applicable leaves into regions, with each
+  # region after the first adding a step.  Two inapplicable leaves are
+  # needed to separate the first pair of regions, and one for each region after.
+  # Each region must contain an unambiguously applicable leaf, or it would be
+  # reconstructed as inapplicable.
+  nRegions <- min(max(1, nInapp - 1), sum(!maybeInapp))
+  if (nInapp > 0 && nRegions == 0) {
+    return(0)
+  }
+  extraRegions <- if (nInapp > 0) nRegions - 1 else 0
+  
+  # Return:
+  # Each leaf after the first can add no more than one step.
+  min(steps + extraRegions, length(states) - 1)
+}
+
+#' @rdname MinimumLength
 #' @export
 MaximumLength.phyDat <- function (x, compress = FALSE) {
+  tokens <- .TokenStates(x)
+  isInapp <- tokens[["isInapp"]]
   
-  at <- attributes(x)
-  levels <- at[["levels"]]
-  nLevel <- length(levels)
-  nChar <- at[["nr"]]
-  nTip <- length(x)
-  cont <- at[["contrast"]]
-  if (is.null(colnames(cont))) {
-    colnames(cont) <- as.character(levels)
-  }
-  
-  inappLevel <- levels == "-"
-  powersOf2 <- 2L ^ (seq_len(nLevel - sum(inappLevel)) - 1L)
-  
-  # Treat {-, 1} as {1}
-  unlisted <- unlist(x, use.names = FALSE)
-  tmp <- as.integer(cont[, colnames(cont) != "-", drop = FALSE] %*% powersOf2)
-  ambigIsApp <- matrix(tmp[unlisted], nChar, nTip)
-  
-  if (any(inappLevel)) {
-    # Treat {-, 1} as {-}
-    tmp[cont[, "-"] == 1] <- 0
-    ambigIsInapp <- matrix(tmp[unlisted], nChar, nTip)
-    
-    inappCount <- rowSums(matrix(unlisted %in% which(at[["allLevels"]] == "-"),
-                                 nChar, nTip))
-    binaryMatrix <- ambigIsApp
-    binaryMatrix[inappCount > 1, ] <- ambigIsInapp[inappCount > 1, ]
-  } else {
-    binaryMatrix <- ambigIsApp
-  }
-  
-  ret <- apply(binaryMatrix, 1, MaximumLength.numeric)
+  ret <- vapply(seq_len(nrow(isInapp)), function(i) {
+    app <- !isInapp[i, ]
+    .MaxLength(tokens[["states"]][i, app], sum(!app),
+               tokens[["maybeInapp"]][i, app])
+  }, double(1))
   
   # Return:
   if (compress) {

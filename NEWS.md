@@ -13,6 +13,18 @@
   given multiple trees whose nodes are not numbered in preorder, or that are
   given a new root by `Display`.  Characters are now reconstructed on each tree as
   rooted for display, matching the behaviour for a single tree.
+- `MinimumLength()` no longer overestimates the minimum length of characters
+  that contain overlapping polymorphisms (e.g. `{014}{234}{0235}{15}`), or
+  ambiguously applicable tokens (e.g. `{-0}`) with a single `-`.
+  The overestimate caused implied weights scoring with `TreeLength()` to fail
+  with "Minimum steps have been miscalculated", or to under-penalize homoplasy
+  when scoring a list of trees, and inflated `Consistency()` indices.
+
+- `MaximumLength()` corrected for characters that contain inapplicable tokens
+  alongside `?` or ambiguously applicable tokens, and for overlapping
+  polymorphisms.  Missing data was counted as inapplicable, inflating the
+  maximum, and thus the retention index reported by `Consistency()`.
+  Calculation is also faster, particularly for characters with many states.
 
 - `WideSample(effort = 1)` on tree sets too large for a distance matrix
   converts the trees to splits once, rather than once per selected tree,
