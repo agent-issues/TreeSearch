@@ -210,6 +210,9 @@
 
 - `EasyTrees()` warns if a Nexus file lists a taxon more than once, or if the
   number of taxa loaded does not match that specified in the file.
+- `EasyTrees()` no longer locks up when the loaded trees share no taxa with the
+  dataset, and can display clusters and tree space when the loaded trees include
+  few distinct topologies, as posterior and bootstrap samples often do.
 
 - `WideSample(effort = 1)` on tree sets too large for a distance matrix
   converts the trees to splits once, rather than once per selected tree,
