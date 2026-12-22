@@ -249,6 +249,12 @@
   if the edges of `tree` do not form a tree. `ape::unroot()` returns such trees
   when its input is in preorder; use `TreeTools::UnrootTree()` instead.
 
+- `SPRMoves()` now lists the complete SPR neighbourhood: 2(_n_ - 3)(2_n_ - 7)
+  trees for a tree with _n_ leaves. When bisecting an edge, it only moved the
+  part that lacked the first-labelled leaf, so omitted some trees (around one
+  in twelve with eight leaves). It therefore returns more trees than before.
+  `MaximizeParsimony()` is unaffected.
+
 - `SuccessiveApproximations(outgroup = )` now accepts an outgroup that is not
   monophyletic, rooting on the smallest clade that contains it.
 
