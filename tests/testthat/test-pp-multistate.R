@@ -418,3 +418,22 @@ test_that("StepInformation() handles more than 32 repeated tokens", {
   # Pairs seldom form cherries, so most need an additional step
   expect_gt(info[["60"]], 1)
 })
+
+test_that("Monte Carlo profiles retain the exact minimum-step probability", {
+  # Regression: the simulated frequency replaced the exact value where at least
+  # ten random trees had the minimum number of steps
+  for (split in list(c(4, 2, 2, 2, 2), c(3, 2, 2), c(30, 3, 2, 2))) {
+    char <- rep(seq_along(split), split)
+    mc <- StepInformation(char, approx = "mc", mcSamples = 20000L)
+    expect_equal(mc[[1]],
+                 (TreeTools::LnUnrooted(sum(split)) -
+                    TreeTools::LnUnrootedMult(split)) / log(2))
+    # Probabilities sum to one: every tree has at most the maximum steps
+    expect_equal(mc[[length(mc)]], 0)
+    expect_true(all(diff(mc) <= 0))
+  }
+  mc <- StepInformation(rep(1:3, c(3, 2, 2)), approx = "mc")
+  exact <- StepInformation(rep(1:3, c(3, 2, 2)), approx = "exact")
+  # Approximation lists step counts that no tree requires, with no information
+  expect_equal(mc[names(exact)], exact, tolerance = 0.02)
+})

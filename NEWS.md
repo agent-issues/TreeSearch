@@ -420,6 +420,10 @@
   now take a minute or so per character, rather than approximating
   after two seconds.
 
+- `StepInformation()` uses the exact probability of the minimum number of steps
+  when approximating a profile, as documented. Where at least ten random trees
+  exhibited the minimum, their frequency was used instead.
+
 - `StepInformation()` and `PrepareDataProfile()` support multi-state characters
   with more than 152 informative leaves, which previously caused an error
   ("too large to represent").
