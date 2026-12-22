@@ -193,3 +193,41 @@ AdditionTree <- function(dataset, concavity = Inf, constraint, sequence) {
 .Recompress <- function(dataset) {
   TreeTools::MatrixToPhyDat(TreeTools::PhyDatToMatrix(dataset))
 }
+
+# Subset `dataset` to `taxa`, retaining character weights.
+#
+# Dropping taxa can cause distinct patterns to coincide, so patterns must be
+# recompressed.  TreeTools <= 2.5.0 resets every character's weight to 1 when
+# subsetting a `phyDat`, and `.Recompress()` always does, so carry the weights
+# across here, character by character.  Characters keep their order.
+#
+# A `phyDat` records only the total weight of each pattern; characters that
+# share a pattern receive equal shares, which sum to the original total.
+.KeepTaxa <- function(dataset, taxa) {
+  ret <- .Recompress(dataset[taxa])
+  weight <- attr(dataset, "weight")
+  oldIndex <- attr(dataset, "index")
+  newIndex <- attr(ret, "index")
+  if (is.null(weight) || !length(newIndex)) {
+    return(ret)
+  }
+
+  charWeight <- (weight / tabulate(oldIndex, length(weight)))[oldIndex]
+  newWeight <- as.numeric(tapply(
+    charWeight, factor(newIndex, seq_len(attr(ret, "nr"))), sum
+  ))
+  # Dividing then summing may leave whole weights marginally fractional, which
+  # would cause `.ScaleWeight()` to rescale the tree's length.
+  whole <- round(newWeight)
+  if (isTRUE(all(abs(newWeight - whole) < sqrt(.Machine[["double.eps"]])))) {
+    newWeight <- if (all(abs(whole) <= .Machine[["integer.max"]])) {
+      as.integer(whole)
+    } else {
+      whole
+    }
+  }
+  attr(ret, "weight") <- newWeight
+
+  # Return:
+  ret
+}

@@ -1654,7 +1654,7 @@ MaximizeParsimony <- function(
   if (length(datOnly)) {
     warning("Dropping taxa in dataset but not on tree: ",
             paste0(datOnly, collapse = ", "))
-    dataset <- dataset[-match(datOnly, taxa)]
+    dataset <- .KeepTaxa(dataset, setdiff(taxa, datOnly))
   }
 
   # Normalize each start into the form the C++ engine expects.

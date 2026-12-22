@@ -168,6 +168,10 @@
 
 - Scoring with a nested `CharacterHierarchy()` now reports that nesting is not
   yet supported, rather than that a character appears in multiple blocks.
+- `TreeLength()`, `MaximizeParsimony()` and `TaxonInfluence()` now respect
+  character weights (e.g. set using `TreeTools::Reweight()`) when taxa are
+  dropped from `dataset` to match a tree.  Previously, every character's weight
+  was silently reset to 1.
 
 - `WideSample(effort = 1)` on tree sets too large for a distance matrix
   converts the trees to splits once, rather than once per selected tree,
