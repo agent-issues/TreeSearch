@@ -42,7 +42,7 @@ test_that("four-tip trees are randomly scored", {
   expectedBounds <- qbinom(c(stringency, 1 - stringency), nTrees,
                            NUnrooted(nTip - 1L) / NUnrooted(nTip))
   scores <- vapply(logical(nTrees),
-                   function (XX) RandomTreeScore(charac), integer(1))
+                   function (XX) RandomTreeScore(charac), double(1))
   expect_lt(expectedBounds[1], sum(scores==1))
   expect_gt(expectedBounds[2], sum(scores==1))
 })
@@ -58,7 +58,7 @@ test_that("five-tip trees are randomly scored", {
   expectedBounds <- qbinom(c(stringency, 1-stringency), nTrees,
                            NUnrooted(nTip - 1) / NUnrooted(nTip))
   scores <- vapply(logical(nTrees),
-                   function (XX) RandomTreeScore(charac), integer(1))
+                   function (XX) RandomTreeScore(charac), double(1))
   expect_equal(2L, max(scores))
   expect_lt(expectedBounds[1], sum(scores == 1))
   expect_gt(expectedBounds[2], sum(scores == 1))
@@ -78,7 +78,7 @@ test_that("six-tip trees are randomly scored", {
   expectedBounds <- qbinom(c(stringency, 1 - stringency), nTrees,
                            NUnrooted(5) / NUnrooted(6))
   scores <- vapply(logical(nTrees),
-                   function (XX) RandomTreeScore(charac), integer(1))
+                   function (XX) RandomTreeScore(charac), double(1))
 
   expect_true(max(scores) == 2)
   expect_lt(expectedBounds[1], sum(scores==1))
@@ -89,7 +89,7 @@ test_that("six-tip trees are randomly scored", {
                            7 / NUnrooted(nTip))
   scores <- vapply(logical(nTrees),
                    function (XX) RandomTreeScore(charac),
-                   integer(1))
+                   double(1))
 
   expect_true(all(scores %in% 2:4))
   expect_lt(expectedBounds[1], sum(scores == 2))
@@ -99,7 +99,7 @@ test_that("six-tip trees are randomly scored", {
   expectedBounds <- qbinom(c(stringency, 1-stringency), nTrees,
                            3 * 3 / NUnrooted(nTip))
   scores <- vapply(logical(nTrees),
-                   function (XX) RandomTreeScore(charac), integer(1))
+                   function (XX) RandomTreeScore(charac), double(1))
 
   expect_true(max(scores) == 3)
   expect_lt(expectedBounds[1], sum(scores == 1))
@@ -121,7 +121,7 @@ test_that("twelve-tip trees are randomly scored", {
 
   scores <- vapply(logical(nTrees),
                    function (XX) RandomTreeScore(charac),
-                   integer(1L))
+                   double(1))
 
   expect_equal(5L, max(scores))
   nScoring1 <- sum(scores == 1)
