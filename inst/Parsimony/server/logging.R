@@ -78,8 +78,6 @@
       "This log was generated procedurally to facilitate the reproduction of",
       "results obtained during an interactive Shiny session.",
       "It is provided without guarantee of completeness or accuracy.",
-      "In particular, code will not be logged when previously computed values",
-      "are retrieved from cache.",
       "",
       logCaveats,
       "",
@@ -112,8 +110,6 @@
       "This log was generated procedurally to facilitate the reproduction of",
       "figures obtained during an interactive Shiny session.",
       "It is provided without guarantee of completeness or accuracy.",
-      "In particular, code will not be logged when previously computed values",
-      "are retrieved from cache.",
       "",
       logCaveats,
       "",
@@ -142,8 +138,8 @@
     if (HaveData()) {
       LogCommentP("Load data from file")
       LogCodeP(c(
-        paste0("dataFile <- ", Enquote(DataFileName(r$dataFiles))),
-        paste0("dataset <- ", r$readDataFile)
+        paste0("dataFile <- ", Enquote(r$loadedFile)),
+        r$loadDataCode
       ))
     }
     
@@ -151,7 +147,7 @@
       LogCommentP("Load trees from file")
       LogCodeP(c(
         paste0("treeFile <- ", Enquote(TreeFileName(r$treeFiles))),
-        "trees <- read.nexus(treeFile)",
+        "trees <- read.nexus(treeFile, force.multi = TRUE)",
         if (!identical(r$trees, r$allTrees)) {
           c(
             if (!is.null(r$thinningSeed)) {
@@ -206,8 +202,10 @@
   # tempdir() is shared by every tab of a single running app process, but
   # these counters reset to 0 per-session — so two tabs' first uploads both
   # produced "treeFile-01.txt" and silently clobbered each other. Namespace
-  # by session token so concurrent tabs never collide (T-356).
-  sessionTag <- gsub("[^A-Za-z0-9]", "", session$token)
+  # by session so concurrent tabs never collide (T-356).
+  # Hash the token: file names appear in scripts that users share, and a live
+  # session's token gives access to its download links.
+  sessionTag <- substr(rlang::hash(session$token), 1, 12)
   DataFileName <- function(n) if (length(n)) {
     paste0("dataFile-", sessionTag, "-", TwoWide(n), ".txt")
   }

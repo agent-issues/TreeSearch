@@ -11,8 +11,6 @@
 # This log was generated procedurally to facilitate the reproduction of
 # figures obtained during an interactive Shiny session.
 # It is provided without guarantee of completeness or accuracy.
-# In particular, code will not be logged when previously computed values
-# are retrieved from cache.
 # 
 # Before running, check that the script and any data files are in the
 # R working directory, which can be read with getwd() and set with setwd().
@@ -46,7 +44,7 @@ dataset <- ReadAsPhyDat(dataFile)
 
 # Load trees from file
 treeFile <- dataFile # Test mode
-trees <- read.nexus(treeFile)
+trees <- read.nexus(treeFile, force.multi = TRUE)
 
 # Compute tree distances
 dists <- as.dist(Quartet::QuartetDivergence(
@@ -116,10 +114,18 @@ par(mar = rep(0.2, 4))
 
 # Set up tree plotting symbols
 treePch <- 0 # Square
-scores <- TreeLength(trees, dataset, concavity = 10)
+scores <- signif(TreeLength(
+  RootTree(trees, 1),
+  dataset,
+  concavity = 10,
+  extended_iw = TRUE
+))
 normalized <- scores - min(scores)
 normalized <- 107 * normalized / max(normalized)
-goodToBad <- hcl.colors(108, "Temps")
+goodToBad <- colorRampPalette(
+  c("#1AB958", "#62B53C", "#8CAD22", "#ACA515", "#C79B1D", "#DD9130", "#EE8647", "#F87E5E"),
+  space = "Lab"
+)(108)
 treeCols <- goodToBad[1 + normalized]
 treeCols <- paste0(treeCols, as.hexmode(200)) # Semitransparent
 for (i in 2:nDim) for (j in seq_len(i - 1)) {
@@ -150,7 +156,6 @@ for (i in 2:nDim) for (j in seq_len(i - 1)) {
 plot.new() # Use new panel to plot legends
 
 # Add legend for symbol colours
-goodToBad <- hcl.colors(108, "Temps")
 leg <- rep_len(NA, 108)
 leg[c(1, 108)] <- c(37.6545, 34.2596)
 legend(

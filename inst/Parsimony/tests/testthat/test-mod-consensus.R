@@ -209,6 +209,23 @@ test_that("UpdateOutgroupInput callable without error", {
   )
 })
 
+test_that("RCode() is written afresh, not retrieved from a shared cache", {
+  # The cache is shared between sessions, and scripts name a session's files
+  script <- function(file) {
+    r <- make_cons_state()
+    args <- stub_cons_args(r)
+    args$plotFormat <- reactive("space")
+    args$LogTreespacePlot <- function() r$plotLog <- file
+    code <- NULL
+    testServer(consensus_server, args = args, {
+      code <<- session$getReturned()$RCode()
+    })
+    code
+  }
+  expect_equal(script("dataFile-one-01.txt"), "dataFile-one-01.txt")
+  expect_equal(script("dataFile-two-02.txt"), "dataFile-two-02.txt")
+})
+
 test_that("DisplayedTree() follows the selected view without plotting", {
   set.seed(1)
   trees <- ape::rmtree(6, 9)
@@ -521,4 +538,48 @@ test_that("Split support needs data for the plotted leaves only", {
       expect_length(notes, 2L)
     }
   )
+})
+
+test_that("Split support is shown and logged when no character is mapped", {
+  skip_if_not_installed("Rogue")
+  skip_if_not_installed("PlotTools")
+  trees <- ape::as.phylo(c(1, 1, 2), 9)
+  tips <- trees[[1]]$tip.label
+  r <- make_cons_state(trees = trees, treeHash = "no-char", outgroup = tips[1])
+  args <- stub_cons_args(r, AnyTrees = reactive(TRUE),
+                         tipLabels = reactive(tips))
+  args$plotFormat <- reactive("ind")
+  code <- character(0)
+  args$log_fns$LogCodeP <- function(...) code <<- c(code, unlist(list(...)))
+
+  # Count the labels drawn by the app, then by the exported script
+  modEnv <- environment(consensus_server)
+  nLabels <- integer(0)
+  CountLabels <- function(tree, labels, ...) {
+    nLabels <<- c(nLabels, length(labels))
+  }
+  assign("LabelSplits", CountLabels, envir = modEnv)
+  on.exit(rm("LabelSplits", envir = modEnv))
+  pdf(NULL)
+  on.exit(dev.off(), add = TRUE)
+
+  testServer(consensus_server, args = args, {
+    session$setInputs(
+      outgroup = tips[1], neverDrop = character(0), consP = 1, whichTree = 1L,
+      plottedChar = 0L, concordance = "p", mapDisplay = character(0),
+      excludedTip = ""
+    )
+    session$elapse(200)
+    nLabels <<- integer(0) # The output may already have been drawn
+    session$getReturned()$MainPlot()
+    session$getReturned()$RCode()
+  })
+  scriptEnv <- list2env(list(trees = trees, LabelSplits = CountLabels),
+                        parent = globalenv())
+  library(TreeTools, quietly = TRUE)
+  library(TreeSearch)
+  eval(parse(text = code), scriptEnv)
+  expect_length(nLabels, 2)
+  expect_gt(nLabels[[1]], 0)
+  expect_equal(nLabels[[2]], nLabels[[1]])
 })

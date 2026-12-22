@@ -1,5 +1,25 @@
 # To integrate into 2.0.0 notes
 
+- R scripts exported from `EasyTrees()` run, and reproduce the plot shown, in
+  cases where they failed or differed:
+  - they load the data file currently in use, including data given in the
+    "Load trees" box or as an Excel spreadsheet;
+  - tree space plots can be mapped in one dimension, or use symbols that denote
+    clusters;
+  - legends, tip colours, node order and score colours match the app.
+
+- The session log saved by `EasyTrees()` records how trees from repeated searches
+  are combined, respects excluded taxa when building a starting tree, and sets the
+  random seed of each search, so that single-threaded searches can be repeated.
+
+- `EasyTrees()` shows split support on trees when no character is mapped.
+
+- `EasyTrees()` offers to install the 'zip' package, which its log and script
+  downloads require, and supports several sessions at once when logging.
+
+- `EasyTrees()` offers to colour trees by "When first found" only if the trees
+  record this information, which searches no longer provide.
+
 - `EasyTrees()` retains taxon names when loading data from an Excel
   spreadsheet, instead of naming taxa after the column header (`Taxon1`,
   `Taxon2`, ...); the R script that it logs now does the same.

@@ -120,6 +120,7 @@ server <- function(input, output, session) {
     silThreshold = silThreshold,
     scores = scores,
     concavity = concavity,
+    extendedIw = se$extendedIw,
     distMeth = reactive(input$distMeth),
     plotFormat = reactive(input$plotFormat),
     distances = distances,
@@ -203,15 +204,12 @@ server <- function(input, output, session) {
       unlink(cmdLogFile)
     }
     # Clean cached input files from tempdir (data, tree, and excel).
-    # Filenames are namespaced by session token (T-356), so this only
+    # Filenames are namespaced by session (T-356), so this only
     # touches the ending session's own files, not other tabs' in-progress
     # uploads sharing the same process-wide tempdir().
     unlink(list.files(
       tempdir(),
-      pattern = paste0(
-        "^(data|tree|excel)File-",
-        gsub("[^A-Za-z0-9]", "", session$token), "-"
-      ),
+      pattern = paste0("^(data|tree|excel)File-", sessionTag, "-"),
       full.names = TRUE
     ))
     # T-312: also remove search/profile cancel + progress signal files; the
@@ -222,7 +220,6 @@ server <- function(input, output, session) {
                       full.names = TRUE))
     if (logging) {
       LogMsg("Session has ended")
-      on.exit(close(logMsgFile))
     }
   })
 }

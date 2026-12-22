@@ -52,6 +52,7 @@ test_that("Search log workflow produces expected outputs", {
     'dataFile <- system.file("datasets/Wills2012.nex"',
     "Rogue::QuickRogue",
     "MaximizeParsimony(",
+    "set.seed(",
     'effort = -3',
     "concavity = Inf",       # implied weights off
     "targetHits = 3"

@@ -23,13 +23,16 @@ PrethinIndex <- function(nTrees, nTree, maxTrees = fastSampleAbove) {
 
 # R code reproducing the WideSample() thinning of `treesVar[range]`,
 # including any pre-thinning by PrethinIndex().
+# If the range spans all `nAll` trees, it is omitted, so that the code runs if a
+# repeated search happens to find fewer trees.
 WideSampleCode <- function(treesVar, range, nTree,
-                           maxTrees = fastSampleAbove) {
+                           maxTrees = fastSampleAbove, nAll = Inf) {
   nRanged <- range[2] - range[1] + 1L
   keep <- max(maxTrees, nTree)
   # Return:
   paste0(
-    "trees <- WideSample(", treesVar, "[", range[1], ":", range[2], "]",
+    "trees <- WideSample(", treesVar,
+    if (nRanged < nAll) paste0("[", range[1], ":", range[2], "]"),
     if (nRanged > keep) {
       paste0("[round(seq(1, ", nRanged, ", length.out = ", keep, "))]")
     },
@@ -122,6 +125,21 @@ data_server <- function(id, r, parent_session, callbacks, log_fns) {
     LogCode     <- log_fns$LogCode
     CacheInput  <- log_fns$CacheInput
     LastFile    <- log_fns$LastFile
+
+    # Log the code that loads `dataset`, and record it so that exported plot
+    # scripts load the same file in the same way.
+    # `code` reads `dataset` from `dataFile`: the copy that CacheInput(type) made,
+    # unless `fileCode` gives an expression that locates it for the session log.
+    LogLoadData <- function(type, code, fileCode = NULL) {
+      cached <- LastFile(type)
+      r$loadedFile <- cached
+      r$loadDataCode <- code
+      LogCode(c(
+        paste0("dataFile <- ",
+               if (is.null(fileCode)) paste0("\"", cached, "\"") else fileCode),
+        code
+      ))
+    }
 
     # Unpack callbacks (from events.R / consensus.R — use isolate-safe pattern)
     DisplayTreeScores      <- callbacks$DisplayTreeScores
@@ -262,7 +280,8 @@ data_server <- function(id, r, parent_session, callbacks, log_fns) {
         if (!is.null(r$allTrees) && !identical(r$trees, thinnedTrees)) {
           r$thinningSeed <- thinningSeed
           LogCode(paste0("set.seed(", thinningSeed, ")"))
-          LogCode(WideSampleCode("allTrees", r$treeRange, r$nTree))
+          LogCode(WideSampleCode("allTrees", r$treeRange, r$nTree,
+                                 nAll = nTrees))
           if (!is.null(prethin)) {
             Notification(paste0(
               "Sampled ", r$nTree, " trees from ", length(prethin),
@@ -305,7 +324,8 @@ data_server <- function(id, r, parent_session, callbacks, log_fns) {
       oldNTrees <- length(r$allTrees)
 
       if (!identical(r$allTrees, newTrees)) {
-        LogCode("allTrees <- newTrees")
+        # c() gives a list of trees even if newTrees is a single tree
+        LogCode("allTrees <- c(newTrees)")
         r$allTrees <- newTrees
       }
       nTrees <- length(newTrees)
@@ -404,6 +424,8 @@ data_server <- function(id, r, parent_session, callbacks, log_fns) {
         LogMsg("UpdateData(): from file")
         r$sortTrees <- FALSE
         r$readDataFile <- NULL
+        r$loadedFile <- NULL
+        r$loadDataCode <- NULL
         r$bestSearchScore <- NULL
 
         if (length(grep("\\.xlsx?$", dataFile))) {
@@ -457,8 +479,7 @@ data_server <- function(id, r, parent_session, callbacks, log_fns) {
                 tools::md5sum(paste0(tempdir(), "/", LastFile("excel")))) {
               CacheInput("excel", dataFile)
             }
-            LogCode(c(
-              paste0("dataFile <- \"", LastFile("excel"), "\""),
+            LogLoadData("excel", c(
               "excelSheet <- readxl::read_excel(",
               "  path = dataFile,",
               paste0("  sheet = ",
@@ -532,10 +553,7 @@ data_server <- function(id, r, parent_session, callbacks, log_fns) {
           if (!is.null(r$dataset)) {
             LogComment("Load data from file", 2)
             CacheInput("data", dataFile)
-            LogCode(c(
-              paste0("dataFile <- \"", LastFile("data"), "\""),
-              paste0("dataset <- ", r$readDataFile)
-            ))
+            LogLoadData("data", paste0("dataset <- ", r$readDataFile))
           }
         })
       } else {
@@ -555,11 +573,9 @@ data_server <- function(id, r, parent_session, callbacks, log_fns) {
         r$readDataFile <- "ReadAsPhyDat(dataFile)"
         r$dataset <- ReadAsPhyDat(dataFile)
         LogComment("Load dataset file from TreeSearch package")
-        LogCode(c(
-          paste0("dataFile <- system.file(\"datasets/", source,
-                 ".nex\", package = \"TreeSearch\")"),
-          "dataset <- ReadAsPhyDat(dataFile)"
-        ))
+        LogLoadData("data", "dataset <- ReadAsPhyDat(dataFile)",
+                    paste0("system.file(\"datasets/", source,
+                           ".nex\", package = \"TreeSearch\")"))
       }
 
       if (is.null(r$dataset)) {
@@ -623,7 +639,10 @@ data_server <- function(id, r, parent_session, callbacks, log_fns) {
           # suppressWarnings: readLines emits "incomplete final line" warning
           # for files without trailing newline; benign, does not affect parsing.
           writeLines(c(suppressWarnings(readLines(tmpFile)), "\nEND;"), withEnd)
-          read.nexus(withEnd)
+          terminated <- read.nexus(withEnd)
+          # Exported scripts read a copy of this file
+          file.copy(withEnd, tmpFile, overwrite = TRUE)
+          terminated
         } else {
           stop("Next handler, please")
         }
@@ -663,13 +682,13 @@ data_server <- function(id, r, parent_session, callbacks, log_fns) {
         # No trees found: check whether the file is a data file uploaded to
         # the wrong input.  Mirror the data-loader fallback chain
         # (ReadTntAsPhyDat → ReadAsPhyDat).
-        autoData <- tryCatch(
-          suppressWarnings(ReadTntAsPhyDat(tmpFile)),
-          error = function(e) tryCatch(
-            suppressWarnings(ReadAsPhyDat(tmpFile)),
-            error = function(e) NULL
-          )
-        )
+        autoData <- tryCatch({
+          r$readDataFile <- "ReadTntAsPhyDat(dataFile)"
+          suppressWarnings(ReadTntAsPhyDat(tmpFile))
+        }, error = function(e) tryCatch({
+          r$readDataFile <- "ReadAsPhyDat(dataFile)"
+          suppressWarnings(ReadAsPhyDat(tmpFile))
+        }, error = function(e) NULL))
         if (!is.null(autoData)) {
           # Treat as a data file: load it as the active dataset.
           # observeEvent(r$dataset) handles tree-clearing + hash update.
@@ -678,7 +697,9 @@ data_server <- function(id, r, parent_session, callbacks, log_fns) {
                                         error = function(e) NULL)
           r$charNotes       <- tryCatch(suppressWarnings(ReadNotes(tmpFile)),
                                         error = function(e) NULL)
-          r$readDataFile    <- "ReadAsPhyDat(dataFile)"
+          LogComment("Load data from file", 2)
+          CacheInput("data", tmpFile)
+          LogLoadData("data", paste0("dataset <- ", r$readDataFile))
           r$sortTrees       <- FALSE
           r$bestSearchScore <- NULL
           Notification(
