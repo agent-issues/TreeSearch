@@ -8,6 +8,10 @@
   Previously the last few searches, up to one per thread, were cut short, so
   could return suboptimal trees and thus misstate support values.
 
+- `MaximizeParsimony(progressCallback = )` and the `TREESEARCH_PROGRESS_FILE`
+  environment variable now report progress when `nThreads > 1`; previously,
+  they were silently ignored.
+
 - `WideSample(effort = 1)` on tree sets too large for a distance matrix
   converts the trees to splits once, rather than once per selected tree,
   when `dist` is a split-based TreeDist distance such as the default

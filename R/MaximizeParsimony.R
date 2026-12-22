@@ -1025,6 +1025,13 @@
 #'   or a fuse completes -- so on a dataset whose replicates take many minutes,
 #'   nothing arrives until the first one finishes.  The heartbeat described under
 #'   `verbosity` is independent of the callback and reports throughout.
+#'
+#'   When `nThreads > 1`, the callback runs in the main R session, which checks
+#'   for finished replicates several times per second.  `replicate` then gives the
+#'   number of replicates completed; replicates that finish at about the same
+#'   time are reported in a single call, so some values may be skipped;
+#'   `phase_score` is `-1` except in the final `"done"` call; and `"fuse"`
+#'   events are not reported.  An error in the callback stops the search.
 #' @section Progress reporting in non-interactive sessions:
 #'
 #' The automatic `cli` progress bar requires an interactive session.  Under
