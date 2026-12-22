@@ -510,7 +510,7 @@ double hsj_score(
   // Score each hierarchy block via HSJ DP
   double hsj_total = 0.0;
   for (const auto& block : hierarchy_blocks) {
-    hsj_total += score_hierarchy_block(
+    hsj_total += block.weight * score_hierarchy_block(
         tree, block, alpha, tip_labels, n_orig_chars, ds.inapp_state,
         ds.token_states, ds.n_levels);
   }

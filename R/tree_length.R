@@ -182,10 +182,10 @@ TreeLength.phylo <- function(tree, dataset, concavity = Inf,
     contrast <- at$contrast
     tip_data <- matrix(unlist(dataset, use.names = FALSE),
                        nrow = length(dataset), byrow = TRUE)
-    adj_weight <- .NonHierarchyWeights(dataset, hierarchy)
+    weights <- .HierarchyWeights(dataset, hierarchy)
     ts_hsj_score(tree[["edge"]], contrast, tip_data,
-                 as.integer(adj_weight), at$levels,
-                 .HierarchyToBlocks(hierarchy),
+                 weights[["free"]], at$levels,
+                 .HierarchyToBlocks(hierarchy, weights[["block"]]),
                  as.double(hsj_alpha),
                  .BuildTipLabels(dataset),
                  .HSJAbsentState(dataset))
@@ -208,11 +208,11 @@ TreeLength.phylo <- function(tree, dataset, concavity = Inf,
     contrast <- at$contrast
     tip_data <- matrix(unlist(dataset, use.names = FALSE),
                        nrow = length(dataset), byrow = TRUE)
-    adj_weight <- as.integer(.NonHierarchyWeights(dataset, hierarchy))
+    weights <- .HierarchyWeights(dataset, hierarchy)
     recoded <- RecodeHierarchy(dataset, hierarchy)
-    xform <- .PrepareXformArgs(recoded, length(dataset))
+    xform <- .PrepareXformArgs(recoded, length(dataset), weights[["block"]])
     fitch_part <- ts_fitch_score(tree[["edge"]], contrast, tip_data,
-                                 adj_weight, at$levels)
+                                 weights[["free"]], at$levels)
     res <- ts_sankoff_test(tree[["edge"]], xform$n_states,
                            xform$cost_matrices, xform$tip_states,
                            xform$forced_root, xform$combo_grids,
@@ -363,22 +363,22 @@ TreeLength.list <- function(tree, dataset, concavity = Inf,
   obsCount <- if (useXpiwe) .ObsCount(dataset) else integer(0)
 
   if (useHSJ) {
-    adj_weight <- as.integer(.NonHierarchyWeights(dataset, hierarchy))
-    blocks <- .HierarchyToBlocks(hierarchy)
+    weights <- .HierarchyWeights(dataset, hierarchy)
+    blocks <- .HierarchyToBlocks(hierarchy, weights[["block"]])
     alpha <- as.double(hsj_alpha)
     tip_labels <- .BuildTipLabels(dataset)
     absent_state <- .HSJAbsentState(dataset)
     vapply(tree, function(tr) {
-      ts_hsj_score(tr[["edge"]], contrast, tip_data, adj_weight, levels,
+      ts_hsj_score(tr[["edge"]], contrast, tip_data, weights[["free"]], levels,
                    blocks, alpha, tip_labels, absent_state)
     }, double(1))
   } else if (useXform) {
-    adj_weight <- as.integer(.NonHierarchyWeights(dataset, hierarchy))
+    weights <- .HierarchyWeights(dataset, hierarchy)
     recoded <- RecodeHierarchy(dataset, hierarchy)
-    xform <- .PrepareXformArgs(recoded, length(dataset))
+    xform <- .PrepareXformArgs(recoded, length(dataset), weights[["block"]])
     vapply(tree, function(tr) {
       fitch_part <- ts_fitch_score(tr[["edge"]], contrast, tip_data,
-                                   adj_weight, levels)
+                                   weights[["free"]], levels)
       res <- ts_sankoff_test(tr[["edge"]], xform$n_states,
                              xform$cost_matrices, xform$tip_states,
                              xform$forced_root, xform$combo_grids,
@@ -411,9 +411,12 @@ TreeLength.NULL <- function(tree, dataset, concavity = Inf,
                             hierarchy = NULL, inapplicable = "bgs",
                             hsj_alpha = 1.0) NULL
 
-# Pack RecodeHierarchy() output into the format ts_sankoff_test() expects.
-.PrepareXformArgs <- function(recoded, n_tip) {
+# Pack RecodeHierarchy() output into the format ts_sankoff_test() expects,
+# multiplying the length of each block by its entry in `blockWeights`.
+.PrepareXformArgs <- function(recoded, n_tip,
+                              blockWeights = rep(1, length(chars))) {
   chars <- recoded$sankoff_chars
+  chars <- .WeightSankoffChars(chars, blockWeights)
   n_chars <- length(chars)
   n_states <- as.integer(vapply(chars, function(ch) ch$n_states, numeric(1)))
   forced_root <- as.integer(vapply(chars, function(ch) ch$forced_root_state, numeric(1)))
