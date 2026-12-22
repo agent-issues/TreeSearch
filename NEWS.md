@@ -17,6 +17,9 @@
 - "Never drop" in `EasyTrees()` no longer removes additional taxa from the
   consensus: protected taxa were left out of the number of taxa to show.
 
+- `EasyTrees()` lists dropped tips when more than one is dropped; the list
+  previously failed to appear.
+
 - C++ code no longer executes the x86 POPCNT instruction on CPUs that lack
   it, which crashed R with "illegal operation" on some virtual machines
   (ms609/TreeTools#287). Requires TreeTools > 2.4.1.

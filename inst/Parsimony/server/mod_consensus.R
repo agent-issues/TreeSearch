@@ -152,8 +152,9 @@ consensus_server <- function(id, r,
       runjs(paste0("$('#", id, "').hide()"))
     }
     parentHtml <- function(id, html) {
-      escaped <- gsub("'", "\\'", html, fixed = TRUE)
-      runjs(paste0("$('#", id, "').html('", escaped, "')"))
+      # A JSON string is a valid JavaScript literal, whatever `html` contains
+      literal <- jsonlite::toJSON(as.character(html), auto_unbox = TRUE)
+      runjs(paste0("$('#", id, "').html(", literal, ")"))
     }
 
     ############################################################################
@@ -1287,7 +1288,8 @@ consensus_server <- function(id, r,
           "<label class=\"control-label\">Dropped tips:</label>",
           "<ul>",
           paste0("<li style=\"color: ", TipCols()[dropList], "\">",
-                 dropList, "</li>", collapse = "\r\n"),
+                 htmltools::htmlEscape(dropList), "</li>",
+                 collapse = "\r\n"),
           "</ul>")
         parentHtml("droppedList", droppedHtml)
       }

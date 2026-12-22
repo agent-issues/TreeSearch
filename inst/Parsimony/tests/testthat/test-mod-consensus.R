@@ -326,3 +326,52 @@ test_that("Protecting stable tips does not remove others", {
     })
   )
 })
+
+test_that("Dropped tips are listed whatever their names contain", {
+  skip_if_not_installed("Rogue")
+  # Capture the JavaScript that the module would send to the browser
+  sent <- new.env()
+  sent$js <- character(0)
+  runjs <- function(code) assign("js", c(sent$js, code), envir = sent)
+  source(test_path("../../server/mod_consensus.R"), local = TRUE)
+
+  oddNames <- c("O'Brien \"x\"", "back\\slash", "a<b>&c")
+  set.seed(1)
+  trees <- ape::rmtree(6, 9)
+  trees <- structure(lapply(trees, function(tr) {
+    tr$tip.label[match(c("t7", "t8", "t9"), tr$tip.label)] <- oddNames
+    tr
+  }), class = "multiPhylo")
+  tips <- trees[[1]]$tip.label
+  r <- make_cons_state(trees = trees, treeHash = "odd-names",
+                       outgroup = "t1", keepNTips = 3L)
+  testServer(
+    consensus_server,
+    args = stub_cons_args(r, AnyTrees = reactive(TRUE),
+                          tipLabels = reactive(tips)),
+    {
+      session$setInputs(
+        outgroup = "t1", neverDrop = c("t1", "t2", "t3"), consP = 1,
+        whichTree = 0L, concordance = "none", mapDisplay = character(0),
+        excludedTip = "", keepNTips = 9L
+      )
+      r$keepNTips <- 3L
+      r$visibleConfigs <- "consConfig"
+      session$elapse(200)
+      r$keepNTips <- 3L
+      sent$js <- character(0)
+      UpdateExcludedTipsInput()
+      expect_setequal(DroppedTips(), setdiff(tips, c("t1", "t2", "t3")))
+    }
+  )
+
+  code <- grep("#droppedList').html(", sent$js, fixed = TRUE, value = TRUE)
+  expect_length(code, 1L)
+  literal <- sub("^\\$\\('#droppedList'\\)\\.html\\((.*)\\)$", "\\1", code)
+  expect_no_match(literal, "[\r\n]")
+  html <- jsonlite::fromJSON(literal)
+  expect_length(gregexpr("<li ", html, fixed = TRUE)[[1]], 6L)
+  for (name in oddNames) {
+    expect_match(html, htmltools::htmlEscape(name), fixed = TRUE)
+  }
+})
