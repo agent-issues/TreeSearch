@@ -80,6 +80,16 @@
   `chanceCorrect = FALSE` for the uncorrected measure reported by earlier
   versions.
 
+- `ClusteringConcordance()` now applies the chance correction requested by an
+  integer `chanceCorrect` when `return` is `"edge"`, `"all"` or `"tree"`; it was
+  previously ignored, giving uncorrected (`"edge"`) or analytically corrected
+  values.  `return = "char"` is unchanged; its documentation now notes that
+  `chanceCorrect = TRUE` has no effect there.
+
+- `ClusteringConcordance()` reports an error if `return` or `chanceCorrect` is
+  invalid, and returns `NA` or `NaN` instead of failing if every token is
+  ambiguous.
+
 - New `SearchControl()` parameter `enumMaxTrees`: a retention ceiling applied to
   the post-search MPT-enumeration phase alone.  `0` (the default)
   keeps `poolMaxSize` throughout, so behaviour is unchanged unless you set it.
