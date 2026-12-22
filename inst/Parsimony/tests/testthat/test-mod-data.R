@@ -417,3 +417,108 @@ test_that("errors processing uploaded trees are shown, not swallowed", {
   # Forgotten, so that a re-upload is not skipped as "unchanged"
   expect_null(out$newTrees)
 })
+
+# Load sheet `sheet` of testdata/taxa.xlsx, whose taxa are "Sp 1" ... "Sp 5",
+# through the module.  Returns the dataset it settles on, and the dataset
+# obtained by running the code that it logs for the user.
+upload_excel <- function(sheet, skipCols = 2L) {
+  xlFile <- normalizePath(test_path("testdata", "taxa.xlsx"))
+  code <- character(0)
+  log_fns <- stub_log_fns
+  log_fns$LogCode <- function(...) code <<- c(code, ...)
+  log_fns$LastFile <- function(type) basename(xlFile)
+
+  # The module compares the upload with the copy cached in tempdir()
+  cached <- file.path(tempdir(), basename(xlFile))
+  file.copy(xlFile, cached, overwrite = TRUE)
+  on.exit(unlink(cached))
+
+  r <- make_data_state()
+  r$dataFileVisible <- TRUE
+  dataset <- NULL
+  shiny::testServer(
+    data_server,
+    args = list(r = r, parent_session = shiny::MockShinySession$new(),
+                callbacks = stub_callbacks, log_fns = log_fns),
+    {
+      session$setInputs(dataSource = "file", readxl_sheet = sheet,
+                        readxlSkip = 2L, readxlSkipCols = skipCols)
+      code <<- character(0)
+      session$setInputs(dataFile = data.frame(name = "taxa.xlsx",
+                                              datapath = xlFile))
+      dataset <<- r$dataset
+    }
+  )
+  logEnv <- new.env()
+  oldWd <- setwd(dirname(xlFile))
+  on.exit(setwd(oldWd), add = TRUE)
+  eval(parse(text = code), logEnv)
+  list(dataset = dataset, logged = logEnv$dataset)
+}
+
+test_that("Excel imports keep taxon names", {
+  skip_if_not_installed("readxl")
+  taxa <- paste0("Sp_", 1:5)
+
+  headed <- upload_excel("Headed")
+  expect_equal(names(headed$dataset), taxa)
+  expect_equal(PhyDatToMatrix(headed$logged), PhyDatToMatrix(headed$dataset))
+
+  # Header cell above the taxon names is empty
+  blank <- upload_excel("Blank")
+  expect_equal(names(blank$dataset), taxa)
+  expect_equal(PhyDatToMatrix(blank$logged), PhyDatToMatrix(blank$dataset))
+
+  # Taxon names are in the second column
+  offset <- upload_excel("Offset", skipCols = 3L)
+  expect_equal(names(offset$dataset), taxa)
+  expect_equal(PhyDatToMatrix(offset$logged), PhyDatToMatrix(offset$dataset))
+})
+
+# Load a Nexus matrix through the module; return the dataset and notifications
+upload_nexus <- function(rows, nTax = length(rows)) {
+  nexFile <- tempfile(fileext = ".nex")
+  modEnv <- environment(data_server)
+  oldNotification <- get("Notification", modEnv)
+  on.exit({
+    unlink(nexFile)
+    assign("Notification", oldNotification, envir = modEnv)
+  })
+  writeLines(c("#NEXUS", "BEGIN DATA;",
+               paste0("DIMENSIONS ", if (!is.null(nTax)) paste0("NTAX=", nTax),
+                      " NCHAR=4;"),
+               "FORMAT DATATYPE=STANDARD MISSING=? GAP=-;",
+               "MATRIX", rows, ";", "END;"), nexFile)
+  notes <- character(0)
+  assign("Notification", function(ui, ..., type = "default") {
+    notes <<- c(notes, setNames(ui, type))
+  }, envir = modEnv)
+
+  r <- make_data_state()
+  r$dataFileVisible <- TRUE
+  dataset <- NULL
+  shiny::testServer(
+    data_server,
+    args = list(r = r, parent_session = shiny::MockShinySession$new(),
+                callbacks = stub_callbacks, log_fns = stub_log_fns),
+    {
+      session$setInputs(dataSource = "file")
+      notes <<- character(0)
+      session$setInputs(dataFile = data.frame(name = "matrix.nex",
+                                              datapath = nexFile))
+      dataset <<- r$dataset
+    }
+  )
+  list(dataset = dataset, warnings = unname(notes[names(notes) == "warning"]))
+}
+
+test_that("Repeated taxa in Nexus files prompt a warning", {
+  rows <- c("t1 0101", "t2 0011", "t2 1111", "t3 1110")
+  repeated <- upload_nexus(rows)
+  expect_equal(names(repeated$dataset), c("t1", "t2", "t3"))
+  expect_length(repeated$warnings, 1)
+  expect_match(repeated$warnings, "twice|more than once")
+
+  expect_length(upload_nexus(rows[-3])$warnings, 0)
+  expect_length(upload_nexus(rows[-3], nTax = NULL)$warnings, 0)
+})
