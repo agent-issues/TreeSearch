@@ -14,6 +14,15 @@
   does. If a search finds no tree at all, `MaximizeParsimony()` now warns, and
   reports the length of the starting tree that it returns.
 
+- `MaximizeParsimony()` now keeps to `maxSeconds`, and responds promptly to an
+  interrupt. Previously, sectorial searches, tree fusing and the listing of
+  equally short trees could each run on for seconds past the limit, particularly
+  with inapplicable tokens or several threads.
+
+- `MaximizeParsimony()` now sets `timed_out = TRUE` when `maxSeconds` cuts short
+  the final listing of equally short trees, as documented. Previously an
+  incomplete set of trees could be reported as though the search had converged.
+
 - The closing message of `MaximizeParsimony()` now says when a search stopped
   because it reached `targetHits`, rather than reporting "replicate limit".
 

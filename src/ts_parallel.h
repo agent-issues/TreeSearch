@@ -21,6 +21,7 @@
 #include "ts_constraint.h"
 #include "ts_resample.h"
 
+#include <functional>
 #include <mutex>
 #include <atomic>
 #include <vector>
@@ -101,7 +102,8 @@ public:
 
   // Perform fuse round under lock. Caller provides thread-local ds/cd.
   void fuse_round(DataSet& ds, const DrivenParams& params,
-                  ConstraintData* cd);
+                  ConstraintData* cd,
+                  const std::function<bool()>& check_timeout);
 
   // Move contents into output pool (called after all threads joined)
   void extract_into(TreePool& out);

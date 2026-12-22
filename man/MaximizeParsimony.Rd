@@ -400,7 +400,8 @@ the best score.}
 \item{\code{last_improved_rep}}{1-based index of the replicate that last
 improved the best score (0 if not tracked, e.g. parallel search).}
 \item{\code{timed_out}}{Logical: \code{TRUE} if the search stopped because
-\code{maxSeconds} was exceeded.}
+\code{maxSeconds} was exceeded, or if the time limit cut short the final
+enumeration of equally short trees, so that some may be missing.}
 \item{\code{consensus_stable}}{Logical: \code{TRUE} if the search stopped
 because the strict consensus was unchanged for
 \code{consensusStableReps} consecutive replicates.}

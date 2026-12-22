@@ -197,6 +197,7 @@ ReplicateResult run_single_replicate(
     }
     // Additional Wagner starts: always random-order for basin diversity
     for (int ws = 1; ws < params.wagner_starts; ++ws) {
+      if (ts::check_interrupt() || check_timeout()) break;
       TreeState trial;
       random_wagner_tree(trial, ds, cd);
       double trial_score = score_tree(trial, ds);
@@ -711,7 +712,7 @@ ReplicateResult run_single_replicate(
       FuseParams fp;
       fp.accept_equal = params.fuse_accept_equal;
       fp.max_rounds = 3;  // brief: just grab low-hanging improvements
-      tree_fuse(result.tree, ds, *pool, fp);
+      tree_fuse(result.tree, ds, *pool, fp, check_timeout);
 
       // Rebuild state arrays: tree_fuse may have modified the topology
       // and the internal TBR uses a separate scoring path.
@@ -864,9 +865,15 @@ DrivenResult driven_search(TreePool& pool, DataSet& ds,
     return check_cancel();
   };
 
+  // Whatever polls this stops when it returns true, so the set of trees is then
+  // incomplete: report it as a timeout, even if the replicates themselves ended
+  // on a stopping rule.
   auto check_enum_timeout = [&]() -> bool {
-    if (use_timeout && elapsed() >= full_deadline) return true;
-    return check_cancel();
+    if ((use_timeout && elapsed() >= full_deadline) || check_cancel()) {
+      result.timed_out = true;
+      return true;
+    }
+    return false;
   };
 
   bool has_callback = static_cast<bool>(params.progress_callback);
@@ -1267,12 +1274,12 @@ DrivenResult driven_search(TreePool& pool, DataSet& ds,
 
       if (!fuse_pairwise) {
         fused = pool.best().tree;
-        fr = tree_fuse(fused, ds, pool, fp);
+        fr = tree_fuse(fused, ds, pool, fp, check_timeout);
         fused_score = score_tree(fused, ds);
       } else {
         // Start from the global best as the baseline result.
         fused = pool.best().tree;
-        fr = tree_fuse(fused, ds, pool, fp);
+        fr = tree_fuse(fused, ds, pool, fp, check_timeout);
         fused_score = score_tree(fused, ds);
         // Then try a few genuinely suboptimal recipients; keep the best fused
         // result. Recipients chosen by score, NOT by pool index (entries are
@@ -1292,7 +1299,7 @@ DrivenResult driven_search(TreePool& pool, DataSet& ds,
         for (int ri = 0; ri < n_recip; ++ri) {
           double pre = entries[recip[ri]].score;
           TreeState cand = entries[recip[ri]].tree;
-          FuseResult cfr = tree_fuse(cand, ds, pool, fp);
+          FuseResult cfr = tree_fuse(cand, ds, pool, fp, check_timeout);
           double cs = score_tree(cand, ds);
           pw_total_exch += cfr.n_exchanges;
           if (params.verbosity >= 2 && !has_callback) {
@@ -1523,7 +1530,7 @@ finish:
         if (entries[ei].score > best_before) continue;  // best-score anchors
         ++anchors_tried;
         TreeState cand = entries[ei].tree;
-        tree_fuse(cand, ds, pool, fp);
+        tree_fuse(cand, ds, pool, fp, check_enum_timeout);
         double cs = score_tree(cand, ds);
         if (!have_fused || cs < best_fused_score) {
           best_fused = std::move(cand);
