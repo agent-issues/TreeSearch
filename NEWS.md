@@ -255,6 +255,14 @@
   in twelve with eight leaves). It therefore returns more trees than before.
   `MaximizeParsimony()` is unaffected.
 
+- `cSPR()` can now reach every tree one SPR move away; it previously missed
+  around one in six with eight leaves. The tree returned for a given random
+  seed therefore changes, as does that for a `whichMove` that exceeds the
+  former number of moves. Lower values of `whichMove` give the same tree as
+  before.
+
+- `SPRMoves()` and `TBRMoves()` are many times faster on large trees.
+
 - `SuccessiveApproximations(outgroup = )` now accepts an outgroup that is not
   monophyletic, rooting on the smallest clade that contains it.
 
