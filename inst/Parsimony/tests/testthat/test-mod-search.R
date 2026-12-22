@@ -869,3 +869,57 @@ test_that("Ending the session signals the worker, which cleans up", {
     }
   )
 })
+
+# ---------- Duplicate trees ----------
+
+test_that("TopologyKeys() ignores rooting, rotation and numbering", {
+  leaves <- paste0("t", 1:7)
+  Reroot <- function(tree, tip) {
+    tree <- RootTree(tree, tip)
+    tree$edge.length <- seq_len(nrow(tree$edge)) # T-313
+    RenumberTips(ape::rotateConstr(tree, rev(leaves)), rev(leaves))
+  }
+  binary <- PectinateTree(leaves)
+  polytomy <- CollapseNode(binary, 10)
+  star <- StarTree(leaves)
+  other <- BalancedTree(leaves)
+
+  trees <- structure(
+    c(lapply(leaves, Reroot, tree = binary),
+      lapply(leaves, Reroot, tree = polytomy),
+      list(star, other)),
+    class = "multiPhylo"
+  )
+  expect_equal(match(TopologyKeys(trees), unique(TopologyKeys(trees))),
+               rep(1:4, c(7, 7, 1, 1)))
+})
+
+test_that("Repeating a search does not duplicate trees", {
+  r <- make_search_state()
+  # Several equally parsimonious trees
+  set.seed(3)
+  r$dataset <- MatrixToPhyDat(matrix(
+    sample(0:1, 64, TRUE), 8L, 8L, dimnames = list(paste0("t", 1:8), NULL)
+  ))
+  r$dataHash <- "repeat"
+
+  shiny::testServer(
+    search_server,
+    args = list(
+      r = r,
+      AnyTrees       = reactive(length(r$trees) > 0),
+      HaveData       = reactive(TRUE),
+      UpdateAllTrees = function(x) r$trees <- r$allTrees <- c(x),
+      log_fns        = stub_log_fns
+    ),
+    {
+      session$setInputs(implied.weights = "off", epsilon = 0, targetHits = 2,
+                        maxReplicates = 4, nThreads = 1)
+      for (i in 1:3) run_search(session, r)
+      expect_equal(r$searchCount, 3L)
+      expect_gt(length(r$allTrees), 1)
+      distances <- as.matrix(TreeDist::RobinsonFoulds(r$allTrees))
+      expect_true(all(distances[upper.tri(distances)] > 0))
+    }
+  )
+})

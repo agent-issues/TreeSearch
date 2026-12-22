@@ -39,6 +39,24 @@ search_ui <- function(id) {
 }
 
 # ---------------------------------------------------------------------------
+# Topology comparison
+# ---------------------------------------------------------------------------
+
+# One string per tree, equal if trees have the same unrooted topology. Based on
+# splits, so ignores the position of the root, the rotation and numbering of
+# nodes, the order of tips, and branch lengths (T-313). Unlike as.TreeNumber(),
+# this supports polytomies.
+TopologyKeys <- function(trees) {
+  leaves <- TipLabels(trees[[1]])
+  vapply(trees, function(tree) {
+    splits <- PolarizeSplits(as.Splits(tree, leaves), 1L)
+    # unique(): the same split may occur on both sides of the root
+    paste(sort(unique(apply(unclass(splits), 1, paste, collapse = ""))),
+          collapse = " ")
+  }, character(1L))
+}
+
+# ---------------------------------------------------------------------------
 # Server
 # ---------------------------------------------------------------------------
 search_server <- function(id, r, AnyTrees, HaveData, UpdateAllTrees, log_fns) {
@@ -1108,18 +1126,7 @@ search_server <- function(id, r, AnyTrees, HaveData, UpdateAllTrees, log_fns) {
           }
           # Keep existing last_improved_rep (new search didn't improve score)
           combined <- c(r$allTrees, newTrees)
-          # Deduplicate by canonical Newick (ladderized topology string).
-          # T-313: strip branch lengths (and any root edge) first — write.tree()
-          # serialises them, so topologically identical trees with different BLs
-          # (e.g. user-loaded trees carrying BLs alongside branch-length-free
-          # parsimony trees) would otherwise fail to deduplicate, inflating the
-          # pool and the displayed tree count.
-          nwk <- vapply(combined, function(t) {
-            t[["edge.length"]] <- NULL
-            t[["root.edge"]] <- NULL
-            write.tree(ape::ladderize(t))
-          }, character(1L))
-          combined <- combined[!duplicated(nwk)]
+          combined <- combined[!duplicated(TopologyKeys(combined))]
           # Filter out trees exceeding current poolSuboptimal threshold
           tol <- tolerance()
           if (tol < Inf && length(combined) > 1L) {

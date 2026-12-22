@@ -6,6 +6,9 @@
   effect; and the maximum search duration defaults to a value suited to the
   size of the dataset.
 
+- Repeating a search in `EasyTrees()` no longer adds second copies of trees
+  already in memory.
+
 - Closing an `EasyTrees()` browser tab reliably stops its search, which could
   previously continue in the background.
 
