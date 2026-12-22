@@ -752,9 +752,10 @@
   return trees that contain polytomies.  `TreeLength()`, `CharacterLength()`,
   `Consistency()` and other functions that score trees require binary trees, and
   will produce an error if given such a tree.
-  Search with `collapse = FALSE` to obtain fully-resolved trees, as returned by
-  previous versions; or read the score of the trees returned from
-  `attr(trees, "score")`.
+  Read the score of the trees returned from `attr(trees, "score")`; or search
+  with `collapse = FALSE` to obtain fully-resolved trees for scoring.
+  Continue to use the default when building consensus trees: fully-resolved trees
+  may share arbitrary groupings that the data do not support.
 - Implied weighting now applies the missing-entries correction of
   Goloboff (2014) by default (`extended_iw = TRUE`).  Characters with
   many missing entries receive a reduced effective concavity, compensating

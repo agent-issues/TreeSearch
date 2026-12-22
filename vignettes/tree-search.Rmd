@@ -114,7 +114,10 @@ By default, `MaximizeParsimony()` collapses branches that are not supported by
 the data, so the trees it returns may contain polytomies.
 Functions that score a tree, such as `TreeLength()`, `CharacterLength()` and
 `Consistency()`, require fully resolved trees.
-To use these functions, search with `collapse = FALSE`:
+To use these functions, search with `collapse = FALSE`.
+Use the resulting trees for scoring only: their unsupported branches are resolved
+arbitrarily, so a consensus of these trees may contain clades that the data do
+not support.
 
 ```{r score-tree, message = FALSE}
 resolvedTrees <- MaximizeParsimony(vinther, collapse = FALSE)

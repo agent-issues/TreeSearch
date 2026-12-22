@@ -442,7 +442,8 @@ Fitch <- function(tree, dataset) {
 # is the likeliest source of a polytomy.
 .notBinaryMsg <- paste0(
   "`tree` must be binary. If it was returned by `MaximizeParsimony()`, ",
-  "repeat the search with `collapse = FALSE`."
+  "repeat the search with `collapse = FALSE` to obtain trees for scoring. ",
+  "(Use the original trees for consensus trees.)"
 )
 
 .CheckTreeCharLen <- function(tree) {
