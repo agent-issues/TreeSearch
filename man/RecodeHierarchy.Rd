@@ -70,16 +70,6 @@ block's gain cost, which is a property of the hierarchy rather than of the
 taxa sampled.  A single secondary may take at most 31 levels.
 }
 
-\subsection{Cost matrix}{
-\itemize{
-\item \strong{Absent → present (gain):} cost = \eqn{n + 1}, where \eqn{n} is the
-number of secondary characters.
-\item \strong{Present → absent (loss):} cost = 1.
-\item \strong{Present → present:} Hamming distance (number of secondaries with
-different states).
-}
-}
-
 \subsection{Size limit}{
 
 The number of combinations is the product of the secondary characters' state
