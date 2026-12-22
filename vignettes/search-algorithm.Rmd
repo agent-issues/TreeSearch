@@ -339,12 +339,16 @@ matching the pattern used by TNT's `xmult` command
 [@Goloboff1999, §2.3]: after each ratchet escape, a new XSS pass
 exploits the altered topology before the next perturbation.
 
-If an outer cycle improves the best score found so far, the cycle counter
-resets so that the full sequence of outer cycles restarts from cycle 1.
+If an outer cycle improves the replicate's score, the cycle counter
+can be reset, so that the full sequence of outer cycles restarts from cycle 1.
 This allows the search to keep exploiting a productive basin of attraction
-for as long as it continues to yield improvements;
-the search time limit (`maxSeconds`) is the only constraint on the number
-of cycles that can run.
+while it continues to yield improvements.
+`maxOuterResets` limits the number of resets in each replicate.
+Its default in `SearchControl()` is 0, meaning that the counter is never reset;
+the `default` preset allows two resets, and the `thorough` and `large` presets
+three.
+A value of -1 removes the limit, leaving the search time limit (`maxSeconds`)
+as the only constraint on the number of cycles that can run.
 
 ## Tree rearrangement
 
@@ -684,11 +688,11 @@ dataset size; `effort` shifts the choice by that many notches:
 | Rung        | Condition                                   | Character                         |
 |-------------|---------------------------------------------|-----------------------------------|
 | `sprint`    | $\leq$ 30 tips                              | Minimal ratchet, no drift         |
-| `default`   | 31--64 tips, or $\geq$ 65 with < 100 patterns | Balanced; adaptive search level   |
-| `thorough`  | $\geq$ 65 tips with $\geq$ 100 patterns    | High-intensity; drift, outer cycles |
-| `large`     | $\geq$ 120 tips with $\geq$ 100 patterns   | As `thorough`, with more replicates |
+| `default`   | 31--64 tips, or $\geq$ 65 with < 100 characters | Balanced; adaptive search level   |
+| `thorough`  | $\geq$ 65 tips with $\geq$ 100 characters  | High-intensity; drift, outer cycles |
+| `large`     | $\geq$ 120 tips with $\geq$ 100 characters | As `thorough`, with more replicates |
 
-The signal-density gate (character pattern count) prevents the `thorough`
+The signal-density gate (character count) prevents the `thorough`
 preset from being selected for datasets with flat parsimony landscapes where
 additional search effort yields no benefit.
 
