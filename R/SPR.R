@@ -137,6 +137,7 @@ SPRMoves.phylo <- function (tree, edgeToBreak = integer(0)) {
   if (nEdge < 5) {
     stop("No SPR rearrangements possible on a tree with < 5 edges");
   }
+  StopUnlessBifurcating(edge[, 1])
   nInternal <- floor(nEdge / 2)
   nTip <- nInternal + 1L
   rootNode <- nTip + 1L
@@ -256,7 +257,7 @@ SPRSwap <- function (parent, child, nEdge = length(parent), nNode = nEdge / 2L,
 
 #' `cSPR()` expects a tree rooted on a single tip. 
 #' @inheritParams TreeTools::Renumber
-#' @param whichMove Integer specifying which SPR move index to perform.
+#' @param whichMove Non-negative integer specifying which SPR move index to perform.
 #' @examples 
 #' tree <- TreeTools::BalancedTree(8)
 #' 

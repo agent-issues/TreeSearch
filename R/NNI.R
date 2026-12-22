@@ -22,7 +22,7 @@
 #' If \code{-1}, a complete list of all trees one step from the input tree
 #' will be returned.
 #' In `cNNI()`, an integer from zero to `nEdge(tree) - nTip(tree) - 2`,
-#' specifying which internal edge to break.
+#' specifying which internal edge to break; negative values are not supported.
 #' 
 #' @return Returns a tree with class \code{phylo} (if \code{returnAll = FALSE}) or 
 #'         a set of trees, with class \code{multiPhylo} (if \code{returnAll = TRUE}).
