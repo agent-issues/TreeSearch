@@ -241,3 +241,35 @@ test_that("PlotCharacter.multiPhylo() handles conflicting displayed roots", {
   expect_error(PlotCharacter(c(trees, TreeTools::StarTree(letters[1:7])), dat),
                "bifurcating")
 })
+
+test_that("PlotCharacter() supports named tokenCol", {
+  tree <- ape::read.tree(text = "((a, b), ((c, d), (e, f)));")
+  dat <- TreeTools::StringToPhyDat("0011--", tips = letters[1:6])
+  levels <- attr(dat, "levels")
+  cols <- c("0" = "red", "1" = "blue", "-" = "grey")
+  
+  pdf(NULL)
+  on.exit(dev.off())
+  NodeCol <- function(tree, tokenCol) {
+    labelCol <- NULL
+    local_mocked_bindings(nodelabels = function(..., bg) {
+      labelCol <<- as.character(bg)
+    }, .package = "TreeSearch")
+    PlotCharacter(tree, dat, tokenCol = tokenCol)
+    labelCol
+  }
+  expected <- c("red", "red", "blue", "blue", "grey", "grey")
+  positional <- unname(cols[levels])
+  
+  expect_equal(NodeCol(tree, positional)[1:6], expected)
+  # Matched by name, whatever the sequence
+  expect_equal(NodeCol(tree, cols), NodeCol(tree, positional))
+  expect_equal(NodeCol(tree, rev(cols)), NodeCol(tree, positional))
+  expect_equal(NodeCol(c(tree, tree), cols), NodeCol(tree, positional))
+  # Unnamed tokens take default colour
+  expect_equal(NodeCol(tree, cols["0"])[1:6],
+               c("red", "red", NodeCol(tree, NULL)[3:6]))
+  # Names that are not tokens are ignored
+  expect_equal(NodeCol(tree, setNames(positional, c("x", "y", "z"))),
+               NodeCol(tree, positional))
+})

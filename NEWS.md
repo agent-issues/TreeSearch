@@ -5,6 +5,9 @@
   given a new root by `Display`.  Characters are now reconstructed on each tree as
   rooted for display, matching the behaviour for a single tree.
 
+- `PlotCharacter()` accepts a named `tokenCol`, matching colours to tokens by
+  name, instead of failing with an error.
+
 - `WideSample(effort = 1)` on tree sets too large for a distance matrix
   converts the trees to splits once, rather than once per selected tree,
   when `dist` is a split-based TreeDist distance such as the default
