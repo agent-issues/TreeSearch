@@ -2,7 +2,7 @@ library(shiny)
 library(shinyjs)  # mod_clustering's clThresh observer calls runjs()
 
 # Source the module under test (relative to tests/testthat/)
-source("../../server/mod_clustering.R")
+source("../../server/mod_clustering.R", local = TRUE)
 
 # Stub globals that the module references from global.R
 palettes <- list(
@@ -163,4 +163,57 @@ test_that("clusterings with many trees returns valid structure", {
       expect_true(length(cl$cluster) %in% c(1, 10))
     }
   )
+})
+
+# Three topologies, one of which differs only slightly from the first
+DistinctTrees <- function() {
+  c(ape::read.tree(text = "(a, (b, (c, (d, (e, (f, (g, h)))))));"),
+    ape::read.tree(text = "(a, (b, (c, (d, (e, (g, (f, h)))))));"),
+    ape::read.tree(text = "(a, (h, (d, (f, (b, (g, (c, e)))))));"))
+}
+
+test_that("Clustering copes with repeated topologies", {
+  distinct <- DistinctTrees()
+  CheckClusters <- function(index, nExpected, distMethod) {
+    fns <- stub_log_fns
+    logEnv <- new.env()
+    logEnv$code <- character(0)
+    fns$LogCodeP <- function(...) logEnv$code <- c(logEnv$code, ...)
+    trees <- distinct[index]
+    r <- reactiveValues(
+      trees    = trees,
+      treeHash = paste(c("repeated", index), collapse = "-")
+    )
+    shiny::testServer(
+      clustering_server,
+      args = list(r = r, distMeth = reactive(distMethod), log_fns = fns),
+      {
+        session$setInputs(clThresh = 0.5)
+        returned <- session$getReturned()
+        cl <- returned$clusterings()
+        expect_equal(cl$n, nExpected)
+        expect_equal(length(unique(cl$cluster)), nExpected)
+        if (nExpected > 1) {
+          # Identical trees belong to the same cluster
+          expect_equal(nrow(unique(cbind(index, cl$cluster))),
+                       length(unique(index)))
+        }
+
+        # Logged code should run, and reproduce the clustering
+        returned$LogClusterings()
+        env <- new.env(parent = asNamespace("TreeDist"))
+        env$trees <- trees
+        eval(parse(text = logEnv$code), env)
+        expect_equal(env$nClusters, nExpected)
+        expect_equal(attr(env$dists, "Size"), length(index))
+      }
+    )
+  }
+
+  for (distMethod in c("cid", "rf")) {
+    CheckClusters(rep(1L, 20), 1, distMethod)
+    CheckClusters(rep(c(1L, 3L), 10), 1, distMethod)
+    # The two similar topologies cluster together
+    CheckClusters(rep(1:3, c(8, 7, 5)), 2, distMethod)
+  }
 })

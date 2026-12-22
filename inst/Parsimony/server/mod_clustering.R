@@ -88,6 +88,20 @@ clustering_server <- function(id, r, distMeth, log_fns) {
     # Clusterings
     ############################################################################
 
+    # Count each topology once, as posterior and bootstrap samples often repeat
+    # topologies. KMeansPP() fails if there are more clusters than distinct
+    # trees; and giving each distinct tree its own cluster is uninformative, but
+    # attains a perfect silhouette coefficient if every tree is repeated.
+    maxCluster <- reactive({
+      nTrees <- length(r$trees)
+      if (nTrees < 3L) {
+        return(1L)
+      }
+      isSame <- as.matrix(distances()) < sqrt(.Machine$double.eps)
+      nDistinct <- sum(colSums(isSame & upper.tri(isSame)) == 0)
+      min(15L, nDistinct - 1L)
+    })
+
     # The multi-method sweep (K-means++, PAM, hierarchical-minimax across
     # k = 2..15, each with a full cluster::silhouette() pass) is expensive
     # but does not depend on silThreshold() at all — that value is only
@@ -96,9 +110,8 @@ clustering_server <- function(id, r, distMeth, log_fns) {
     # threshold slider no longer forces a full re-sweep (T-358).
     clusterSweep <- bindCache(reactive({
       LogMsg("clusterSweep()")
-      maxCluster <- min(15L, length(r$trees) - 1L)
-      if (maxCluster > 1L) {
-        possibleClusters <- 2:maxCluster
+      if (maxCluster() > 1L) {
+        possibleClusters <- 2:maxCluster()
 
         dists <- distances()
 
@@ -186,9 +199,8 @@ clustering_server <- function(id, r, distMeth, log_fns) {
     ############################################################################
 
     LogClusterings <- function() {
-      maxCluster <- min(15L, length(r$trees) - 1L)
-      if (maxCluster > 1L) {
-        possibleClusters <- paste(2, maxCluster, sep = ":")
+      if (maxCluster() > 1L) {
+        possibleClusters <- paste(2, maxCluster(), sep = ":")
 
         hSil <- pamSil <- -99
         LogDistances()
@@ -275,7 +287,10 @@ clustering_server <- function(id, r, distMeth, log_fns) {
           )
         }
       } else {
-        LogCommentP("Not enough trees for clustering analysis")
+        if (length(r$trees) > 2L) {
+          LogDistances() # Required to map tree space
+        }
+        LogCommentP("Not enough distinct trees for clustering analysis")
         LogCodeP("bestCluster <- \"none\"")
         LogCodeP("nClusters <- 1")
       }

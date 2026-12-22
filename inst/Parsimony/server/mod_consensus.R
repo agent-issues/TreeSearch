@@ -1292,14 +1292,18 @@ consensus_server <- function(id, r,
     UpdateOutgroupInput <- reactive({
       if (AnyTrees() && "treePlotConfig" %in% r$visibleConfigs) {
         LogMsg("UpdateOutgroupInput()")
-        r$outgroup <- intersect(r$outgroup, KeptTips())
-        if (length(r$outgroup) == 0) {
-          r$outgroup <- if (HaveData()) {
-            intersect(names(r$dataset), KeptTips())[1]
-          } else {
-            KeptTips()[1]
-          }
+        # Assign r$outgroup only once its value is final: this reactive depends
+        # on it, so writing interim values would re-trigger it indefinitely.
+        kept <- KeptTips()
+        outgroup <- intersect(r$outgroup, kept)
+        if (length(outgroup) == 0 && HaveData()) {
+          outgroup <- head(intersect(names(r$dataset), kept), 1)
         }
+        if (length(outgroup) == 0) {
+          # No data, or data and trees have no taxa in common
+          outgroup <- head(kept, 1)
+        }
+        r$outgroup <- outgroup
 
         if (!identical(sort(r$outgroup), sort(input$outgroup))) {
           r$oldOutgroup <- if (is.null(input$outgroup)) {
