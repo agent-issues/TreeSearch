@@ -819,3 +819,43 @@ test_that("Tree-character concordances return one value per split", {
   expect_length(MutualClusteringConcordance(tree, dataset), nSplits)
   expect_length(SharedPhylogeneticConcordance(tree, dataset), nSplits)
 })
+
+test_that("PhylogeneticConcordance() credits all indistinguishable splits", {
+  leaves <- letters[1:8]
+  tree <- PectinateTree(leaves)
+  AsChar <- function(x) {
+    MatrixToPhyDat(matrix(x, 8, dimnames = list(leaves, NULL)))
+  }
+  splitNames <- names(as.Splits(tree))
+  # Each split separates ab from gh
+  match <- c("0", "0", "?", "?", "?", "?", "1", "1")
+  clash <- c("0", "1", "?", "?", "?", "?", "0", "1")
+  expect_equal(PhylogeneticConcordance(tree, AsChar(match)),
+               setNames(rep(1, 5), splitNames))
+  expect_equal(PhylogeneticConcordance(tree, AsChar(clash)),
+               setNames(rep(0, 5), splitNames))
+
+  # Split 11 separates ab from cgh; all others separate abc from gh
+  some <- PhylogeneticConcordance(
+    tree, AsChar(c("0", "0", "1", "?", "?", "?", "1", "1")))
+  expect_equal(unname(some), rep(1, 5))
+})
+
+test_that("PhylogeneticConcordance() is independent of leaf order", {
+  # Compatibility was misreported for certain split orientations where the
+  # number of unambiguous leaves was more than, and not a multiple of, eight
+  for (nTip in c(8, 9, 11, 16, 17)) {
+    tree <- PectinateTree(nTip + 2)
+    leaves <- tree$tip.label
+    # Character matches a split of the tree; first and third leaves ambiguous
+    token <- rep(c("0", "1"), c(5, nTip - 3))
+    token[c(1, 3)] <- "?"
+    dataset <- MatrixToPhyDat(matrix(token, dimnames = list(leaves, NULL)))
+    nSplits <- length(as.Splits(tree))
+    for (root in leaves[c(1, 2, nTip)]) {
+      pc <- PhylogeneticConcordance(RootTree(tree, root), dataset)
+      expect_length(pc, nSplits)
+      expect_equal(unname(pc[!is.nan(pc)]), rep(1, sum(!is.nan(pc))))
+    }
+  }
+})

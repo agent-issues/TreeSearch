@@ -688,6 +688,17 @@ ConcordanceTable <- function(tree, dataset, Col = QACol, largeClade = 0,
   invisible(list(info = info, relInfo = amount, quality = quality, col = col))
 }
 
+# Matrix specifying whether each split in `a` (row) is compatible with each split
+# in `b` (column), i.e. whether any of the four intersections is empty.
+# Used in place of `TreeTools::CompatibleSplits()`, which in TreeTools <= 2.5.0
+# depends on the orientation of splits if there are more than eight leaves.
+.CompatibleSplits <- function(a, b) {
+  a <- as.logical(a)
+  b <- as.logical(b)
+  tcrossprod(a, b) == 0 | tcrossprod(a, !b) == 0 |
+    tcrossprod(!a, b) == 0 | tcrossprod(!a, !b) == 0
+}
+
 #' @rdname SiteConcordance
 #' @details
 #' `MutualClusteringConcordance()` treats each character as a simple tree, in
@@ -1339,6 +1350,8 @@ QuartetConcordance <- function(
 #' taxa support the split; a value of 0 indicates that none do. Characters that
 #' contain only ambiguous or uninformative states for the relevant taxa do not
 #' affect the result.
+#' Where a character cannot distinguish multiple splits, because the leaves that
+#' separate them are ambiguous, it contributes equally to each of those splits.
 #' 
 #' @return `PhylogeneticConcordance()` returns a numeric vector giving the
 #' phylogenetic information of each split in `tree`, named according to the
@@ -1346,8 +1359,8 @@ QuartetConcordance <- function(
 #' `NaN` is returned for a split that no character is informative about
 #' (zero possible information, a 0 / 0 division).
 #'
-#' @importFrom TreeTools as.multiPhylo CladisticInfo CompatibleSplits
-#' @importFrom TreeTools KeepTip MatchStrings
+#' @importFrom TreeTools as.multiPhylo as.Splits CladisticInfo KeepTip
+#' @importFrom TreeTools MatchStrings Subsplit
 #' @export
 PhylogeneticConcordance <- function(tree, dataset) {
   if (is.null(dataset)) {
@@ -1369,17 +1382,16 @@ PhylogeneticConcordance <- function(tree, dataset) {
     ret <- blankRet
     if (NTip(char) > 3L) {
       # `Subsplit()` loses the labels of a single split in TreeTools <= 2.5.0.
-      # `KeepTip()` does not, but where multiple splits become identical, it
-      # may retain a different one.
+      # `KeepTip()` does not, but it discards duplicates: `unique = FALSE`
+      # credits every split that becomes identical once leaves are removed.
       thinned <- if (length(splits) == 1L) {
         KeepTip(splits, TipLabels(char))
       } else {
-        Subsplit(splits, TipLabels(char))
+        Subsplit(splits, TipLabels(char), unique = FALSE)
       }
-      # `CompatibleSplits()` returns a vector if `thinned` is a single split.
-      compatible <- matrix(CompatibleSplits(thinned, char),
-                           nrow = length(thinned))
-      if (length(compatible)) {
+      charSplits <- as.Splits(char, thinned)
+      if (length(thinned) && length(charSplits)) {
+        compatible <- .CompatibleSplits(thinned, charSplits)
         ci <- CladisticInfo(thinned)
         ret[names(thinned), "concordant"] <- ci * apply(compatible, 1, all)
         ret[names(thinned), "possible"] <- ci

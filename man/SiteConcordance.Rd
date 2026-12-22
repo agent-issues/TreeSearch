@@ -222,6 +222,8 @@ A value of 1 indicates that all characters informative for that subset of
 taxa support the split; a value of 0 indicates that none do. Characters that
 contain only ambiguous or uninformative states for the relevant taxa do not
 affect the result.
+Where a character cannot distinguish multiple splits, because the leaves that
+separate them are ambiguous, it contributes equally to each of those splits.
 
 \code{SharedPhylogeneticConcordance()} treats each character as a simple tree.
 Each token in the character corresponds to a node whose pendant edges are the

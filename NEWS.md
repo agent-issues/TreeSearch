@@ -4,6 +4,12 @@
   is relevant to a character, whether because the tree contains a single split
   or because leaves are coded as ambiguous.
 
+- `PhylogeneticConcordance()` now credits a character to every split that it
+  cannot distinguish due to ambiguous leaves, rather than to one of these splits
+  alone. Values change for datasets with missing or inapplicable data.
+  It also no longer misses some agreement where more than eight leaves are
+  unambiguous.
+
 - The documentation of `MutualClusteringConcordance()` and
   `SharedPhylogeneticConcordance()` now states that they return a value for each
   split in `tree`, not for each character.
