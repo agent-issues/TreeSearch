@@ -30,9 +30,10 @@ ResampleResult resample_search(
     double xpiwe_max_f,
     const int* obs_count_r)
 {
-  // Expand original weights into a flat character index
-  // (each pattern p appears original_weights[p] times).
-  //
+  // Expand patterns into a flat index of resampling units
+  // (each pattern p appears units[p] times; by default, units = weights).
+  const int* units = params.unit_count ? params.unit_count : original_weights;
+
   // Guard: n_total_chars is cast to int and used as an array-index bound.
   // If sum(weights) > INT_MAX the cast overflows to a negative value and
   // the subsequent array access is undefined behaviour (SIGSEGV).  Check
@@ -56,7 +57,7 @@ ResampleResult resample_search(
 
   std::vector<int> char_index;
   for (int p = 0; p < n_patterns; ++p) {
-    for (int w = 0; w < original_weights[p]; ++w) {
+    for (int u = 0; u < units[p]; ++u) {
       char_index.push_back(p);
     }
   }
@@ -91,6 +92,17 @@ ResampleResult resample_search(
     }
   }
   ts::rng_state_end();
+
+  // Convert the number of units drawn to a weight.
+  if (params.unit_count) {
+    for (int p = 0; p < n_patterns; ++p) {
+      if (new_weights[p] == 0) continue;
+      const double drawn = static_cast<double>(original_weights[p]) *
+        new_weights[p] / units[p];
+      // Rounding must not drop a character that was drawn.
+      new_weights[p] = std::max(1, static_cast<int>(std::lround(drawn)));
+    }
+  }
 
   // Build a DataSet with the resampled weights
   DataSet ds = build_dataset(

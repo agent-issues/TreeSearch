@@ -175,6 +175,8 @@ Defaults to a small value that will counter rounding errors.}
 \value{
 \code{BootstrapTree()} returns a tree that is optimal under a random
 sampling of the original characters.
+Characters with whole-number and fractional weights are resampled as described
+in \code{\link[=Resample]{Resample()}}.
 
 When \code{returnAll = FALSE} (the default), \code{Ratchet()} returns a single
 optimal \code{phylo} tree, with its parsimony score in attribute \code{"score"}.

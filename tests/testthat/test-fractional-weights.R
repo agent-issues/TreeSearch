@@ -123,3 +123,133 @@ test_that("MaximizeParsimony accepts fractional weights without crashing", {
     NA
   )
 })
+
+# Conflicting signal, so that the score of the best tree depends on which
+# characters are drawn.
+.ConflictingData <- function() {
+  TreeTools::MatrixToPhyDat(matrix(
+    c(1, 1, 0, 0, 1, 0, 0, 1,
+      1, 1, 1, 0, 0, 1, 0, 0,
+      0, 0, 1, 1, 0, 0, 1, 0,
+      0, 0, 0, 1, 1, 1, 0, 1,
+      0, 0, 1, 0, 0, 1, 1, 1,
+      0, 0, 0, 0, 1, 0, 1, 0),
+    nrow = 6, byrow = TRUE,
+    dimnames = list(letters[1:6], NULL)
+  ))
+}
+
+test_that("Resampling units follow integer and fractional weights", {
+  # Integer weights: `w` copies, however stored
+  expect_identical(.ResampleUnits(c(3, 0, 1), c(1, 2, 3)), c(3L, 0L, 1L))
+  expect_identical(.ResampleUnits(c(3L, 0L, 1L), 1:3), c(3L, 0L, 1L))
+
+  # Fractional weights: one unit per character
+  units <- .ResampleUnits(c(1.5, 0.5, 0, 3), c(1, 2, 1, 3, 4))
+  expect_identical(units, c(2L, 1L, 0L, 1L))
+  # Pattern missing from index, or no index at all
+  expect_identical(.ResampleUnits(c(0.5, 0.5), 1L), c(1L, 1L))
+  expect_identical(.ResampleUnits(c(0.5, 0), NULL), c(1L, 0L))
+
+  # Characters contribute their share of the pattern's weight when drawn
+  scaled <- .ScaleWeight(c(1.5, 0.5, 0, 3))
+  expect_identical(.DrawnWeight(c(1, 2, 0, 0), units, scaled),
+                   c(945L, 1260L, 0L, 0L))
+  expect_identical(.DrawnWeight(c(2, 0, 0, 1), units, scaled),
+                   c(1890L, 0L, 0L, 3780L))
+  # Never round a drawn character to nothing
+  expect_identical(.DrawnWeight(c(1, 0), c(9L, 1L), c(1L, 1L)), c(1L, 0L))
+  # Integer weights: number drawn is the weight
+  expect_identical(.DrawnWeight(c(5, 1), c(4L, 2L), c(4L, 2L)), c(5L, 1L))
+})
+
+test_that("Resample() resamples characters that have fractional weights", {
+  dat <- .ConflictingData()
+  half <- dat
+  attr(half, "weight") <- attr(dat, "weight") / 2
+
+  Scores <- function(dataset, ...) {
+    set.seed(4812)
+    vapply(Resample(dataset, ...), attr, double(1), "score")
+  }
+
+  for (method in c("jackknife", "bootstrap")) {
+    for (nThreads in 1:2) {
+      unit <- Scores(dat, method = method, nReplicates = 12L,
+                     nThreads = nThreads)
+      expect_gt(length(unique(unit)), 1)
+      # Same characters drawn, so scores differ only in scale
+      expect_equal(
+        Scores(half, method = method, nReplicates = 12L, nThreads = nThreads),
+        unit * weight_multiplier / 2
+      )
+    }
+    # Single-replicate path
+    expect_equal(Scores(half, method = method),
+                 Scores(dat, method = method) * weight_multiplier / 2)
+  }
+})
+
+test_that("Resample() draws whole characters when some weights are fractional", {
+  # A single dominant character: omitted from around a third of jackknife
+  # replicates, but never thinned.
+  dat <- .ConflictingData()
+  nr <- attr(dat, "nr")
+  attr(dat, "weight") <- c(20.5, rep(0.5, nr - 1L))
+  set.seed(1)
+  trees <- Resample(dat, nReplicates = 60L)
+  clade <- vapply(trees, function(tr) {
+    ab <- TreeTools::as.Splits(c(TRUE, TRUE, FALSE, FALSE, FALSE, FALSE),
+                               letters[1:6])
+    any(TreeTools::as.Splits(tr, letters[1:6]) %in% ab)
+  }, logical(1))
+  expect_gt(sum(!clade), 5)
+  expect_gt(sum(clade), 30)
+})
+
+test_that("Bootstrapping refuses weights that could overflow", {
+  dat <- .ConflictingData()
+  nr <- attr(dat, "nr")
+  attr(dat, "weight") <- c(1e6 + 0.5, rep(0.5, nr - 1L))
+  expect_error(Resample(dat, method = "bootstrap"), "integer\\.max")
+  expect_error(BootstrapTree(list(1, 2), PrepareData(dat)), "integer\\.max")
+})
+
+test_that("C++ resampling validates `unitCount`", {
+  dat <- .ConflictingData()
+  at <- attributes(dat)
+  tipData <- matrix(unlist(dat, use.names = FALSE), length(dat), byrow = TRUE)
+  nr <- at$nr
+  for (Fn in list(ts_resample_search, ts_parallel_resample)) {
+    Run <- function(units) {
+      Fn(at$contrast, tipData, at$weight, at$levels, unitCount = units)
+    }
+    expect_error(Run(1L), "`unitCount` length")
+    expect_error(Run(integer(nr)), "`unitCount` must be positive")
+    expect_error(Run(rep(.Machine$integer.max, nr)), "exceeds INT_MAX")
+  }
+})
+
+test_that("BootstrapTree(), JackknifeTree() draw fractionally weighted characters", {
+  captured <- new.env(parent = emptyenv())
+  testthat::local_mocked_bindings(
+    EdgeListSearch = function(edgeList, dataset, ...) {
+      captured$weight <- dataset[["weight"]]
+      edgeList
+    },
+    .package = "TreeSearch"
+  )
+  dat <- .ConflictingData()
+  half <- dat
+  attr(half, "weight") <- attr(dat, "weight") / 2
+  Drawn <- function(Fn, dataset) {
+    set.seed(3)
+    Fn(list(1, 2), PrepareData(dataset), maxIter = 1, maxHits = 1)
+    captured$weight
+  }
+  for (Fn in list(BootstrapTree, JackknifeTree)) {
+    drawn <- Drawn(Fn, dat)
+    expect_true(any(drawn == 0L))
+    expect_equal(Drawn(Fn, half), drawn * weight_multiplier / 2)
+  }
+})
