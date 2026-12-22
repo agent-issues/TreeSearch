@@ -10,6 +10,13 @@
   in the selected range, with a notification saying so, and errors that arise
   while processing loaded trees are now shown instead of ending the session.
 
+- `EasyTrees()`: improvements to searches under profile parsimony.
+  Clicking "Search" again while profile scores are being prepared no longer
+  cancels the search, and "Stop" now does; loading a new dataset at this point
+  cancels the search, rather than starting one on the new data; and the app no
+  longer freezes when starting a search with no trees loaded, because it
+  no longer prepares profile scores a second time in the main process.
+
 - C++ code no longer executes the x86 POPCNT instruction on CPUs that lack
   it, which crashed R with "illegal operation" on some virtual machines
   (ms609/TreeTools#287). Requires TreeTools > 2.4.1.

@@ -224,10 +224,20 @@ PrepareDataProfile <- function (dataset, approx = "auto", maxSeconds = 2,
   dataset[] <- lapply(seq_len(length(dataset)), function (i) mataset[i, ])
   
   # --- Compute StepInformation per unique pattern ---
-  info <- lapply(seq_along(mataset[1, ]), function (i) 
-    StepInformation(mataset[, i], ambiguousTokens = AMBIG_TOKEN,
-                    approx = approx, maxSeconds = maxSeconds, mcSamples = mcSamples))
-  
+  # Signal progress after each pattern.  Unhandled signals have no effect; the
+  # Shiny app handles them to display progress and to cancel preparation.
+  nUnique <- ncol(mataset)
+  info <- lapply(seq_len(nUnique), function (i) {
+    ret <- StepInformation(mataset[, i], ambiguousTokens = AMBIG_TOKEN,
+                           approx = approx, maxSeconds = maxSeconds,
+                           mcSamples = mcSamples)
+    signalCondition(structure(
+      list(message = paste("Prepared pattern", i, "of", nUnique), call = NULL,
+           done = i, total = nUnique),
+      class = c("TreeSearchProfileProgress", "condition")
+    ))
+    ret
+  })
   
   maxSteps <- max(vapply(info,
                          function (i) max(as.integer(names(i))),

@@ -190,187 +190,79 @@ search_server <- function(id, r, AnyTrees, HaveData, UpdateAllTrees, log_fns) {
     profileProgressFile <- reactiveVal(NULL)
     profileCancelFile   <- reactiveVal(NULL)
     # T-309: hash of the dataset actually sent to prep, captured at invoke time.
-    # Stamped onto profileDataHash at completion so that a dataset swap *during*
-    # prep is detected by the StartSearch() guard (rather than stamping the
-    # current r$dataHash, which may have changed while prep was running).
+    # Compared with r$dataHash at completion so that results are discarded if
+    # the dataset was swapped *during* prep.
     profilePrepHash     <- reactiveVal(NULL)
+    # Is a search waiting for preparation to finish?  Set when the user asks for
+    # a search; cleared once it starts, or by anything that calls it off.
+    profileSearchPending <- reactiveVal(FALSE)
 
-    # Inlines PrepareDataProfile() logic so the slow StepInformation loop
-    # can report per-pattern progress and check a cancel file.
-    # Mirrors R/data_manipulation.R::PrepareDataProfile(); keep in sync.
+    # PrepareDataProfile() signals a condition after each pattern, which lets us
+    # report progress and check for the cancel file.  Returns NULL if cancelled.
     profilePrepTask <- ExtendedTask$new(
       function(dataset, progressPath, cancelPath) {
         future::future({
-          if ("info.amounts" %in% names(attributes(dataset))) {
-            return(dataset)
-          }
-
-          at <- attributes(dataset)
-          cont <- attr(dataset, "contrast")
-          nTip <- length(dataset)
-          index <- at[["index"]]
-          allLevels <- as.character(at[["allLevels"]])
-
-          contSums <- rowSums(cont)
-          qmLevel <- which(contSums == ncol(cont))
-
-          if (length(qmLevel) == 0) {
-            attr(dataset, "contrast") <- rbind(attr(dataset, "contrast"), 1)
-            attr(dataset, "allLevels") <- c(attr(dataset, "allLevels"), "{?}")
-            qmLevel <- length(allLevels) + 1L
-          }
-
-          ambigs <- which(contSums > 1L & contSums < ncol(cont))
-          inappLevel <- which(colnames(cont) == "-")
-          if (length(inappLevel) != 0L) {
-            inappLevel <- which(apply(unname(cont), 1, identical,
-                                      as.double(colnames(cont) == "-")))
-            dataset[] <- lapply(dataset, function(i) {
-              i[i %in% inappLevel] <- qmLevel
-              i
-            })
-          }
-
-          if (length(ambigs) != 0L) {
-            dataset[] <- lapply(dataset, function(i) {
-              i[i %in% ambigs] <- qmLevel
-              i
-            })
-          }
-
-          nPattern <- max(index)
-          mataset <- matrix(
-            unlist(dataset, recursive = FALSE, use.names = FALSE), nPattern
+          tryCatch(
+            withCallingHandlers(
+              TreeSearch::PrepareDataProfile(dataset),
+              TreeSearchProfileProgress = function(cond) {
+                if (file.exists(cancelPath)) {
+                  stop(errorCondition("Profile preparation cancelled",
+                                      class = "profilePrepCancelled"))
+                }
+                writeLines(paste(cond$done, cond$total), progressPath)
+              }
+            ),
+            profilePrepCancelled = function(e) NULL
           )
-          mataset <- t(mataset)
-
-          maxInformative <- 0L
-
-          for (j in seq_len(ncol(mataset))) {
-            col <- mataset[, j]
-            nonAmbig <- col[col != qmLevel[1]]
-            if (length(nonAmbig) == 0L) next
-
-            tab <- table(nonAmbig)
-            informative <- tab > 1L
-            nInf <- sum(informative)
-
-            singletonTokens <- as.integer(names(tab[!informative]))
-            if (length(singletonTokens) > 0L) {
-              mataset[mataset[, j] %in% singletonTokens, j] <- qmLevel[1]
-            }
-
-            maxInformative <- max(maxInformative, nInf)
-          }
-
-          if (maxInformative < 2L) {
-            attr(dataset, "info.amounts") <- double(0)
-            return(dataset[0])
-          }
-
-          AMBIG_TOKEN <- maxInformative + 1L
-
-          for (j in seq_len(ncol(mataset))) {
-            col <- mataset[, j]
-            nonAmbig <- sort(unique(col[col != qmLevel[1]]))
-            newCol <- rep(AMBIG_TOKEN, length(col))
-            for (i in seq_along(nonAmbig)) {
-              newCol[col == nonAmbig[i]] <- i
-            }
-            mataset[, j] <- newCol
-          }
-
-          dupCols <- duplicated(t(mataset))
-          kept <- which(!dupCols)
-          copies <- lapply(kept, function(i) {
-            i + which(apply(
-              mataset[, -seq_len(i), drop = FALSE], 2, identical, mataset[, i]
-            ))
-          })
-          firstOccurrence <- seq_len(dim(mataset)[2])
-          for (i in seq_along(copies)) {
-            firstOccurrence[copies[[i]]] <- kept[i]
-          }
-
-          cipher <- seq_len(max(kept))
-          cipher[kept] <- order(kept)
-          index <- cipher[firstOccurrence][index]
-
-          mataset <- mataset[, !dupCols, drop = FALSE]
-          dataset[] <- lapply(
-            seq_len(length(dataset)), function(i) mataset[i, ]
-          )
-
-          # --- Slow part: StepInformation per unique pattern ---
-          nPatterns <- ncol(mataset)
-          info <- vector("list", nPatterns)
-
-          for (i in seq_len(nPatterns)) {
-            if (file.exists(cancelPath)) return(NULL)
-
-            info[[i]] <- TreeSearch::StepInformation(
-              mataset[, i], ambiguousTokens = AMBIG_TOKEN
-            )
-
-            writeLines(paste(i, nPatterns), progressPath)
-          }
-
-          if (file.exists(cancelPath)) return(NULL)
-
-          maxSteps <- max(vapply(
-            info, function(x) max(as.integer(names(x))), integer(1)
-          ))
-          info <- vapply(info, function(x) {
-            ret <- setNames(double(maxSteps), seq_len(maxSteps))
-            x <- x[setdiff(names(x), "0")]
-            if (length(x)) {
-              ret[names(x)] <- max(x) - x
-            }
-            ret
-          }, double(maxSteps))
-          if (is.null(dim(info))) {
-            dim(info) <- c(1L, length(info))
-          }
-          attr(dataset, "index") <- index
-          weight <- as.integer(table(index))
-          attr(dataset, "weight") <- weight
-          attr(dataset, "nr") <- length(weight)
-          attr(dataset, "info.amounts") <- info
-          attr(dataset, "informative") <- colSums(info) > 0
-
-          k <- maxInformative
-          lvls <- as.character(seq_len(k))
-          contMatrix <- rbind(diag(k), rep(1L, k))
-          dimnames(contMatrix) <- list(NULL, lvls)
-
-          attr(dataset, "levels") <- lvls
-          attr(dataset, "allLevels") <- c(lvls, "?")
-          attr(dataset, "contrast") <- contMatrix
-          attr(dataset, "nc") <- as.integer(k)
-
-          if (!any(attr(dataset, "bootstrap") == "info.amounts")) {
-            attr(dataset, "bootstrap") <- c(
-              attr(dataset, "bootstrap"), "info.amounts"
-            )
-          }
-
-          dataset
-        }, seed = TRUE)
+        }, seed = TRUE, conditions = character(0))
       }
     )
 
-    # Helper: start async profile data preparation. Called from
-    # StartSearch() when the user requests profile scoring and data
-    # hasn't been prepared yet. NOT triggered eagerly on mode change —
-    # deferred until the user actually starts a search.
-    startProfilePrep <- function(dataset) {
-      # Cancel any in-flight prep first.
-      cf <- profileCancelFile()
+    ProfilePrepRunning <- function() {
+      identical(isolate(profilePrepTask$status()), "running")
+    }
+
+    # Call off any waiting search, and signal any running preparation to stop.
+    # The worker notices once it completes the pattern it is working on.
+    # Returns TRUE if a search was waiting.
+    CancelProfilePrep <- function() {
+      wasPending <- isolate(profileSearchPending())
+      profileSearchPending(FALSE)
+      nid <- isolate(profileNotification())
+      if (!is.null(nid)) {
+        removeNotification(nid)
+        profileNotification(NULL)
+      }
+      cf <- isolate(profileCancelFile())
       if (!is.null(cf) && !file.exists(cf)) {
         file.create(cf)
       }
-      status <- tryCatch(profilePrepTask$status(), error = function(e) "initial")
-      if (status == "running") return(FALSE)
+      if (wasPending) {
+        shinyjs::hide("cancel")
+      }
+      wasPending
+    }
+
+    # Start async profile data preparation. Called from StartSearch() when the
+    # user requests profile scoring and data hasn't been prepared yet. NOT
+    # triggered eagerly on mode change: deferred until the user actually starts
+    # a search. The search itself begins when preparation completes.
+    StartProfilePrep <- function(dataset) {
+      profileSearchPending(TRUE)
+      shinyjs::show("cancel")
+      if (is.null(profileNotification())) {
+        profileNotification(
+          showNotification("Preparing profile scores\u2026",
+                           duration = NULL, type = "message")
+        )
+      }
+      if (ProfilePrepRunning()) {
+        # Either this dataset is already being prepared, or a cancelled
+        # preparation is winding down. Either way, the completion observer
+        # calls StartSearch() again.
+        return(invisible())
+      }
 
       profileDataset(NULL)
       LogMsg("Starting async profile data preparation")
@@ -379,13 +271,9 @@ search_server <- function(id, r, AnyTrees, HaveData, UpdateAllTrees, log_fns) {
       cancPath <- tempfile("ts_profile_cancel_", fileext = ".signal")
       profileProgressFile(progPath)
       profileCancelFile(cancPath)
-
-      nid <- showNotification("Preparing profile scores\u2026",
-                              duration = NULL, type = "message")
-      profileNotification(nid)
       profilePrepHash(rlang::hash(dataset))  # T-309: remember what we prepared
       profilePrepTask$invoke(dataset, progPath, cancPath)
-      TRUE
+      invisible()
     }
 
     # Poll progress file and update notification while profile prep runs
@@ -394,6 +282,7 @@ search_server <- function(id, r, AnyTrees, HaveData, UpdateAllTrees, log_fns) {
       nid <- profileNotification()
       if (is.null(progFile) || is.null(nid)) return()
       invalidateLater(500)
+      if (!file.exists(progFile)) return() # No pattern completed yet
       progress <- tryCatch(
         readLines(progFile, warn = FALSE), error = function(e) NULL
       )
@@ -421,7 +310,7 @@ search_server <- function(id, r, AnyTrees, HaveData, UpdateAllTrees, log_fns) {
         error = function(e) {
           if (inherits(e, "shiny.silent.error")) stop(e)
           LogMsg("Profile data preparation failed: ", conditionMessage(e))
-          NULL
+          e
         }
       )
       isolate({
@@ -441,15 +330,25 @@ search_server <- function(id, r, AnyTrees, HaveData, UpdateAllTrees, log_fns) {
           suppressWarnings(file.remove(cf))
           profileCancelFile(NULL)
         }
-        if (!is.null(result)) {
+        # T-309: ignore the result if another dataset has since been loaded.
+        isCurrent <- identical(profilePrepHash(), r$dataHash)
+        failed <- isCurrent && inherits(result, "error")
+        if (failed) {
+          Notification(paste("Could not prepare profile scores:",
+                             conditionMessage(result)), type = "error")
+        } else if (isCurrent && !is.null(result)) {
           profileDataset(result)
-          # T-309: stamp the hash of the dataset that was actually prepared
-          # (captured at invoke time), NOT the current r$dataHash, which may
-          # have changed if the user loaded new data while prep was running.
           profileDataHash(profilePrepHash())
-          # Auto-start the search that was deferred for profile preparation.
-          # StartSearch() will see that profileDataHash matches and proceed
-          # directly to the search without re-preparing.
+        }
+        searchPending <- profileSearchPending()
+        profileSearchPending(FALSE)
+        if (searchPending) {
+          shinyjs::hide("cancel")
+        }
+        if (searchPending && !failed) {
+          # Start the search that was deferred for profile preparation.
+          # If the data are now prepared, it begins at once; if this was the
+          # tail of a cancelled preparation, StartSearch() prepares afresh.
           StartSearch()
         } else {
           DisplayTreeScores()
@@ -460,15 +359,7 @@ search_server <- function(id, r, AnyTrees, HaveData, UpdateAllTrees, log_fns) {
     # Cancel profile prep if user switches away from profile mode
     observe({
       if (!identical(concavity(), "profile")) {
-        nid <- profileNotification()
-        if (!is.null(nid)) {
-          removeNotification(nid)
-          profileNotification(NULL)
-        }
-        cf <- profileCancelFile()
-        if (!is.null(cf) && !file.exists(cf)) {
-          file.create(cf)
-        }
+        CancelProfilePrep()
       }
     })
 
@@ -657,6 +548,16 @@ search_server <- function(id, r, AnyTrees, HaveData, UpdateAllTrees, log_fns) {
     # StartSearch
     ##########################################################################
 
+    # Subset a prepared dataset by taxon, retaining attributes such as
+    # `info.amounts`.
+    KeepTaxa <- function(dataset, taxa) {
+      at <- attributes(dataset)
+      at[["names"]] <- taxa
+      ret <- unclass(dataset)[taxa]
+      attributes(ret) <- at
+      ret
+    }
+
     StartSearch <- function () {
       # T-310: re-entrancy guard. shinyjs::disable("go") is an async browser
       # round-trip, so a fast double-click (or go + modalGo) can fire input$go
@@ -676,7 +577,7 @@ search_server <- function(id, r, AnyTrees, HaveData, UpdateAllTrees, log_fns) {
       # Profile mode: defer search until profile data is prepared
       if (identical(concavity(), "profile") &&
           !identical(r$dataHash, profileDataHash())) {
-        startProfilePrep(r$dataset)
+        StartProfilePrep(r$dataset)
         return(invisible())
       }
 
@@ -761,12 +662,28 @@ search_server <- function(id, r, AnyTrees, HaveData, UpdateAllTrees, log_fns) {
       r$searchInProgress <- TRUE
       output$results <- renderUI(HTML(searchLabel))
 
+      searchDataset <- r$dataset[SearchTips()]
+      # Data from which to build a starting tree. AdditionTree() runs in the main
+      # process, so must not be left to repeat the slow profile preparation.
+      startData <- if (identical(concavity(), "profile")) {
+        if (length(SearchTips()) < length(DatasetTips())) {
+          # `[.phyDat` would discard the profiles
+          KeepTaxa(profileDataset(), SearchTips())
+        } else {
+          # Spare the worker from repeating the preparation, too.
+          # If taxa are excluded, their profiles must be calculated afresh.
+          searchDataset <- profileDataset()
+        }
+      } else {
+        searchDataset
+      }
+
       startTree <- tryCatch({
         if (!AnyTrees()) {
           LogComment("Select starting tree")
           LogCode(paste0("startTree <- AdditionTree(dataset, concavity = ",
                          Enquote(concavity()), ")"))
-          AdditionTree(r$dataset[SearchTips()], concavity = concavity())
+          AdditionTree(startData, concavity = concavity())
         } else {
           LogComment("Select starting tree")
           treeLabels <- TipLabels(r$trees[[1]])
@@ -793,7 +710,7 @@ search_server <- function(id, r, AnyTrees, HaveData, UpdateAllTrees, log_fns) {
             matching <- TreeDist::LAPJV(adist(treeLabels, SearchTips()))$matching
             scaffold <- KeepTip(r$trees[[1]], !is.na(matching))
             scaffold[["tip.label"]] <- SearchTips()[matching[!is.na(matching)]]
-            AdditionTree(r$dataset, concavity = concavity(),
+            AdditionTree(startData, concavity = concavity(),
                          constraint = scaffold)
           }
         }
@@ -801,13 +718,12 @@ search_server <- function(id, r, AnyTrees, HaveData, UpdateAllTrees, log_fns) {
         LogMsg("Starting tree error: ", conditionMessage(e), "; using fresh tree")
         LogCode(paste0("startTree <- AdditionTree(dataset, concavity = ",
                        Enquote(concavity()), ")"))
-        AdditionTree(r$dataset[SearchTips()], concavity = concavity())
+        AdditionTree(startData, concavity = concavity())
       })
       LogMsg("StartSearch()")
       PutData(r$dataset[SearchTips()])
       PutTree(startTree)
       # Snapshot reactive values for the async task
-      searchDataset <- r$dataset[SearchTips()]
       searchConcavity <- concavity()
       searchExtendedIw <- extendedIw()
       LogComment("Search for optimal trees", 1)
@@ -868,6 +784,10 @@ search_server <- function(id, r, AnyTrees, HaveData, UpdateAllTrees, log_fns) {
 
     # Cancel button: create the signal file so the C++ engine stops
     observeEvent(input$cancel, {
+      if (CancelProfilePrep()) {
+        # Stopped before the search began
+        return()
+      }
       cf <- cancelFile()
       if (!is.null(cf)) {
         file.create(cf)
@@ -1187,6 +1107,10 @@ search_server <- function(id, r, AnyTrees, HaveData, UpdateAllTrees, log_fns) {
       profileDataset(NULL)
       profileDataHash(NULL)
       profilePrepHash(NULL)
+      if (CancelProfilePrep()) {
+        Notification("Dataset changed before search began; search cancelled.",
+                     type = "warning")
+      }
       nTip <- length(r$dataset)
       nChar <- sum(attr(r$dataset, "weight", exact = TRUE))
       defaultTimeout <- max(1L, min(15L, ceiling(nTip * nChar / 20000L)))
