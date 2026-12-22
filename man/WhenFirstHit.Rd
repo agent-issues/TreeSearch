@@ -12,13 +12,19 @@ WhenFirstHit(trees)
 \value{
 \code{trees}, with a \code{firstHit} attribute listing the number of trees hit
 for the first time in each search iteration.
+If this information is not available, \code{trees} is returned unchanged.
 }
 \description{
 Reports when each tree in a list was first found by tree search.
 This information is read from the \code{firstHit} attribute if present.
 If not, trees are taken to be listed in the order in which they were found,
 and named according to the search iteration in which they were first hit -
-the situation when trees found by \code{\link[=MaximizeParsimony]{MaximizeParsimony()}} are saved to file.
+the situation when trees found by \code{\link[=MaximizeParsimony]{MaximizeParsimony()}} in TreeSearch 1.x
+were saved to file.
+}
+\details{
+From TreeSearch 2.0, \code{MaximizeParsimony()} does not record when each tree was
+first found, so its results are returned unchanged.
 }
 \examples{
 library("TreeTools", quietly = TRUE)
