@@ -308,17 +308,24 @@ test_that("SuccessiveApproximations() warns that `suboptimal` has no effect", {
   expect_no_warning(Search())
 })
 
-test_that("SuccessiveApproximations() reports profile parsimony score", {
+test_that("SuccessiveApproximations() score matches TreeLength()", {
   tree <- TreeTools::BalancedTree(12)
   set.seed(4806)
   # Includes singletons and ambiguous tokens, which profile preparation removes
   tokens <- matrix(sample(c(0:2, "?"), 12 * 15, TRUE, c(4, 4, 1, 1)), 12,
                    dimnames = list(TreeTools::TipLabels(tree), NULL))
   dataset <- TreeTools::MatrixToPhyDat(tokens)
-  result <- SuccessiveApproximations(
-    tree, dataset, concavity = "profile", maxSuccIter = 3, ratchetHits = 2,
-    searchHits = 1, ratchetIter = 500, outgroup = "t3")
-  expected <- TreeLength(result[[1]], dataset, concavity = "profile")
-  expect_equal(attr(result, "score"), expected)
-  expect_equal(attr(result[[1]], "score"), expected)
+  ExpectScore <- function(...) {
+    result <- SuccessiveApproximations(
+      tree, dataset, ..., maxSuccIter = 3, ratchetHits = 2, searchHits = 1,
+      ratchetIter = 500, outgroup = "t3")
+    expected <- TreeLength(result[[1]], dataset, ...)
+    expect_equal(attr(result, "score"), expected)
+    expect_equal(attr(result[[1]], "score"), expected)
+  }
+  ExpectScore(concavity = Inf)
+  ExpectScore(concavity = "profile")
+  ExpectScore(concavity = 10)
+  ExpectScore(concavity = 3, xpiwe_r = 0.8, xpiwe_max_f = 2)
+  ExpectScore(concavity = 3, extended_iw = FALSE)
 })

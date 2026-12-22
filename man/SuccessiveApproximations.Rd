@@ -122,9 +122,9 @@ TNT).  Only used when \code{extended_iw = TRUE}.}
 \code{SuccessiveApproximations()} returns a list of class \code{multiPhylo}
 containing a single tree: the best found in the final iteration.
 Other trees may be equally optimal.
-Its \code{score} attribute gives its length without successive weighting: under
-profile parsimony if \code{concavity = "profile"}, and otherwise under equal
-weights, even if \code{concavity} is finite.
+Its \code{score} attribute gives its score without successive weighting, under the
+optimality criterion specified by \code{concavity}, as calculated by
+\code{\link[=TreeLength]{TreeLength()}}.
 
 \code{SuccessiveWeights()} returns the score of a tree, given the
 weighting instructions specified in the attributes of the dataset.

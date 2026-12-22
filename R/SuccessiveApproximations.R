@@ -26,9 +26,9 @@
 #' @return `SuccessiveApproximations()` returns a list of class `multiPhylo`
 #' containing a single tree: the best found in the final iteration.
 #' Other trees may be equally optimal.
-#' Its `score` attribute gives its length without successive weighting: under
-#' profile parsimony if `concavity = "profile"`, and otherwise under equal
-#' weights, even if `concavity` is finite.
+#' Its `score` attribute gives its score without successive weighting, under the
+#' optimality criterion specified by `concavity`, as calculated by
+#' [`TreeLength()`].
 #'
 #' @references 
 #' \insertAllCited{}
@@ -142,11 +142,16 @@ SuccessiveApproximations <- function (tree, dataset, outgroup = NULL, k = 3,
            Nnode = nTip - 1L),
       class = "phylo"
     )
-    if (useProfile) {
-      # The search reports the equal weights length of the prepared data, from
-      # which uninformative steps are missing.  `dataset` is already prepared,
-      # so this uses the same profiles as the search.
-      result$score <- TreeLength(tr, dataset, concavity = "profile")
+    if (useProfile || is.finite(concavity)) {
+      # The search reports an equal weights length.  Under profile parsimony,
+      # `dataset` is already prepared, so this uses the search's own profiles.
+      result$score <- TreeLength(
+        tr, dataset,
+        concavity = if (useProfile) "profile" else concavity,
+        extended_iw = extended_iw,
+        xpiwe_r = xpiwe_r,
+        xpiwe_max_f = xpiwe_max_f
+      )
     }
     attr(tr, "score") <- result$score
   }
