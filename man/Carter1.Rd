@@ -23,7 +23,8 @@ entry 3 = ambiguous state \verb{\{1,2\}} (binary \code{011}), and so on.
 Only observed singleton states need non-zero counts; polymorphic entries
 are typically zero.}
 
-\item{maxSeconds}{Numeric giving maximum computation time in seconds.
+\item{maxSeconds}{Numeric giving maximum computation time in seconds;
+\code{Inf} imposes no limit.
 \code{NA} is returned when the budget is exceeded.}
 
 \item{m, steps}{Number of steps.}

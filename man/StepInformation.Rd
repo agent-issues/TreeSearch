@@ -8,7 +8,7 @@ StepInformation(
   char,
   ambiguousTokens = c("-", "?"),
   approx = c("auto", "mc", "exact"),
-  maxSeconds = 2,
+  maxSeconds = Inf,
   mcSamples = 100000L
 )
 }
@@ -26,7 +26,9 @@ Monte Carlo for large or complex characters (see Details).}
 
 \item{maxSeconds}{Non-negative numeric giving the time budget, in seconds,
 allowed to the exact solver (under \code{"auto"} or \code{"exact"}) before falling
-back to the Monte Carlo approximation.}
+back to the Monte Carlo approximation.  The default, \code{Inf}, imposes no
+limit; \code{"auto"} only attempts characters that the solver can complete in a
+few seconds.}
 
 \item{mcSamples}{Integer.  Number of random trees used by the MC approximation.
 Larger values improve accuracy but increase computation time.
@@ -59,9 +61,7 @@ back to a Monte Carlo approximation for large or complex characters.
 When the Maddison & Slatkin computation would be infeasible (exponential
 in the number of tips for a given number of tokens), behaviour depends on
 the \code{approx} argument.  With \code{"auto"} (default), the exact solver is used
-where feasible and the Monte Carlo approximation is used otherwise; the
-exact solver is allowed a time budget of \code{maxSeconds}, past which the
-calculation falls back to the Monte Carlo approximation.
+where feasible and the Monte Carlo approximation is used otherwise.
 With \code{"mc"}, the Monte Carlo approximation is always used.
 The MC approximation computes the exact
 minimum-steps probability analytically, uses random trees for the
@@ -71,9 +71,27 @@ The exact feasibility threshold depends on the partition shape
 beyond ~27 tips, 4-state beyond ~13 tips, and 5-state beyond
 ~9 tips trigger the approximation.
 With \code{"exact"}, the full Maddison & Slatkin recursion is forced regardless
-of the feasibility gate (may be very slow for large or complex
-characters), still subject to \code{maxSeconds}.
+of the feasibility gate.  This may take a minute or so per character;
+characters too large for the solver's memory are approximated, with a warning.
 }
+\section{Repeatability}{
+
+The result depends only on the number of leaves with each token, \code{approx} and
+\code{mcSamples}.  In particular, the Monte Carlo approximation always
+uses the same random trees for a given character: it is unaffected by, and
+does not affect, R's random number stream (see \code{\link[=set.seed]{set.seed()}}).
+Profile parsimony scores can thus be compared between function calls,
+sessions and computers.
+
+Repeatable does not mean exact.  An approximated profile still contains
+sampling and interpolation error, which is largest for step counts
+that few random trees exhibit.  Changing \code{mcSamples} selects a different
+sample, and so gives an indication of the size of the sampling error.
+
+Setting a finite \code{maxSeconds} waives this guarantee, as whether
+the exact solver finishes in time depends on the speed of the computer.
+}
+
 \examples{
 character <- rep(c(0:3, "?", "-"), c(8, 5, 1, 1, 2, 2))
 StepInformation(character)

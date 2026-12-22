@@ -319,26 +319,31 @@ test_that("profile search with Monte Carlo info is reproducible under set.seed()
   # exact solver is infeasible) drew random trees from an unseeded generator,
   # so two MaximizeParsimony(concavity = "profile") runs with the same seed
   # returned different scores.  Forcing profile_approx = "mc" exercises that
-  # path on a small dataset; the same seed must now give an identical result,
-  # and a different seed a (near-certainly) different one.  Replicate-bounded
-  # (maxSeconds = 0) so the only remaining randomness is the seeded RNG.
+  # path on a small dataset; the same seed must now give an identical result.
+  # A different seed may find different trees, but must score them against the
+  # same profiles, so that rescoring the trees reproduces the reported score.
+  # Replicate-bounded (maxSeconds = 0) so the only remaining randomness is the
+  # seeded RNG.
   data("inapplicable.phyData", package = "TreeSearch")
   phy0 <- inapplicable.phyData[["Vinther2008"]]
   m <- TreeTools::PhyDatToMatrix(phy0, ambigNA = FALSE)
   m[m == "-"] <- "?"                       # pure Fitch (has_na = FALSE)
   phy <- TreeTools::MatrixToPhyDat(m)
 
-  searchScore <- function(seed) {
+  Search <- function(seed) {
     set.seed(seed)
-    min(attr(suppressWarnings(suppressMessages(
+    suppressWarnings(suppressMessages(
       MaximizeParsimony(phy, concavity = "profile", profile_approx = "mc",
                         maxReplicates = 2L, maxSeconds = 0, nThreads = 1L,
-                        verbosity = 0L))), "score"))
+                        verbosity = 0L, collapse = FALSE)))
   }
-
-  s_a <- searchScore(99L)
-  s_b <- searchScore(99L)
-  s_c <- searchScore(42L)
-  expect_equal(s_a, s_b)                          # same seed -> identical
-  expect_false(isTRUE(all.equal(s_a, s_c)))       # different seed -> different
+  
+  a <- Search(99L)
+  b <- Search(99L)
+  c <- Search(42L)
+  expect_equal(attr(a, "score"), attr(b, "score"))
+  
+  prepared <- suppressMessages(PrepareDataProfile(phy, approx = "mc"))
+  expect_equal(TreeLength(a[[1]], prepared, "profile"), min(attr(a, "score")))
+  expect_equal(TreeLength(c[[1]], prepared, "profile"), min(attr(c, "score")))
 })
