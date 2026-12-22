@@ -47,6 +47,7 @@
 #' @export
 SuboptimalTrees <- function(dataset, tree = NULL,
                             maxSuboptimal = 5, maxPool = 1000L, ...) {
+  .CheckArgOrder(tree, dataset, "SuboptimalTrees(dataset, tree)")
   if (!is.numeric(maxSuboptimal) || length(maxSuboptimal) != 1L ||
       maxSuboptimal < 0) {
     stop("`maxSuboptimal` must be a single non-negative number.")

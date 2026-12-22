@@ -49,6 +49,7 @@ Jackknife <- function(tree, dataset,
                       Resampler      = JackknifeTree,
                       jackIter = 5000L, searchIter = 4000L, searchHits = 42L,
                       verbosity = 1L, ...) {
+  .CheckArgOrder(tree, dataset, "Jackknife(tree, dataset)")
   if (dim(tree[["edge"]])[1] != 2 * tree[["Nnode"]]) {
     stop("tree must be bifurcating; try RootTree() or MakeTreeBinary()")
   }

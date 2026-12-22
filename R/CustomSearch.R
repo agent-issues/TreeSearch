@@ -208,6 +208,7 @@ TreeSearch <- function (tree, dataset,
                         maxIter = 100L, maxHits = 20L,
                         stopAtPeak = FALSE, stopAtPlateau = 0L,
                         verbosity = 1L, ...) {
+  .CheckArgOrder(tree, dataset, "TreeSearch(tree, dataset)")
   if (dim(tree[["edge"]])[1] != 2 * tree[["Nnode"]]) {
     stop("tree must be bifurcating; try rooting with ape::root")
   }

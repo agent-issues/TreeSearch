@@ -118,3 +118,37 @@ test_that("Clustering concordance handles trees without splits", {
   expect_warning(expect_null(MutualClusteringConcordance(star8, dat8)),
                  "no resolved splits")
 })
+
+test_that("Swapped `tree` and `dataset` are reported", {
+  dataFirst <- c("Consistency", "ExpectedLength", "MaximizeParsimony",
+                 "PaintCharacters", "Resample", "SuboptimalTrees",
+                 "TaxonInfluence")
+  treeFirst <- c("Bremer", "CharacterLength", "ClusteringConcordance",
+                 "ConcordanceTable", "ConcordantInformation", "Jackknife",
+                 "MutualClusteringConcordance", "PhylogeneticConcordance",
+                 "PlotCharacter", "QuartetConcordance", "Ratchet",
+                 "SharedPhylogeneticConcordance", "SuccessiveApproximations",
+                 "SuccessiveWeights", "TreeLength", "TreeScore", "TreeSearch")
+  for (fn in dataFirst) {
+    expect_error(do.call(fn, list(bal8, dat8)),
+                 paste0("swapped; use `", fn, "(dataset, tree)`"), fixed = TRUE)
+  }
+  for (fn in treeFirst) {
+    expect_error(do.call(fn, list(dat8, bal8)),
+                 paste0("swapped; use `", fn, "(tree, dataset)`"), fixed = TRUE)
+  }
+
+  # Other classes of tree and dataset
+  expect_error(TreeLength(dat8, c(bal8, bal8)), "swapped")
+  expect_error(TreeLength(dat8, list(bal8, bal8)), "swapped")
+  expect_error(TreeScore(PrepareData(dat8), bal8), "swapped")
+})
+
+test_that(".CheckArgOrder() ignores valid and missing arguments", {
+  expect_no_error(.CheckArgOrder(bal8, dat8, ""))
+  expect_no_error(.CheckArgOrder(NULL, dat8, ""))
+  expect_no_error(.CheckArgOrder(dat8, list(), ""))
+  Caller <- function(dataset, tree) .CheckArgOrder(tree, dataset, "")
+  expect_no_error(Caller(dat8))
+  expect_no_error(Caller(tree = bal8))
+})
