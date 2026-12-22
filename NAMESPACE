@@ -139,11 +139,11 @@ importFrom(Rcpp,compileAttributes)
 importFrom(Rdpack,reprompt)
 importFrom(TreeDist,
   ClusteringEntropy,
-  ClusteringInfo,
   ClusteringInfoDistance,
   Entropy,
   MutualClusteringInfo,
   SharedPhylogeneticInfo,
+  SplitwiseInfo,
   entropy_int
 )
 importFrom(TreeTools,

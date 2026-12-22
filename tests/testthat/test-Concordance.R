@@ -888,3 +888,42 @@ test_that("Phylogenetic concordances handle trees without splits", {
   expect_warning(expect_null(SharedPhylogeneticConcordance(tree, dataset)),
                  "no resolved splits")
 })
+
+test_that("SharedPhylogeneticConcordance() is 1 for perfect agreement", {
+  # Previously normalized against clustering information, so that the value
+  # for a perfect match depended on the size of the tree.
+  Perfect <- function(n1, n2) {
+    leaves <- paste0("t", seq_len(n1 + n2))
+    char <- rep(0:1, c(n1, n2))
+    tree <- ape::read.tree(text = paste0(
+      "((", paste(leaves[char == 0], collapse = ","), "),(",
+      paste(leaves[char == 1], collapse = ","), "));"))
+    dataset <- MatrixToPhyDat(matrix(char, dimnames = list(leaves, NULL)))
+    SharedPhylogeneticConcordance(tree, dataset)
+  }
+  expect_equal(Perfect(4, 4), structure(1, weighted.mean = 1))
+  expect_equal(Perfect(2, 6), structure(1, weighted.mean = 1))
+  expect_equal(Perfect(10, 10), structure(1, weighted.mean = 1))
+  expect_equal(Perfect(24, 24), structure(1, weighted.mean = 1))
+})
+
+test_that("SharedPhylogeneticConcordance() normalizes by split information", {
+  tree <- BalancedTree(8)
+  dataset <- MatrixToPhyDat(matrix(
+    c(0, 0, 0, 0, 1, 1, 1, 1,
+      0, 0, 1, 1, 1, 1, 1, 1),
+    8, dimnames = list(tree$tip.label, NULL)
+  ))
+  splits <- as.multiPhylo(as.Splits(tree))
+  characters <- as.multiPhylo(dataset)
+  # No data are missing, so all splits contain all leaves
+  shared <- vapply(splits, function(s) {
+    sum(TreeDist::SharedPhylogeneticInfo(characters, s))
+  }, double(1))
+  possible <- 2 * vapply(splits, TreeDist::SplitwiseInfo, double(1))
+  observed <- SharedPhylogeneticConcordance(tree, dataset)
+
+  expect_equal(as.numeric(observed), unname(shared / possible))
+  expect_equal(attr(observed, "weighted.mean"), sum(shared) / sum(possible))
+  expect_true(all(observed >= 0 & observed <= 1))
+})

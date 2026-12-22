@@ -1,5 +1,12 @@
 # To integrate into 2.0.0 notes
 
+- `SharedPhylogeneticConcordance()` is now normalized against the phylogenetic
+  information content of each split, matching its numerator, rather than against
+  its clustering information.  A split that every character matches
+  exactly thus scores 1, whatever the size of the tree.
+  **Values, including the `weighted.mean` attribute, differ from those
+  returned by earlier versions.**
+
 - `PhylogeneticConcordance()` no longer fails where only one split of `tree`
   is relevant to a character, whether because the tree contains a single split
   or because leaves are coded as ambiguous.

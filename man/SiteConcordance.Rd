@@ -232,10 +232,12 @@ Each token in the character corresponds to a node whose pendant edges are the
 taxa with that token.
 For each split in \code{tree}, the function sums the Shared Phylogenetic
 Information \insertCite{Smith2020}{TreeSearch} between the split and each of
-these character trees, and divides this by the clustering information of the
-split, summed over the same characters.
+these character trees, and divides this by the phylogenetic information
+content of the split (see \code{\link[TreeDist:SplitwiseInfo]{TreeDist::SplitwiseInfo()}}), summed over the same
+characters.
 In each case, the split is first reduced to the leaves for which the
 character has an unambiguous token that is shared with another leaf.
+A split attains a value of 1 if every character matches it exactly.
 }
 \examples{
 \dontshow{

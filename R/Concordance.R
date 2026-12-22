@@ -1429,10 +1429,12 @@ PhylogeneticConcordance <- function(tree, dataset) {
 #' taxa with that token.
 #' For each split in `tree`, the function sums the Shared Phylogenetic
 #' Information \insertCite{Smith2020}{TreeSearch} between the split and each of
-#' these character trees, and divides this by the clustering information of the
-#' split, summed over the same characters.
+#' these character trees, and divides this by the phylogenetic information
+#' content of the split (see [TreeDist::SplitwiseInfo()]), summed over the same
+#' characters.
 #' In each case, the split is first reduced to the leaves for which the
 #' character has an unambiguous token that is shared with another leaf.
+#' A split attains a value of 1 if every character matches it exactly.
 #' @return `SharedPhylogeneticConcordance()` returns a numeric vector giving the
 #' shared phylogenetic concordance of each split in `tree` with the characters
 #' in `dataset`, in the sequence of `as.Splits(tree)`.
@@ -1442,7 +1444,7 @@ PhylogeneticConcordance <- function(tree, dataset) {
 #' the leaves of any character (zero possible information, a 0 / 0 division).
 #' If `tree` contains no resolved splits, `NULL` is returned with a warning.
 #' @importFrom TreeTools as.multiPhylo MatchStrings
-#' @importFrom TreeDist ClusteringInfo SharedPhylogeneticInfo
+#' @importFrom TreeDist SharedPhylogeneticInfo SplitwiseInfo
 #' @export
 SharedPhylogeneticConcordance <- function(tree, dataset) {
   if (is.null(dataset)) {
@@ -1466,7 +1468,7 @@ SharedPhylogeneticConcordance <- function(tree, dataset) {
     }
     trimmed <- lapply(splits, keep.tip, TipLabels(char))
     cbind(mi = SharedPhylogeneticInfo(char, trimmed),
-          possible = ClusteringInfo(trimmed))
+          possible = SplitwiseInfo(trimmed))
   }, matrix(NA_real_, length(splits), 2)), dims = 2)
   
   ret <- support[, 1] / support[, 2]
