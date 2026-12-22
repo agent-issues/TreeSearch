@@ -1225,6 +1225,7 @@ MaximizeParsimony <- function(
     .rung = NULL,
     ...
 ) {
+  .CheckArgOrder(tree, dataset, "MaximizeParsimony(dataset, tree)")
 
   # --- Input validation: check dataset first ---
   if (is.null(dataset)) {

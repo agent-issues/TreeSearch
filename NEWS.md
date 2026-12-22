@@ -371,6 +371,9 @@
   - `ClusteringConcordance()` and `MutualClusteringConcordance()` return `NULL`,
     with a warning, if `tree` contains no resolved splits.
 
+  - Functions that take both `tree` and `dataset` now say if the two have been
+    swapped, and give the correct order.
+
 - `TreeLength()` returns an empty vector when given no trees.
 
 - `SuccessiveWeights()` now accepts `phyDat` objects; previously, it always

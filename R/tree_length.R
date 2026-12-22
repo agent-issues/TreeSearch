@@ -54,6 +54,7 @@ TreeLength <- function(tree, dataset, concavity = Inf,
                        xpiwe_max_f = 5,
                        hierarchy = NULL, inapplicable = "bgs",
                        hsj_alpha = 1.0) {
+  .CheckArgOrder(tree, dataset, "TreeLength(tree, dataset)")
   UseMethod("TreeLength")
 }
 
@@ -441,6 +442,25 @@ Fitch <- function(tree, dataset) {
 }
 
 
+# Some functions take `dataset` before `tree`; others, the reverse.
+# If the two have been swapped, say so, rather than failing obscurely later.
+# @param usage Character: the correct usage, e.g. "Consistency(dataset, tree)".
+.CheckArgOrder <- function(tree, dataset, usage) {
+  # missing() is also TRUE where the caller's own argument was not supplied
+  if (missing(tree) || missing(dataset)) {
+    return(invisible())
+  }
+  treeIsData <- inherits(tree, c("phyDat", "ParsimonyData"))
+  if (treeIsData &&
+      (inherits(dataset, c("phylo", "multiPhylo")) ||
+       (is.list(dataset) && length(dataset) > 0L &&
+        inherits(dataset[[1]], "phylo")))) {
+    stop("`tree` and `dataset` appear to be swapped; use `", usage, "`.",
+         call. = FALSE)
+  }
+  invisible()
+}
+
 .CheckDataCharLen <- function(dataset) {
   if (!inherits(dataset, "phyDat")) {
     stop("Dataset must be of class phyDat, not ", class(dataset), ".")
@@ -529,6 +549,7 @@ Fitch <- function(tree, dataset) {
 #' \insertAllCited{}
 #' @export
 CharacterLength <- function(tree, dataset, compress = FALSE) {
+  .CheckArgOrder(tree, dataset, "CharacterLength(tree, dataset)")
   .CheckDataCharLen(dataset)
   .CheckTreeCharLen(tree)
   tipLabel <- tree[["tip.label"]]
@@ -591,6 +612,7 @@ FastCharacterLength <- function(tree, dataset) {
 #' @importFrom TreeTools RenumberEdges RenumberTips
 #' @export
 TreeScore <- function(tree, dataset) {
+  .CheckArgOrder(tree, dataset, "TreeScore(tree, dataset)")
   if (!is.ParsimonyData(dataset)) {
     stop("`dataset` must be a ParsimonyData object; see ?PrepareData.")
   }

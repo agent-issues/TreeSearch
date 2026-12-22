@@ -157,6 +157,7 @@ ClusteringConcordance <- function(
   return = "edge",
   chanceCorrect = TRUE
 ) {
+  .CheckArgOrder(tree, dataset, "ClusteringConcordance(tree, dataset)")
   # Check inputs
   if (is.null(dataset)) {
     warning("Cannot calculate concordance without `dataset`.")
@@ -570,6 +571,7 @@ ConcordanceTable <- function(tree, dataset, Col = QACol, largeClade = 0,
                              chanceCorrect = TRUE, plot = TRUE,
                              marginSize = 0L, paintSize = 0L,
                              palette = "default", ...) {
+  .CheckArgOrder(tree, dataset, "ConcordanceTable(tree, dataset)")
   cc <- ClusteringConcordance(tree, dataset, return = "all",
                               chanceCorrect = chanceCorrect)
   nodes <- seq_len(dim(cc)[[2]])
@@ -771,6 +773,7 @@ ConcordanceTable <- function(tree, dataset, Col = QACol, largeClade = 0,
 #' @importFrom TreeDist ClusteringEntropy MutualClusteringInfo
 #' @export
 MutualClusteringConcordance <- function(tree, dataset) {
+  .CheckArgOrder(tree, dataset, "MutualClusteringConcordance(tree, dataset)")
   if (is.null(dataset)) {
     warning("Cannot calculate concordance without `dataset`.")
     return(NULL)
@@ -878,6 +881,7 @@ QuartetConcordance <- function(
   unit = c("nrqs", "quartet"),
   chanceCorrect = TRUE
 ) {
+  .CheckArgOrder(tree, dataset, "QuartetConcordance(tree, dataset)")
   if (is.null(dataset)) {
     warning("Cannot calculate concordance without `dataset`.")
     return(NULL)
@@ -1419,6 +1423,7 @@ QuartetConcordance <- function(
 #' @importFrom TreeTools MatchStrings Subsplit
 #' @export
 PhylogeneticConcordance <- function(tree, dataset) {
+  .CheckArgOrder(tree, dataset, "PhylogeneticConcordance(tree, dataset)")
   if (is.null(dataset)) {
     warning("Cannot calculate concordance without `dataset`.")
     return(NULL)
@@ -1489,6 +1494,7 @@ PhylogeneticConcordance <- function(tree, dataset) {
 #' @importFrom TreeDist ClusteringInfo SharedPhylogeneticInfo
 #' @export
 SharedPhylogeneticConcordance <- function(tree, dataset) {
+  .CheckArgOrder(tree, dataset, "SharedPhylogeneticConcordance(tree, dataset)")
   if (is.null(dataset)) {
     warning("Cannot calculate concordance without `dataset`.")
     return(NULL)
@@ -1550,6 +1556,7 @@ SharedPhylogeneticConcordance <- function(tree, dataset) {
 #' @importFrom TreeTools MatchStrings
 #' @export
 ConcordantInformation <- function(tree, dataset) {
+  .CheckArgOrder(tree, dataset, "ConcordantInformation(tree, dataset)")
   dataset <- dataset[MatchStrings(TipLabels(tree), names(dataset))]
   originalInfo <- .UnpreparedInfo(dataset)
   dataset <- PrepareDataProfile(dataset)

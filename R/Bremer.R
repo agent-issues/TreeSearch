@@ -106,6 +106,7 @@ Bremer <- function(tree, dataset,
                    xpiwe_max_f = 5, hierarchy = NULL, inapplicable = "bgs",
                    hsj_alpha = 1.0,
                    ...) {
+  .CheckArgOrder(tree, dataset, "Bremer(tree, dataset)")
   method <- match.arg(method)
   concavity <- .NormalizeConcavity(concavity)
   .BremerFormatMode(format) # Fail before searching, not after

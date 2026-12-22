@@ -54,6 +54,7 @@
 #' @export
 PaintCharacters <- function(dataset, tree, threshold = 0,
                              palette = "default") {
+  .CheckArgOrder(tree, dataset, "PaintCharacters(dataset, tree)")
   paint <- TreeTools::PaintTree(tree, palette)
   cc    <- ClusteringConcordance(tree, dataset, return = "all")
 

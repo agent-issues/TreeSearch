@@ -209,6 +209,7 @@ Resample <- function(dataset, tree, method = "jack", proportion = 2 / 3,
                      xpiwe_r = 0.5,
                      xpiwe_max_f = 5,
                      ...) {
+  .CheckArgOrder(tree, dataset, "Resample(dataset, tree)")
 
   if (!is.null(finalIter) || !is.null(maxHits) || !is.null(tolerance) ||
       !is.null(verbosity)) {

@@ -45,6 +45,7 @@ SuccessiveApproximations <- function (tree, dataset, outgroup = NULL, k = 3,
                                       extended_iw = TRUE,
                                       xpiwe_r = 0.5,
                                       xpiwe_max_f = 5) {
+  .CheckArgOrder(tree, dataset, "SuccessiveApproximations(tree, dataset)")
 
   if (!missing(suboptimal)) {
     warning("`suboptimal` has no effect: `SuccessiveApproximations()` returns ",
@@ -173,6 +174,7 @@ SuccessiveApproximations <- function (tree, dataset, outgroup = NULL, k = 3,
 #' @keywords internal
 #' @export
 SuccessiveWeights <- function(tree, dataset) {
+  .CheckArgOrder(tree, dataset, "SuccessiveWeights(tree, dataset)")
   if (!inherits(dataset, "phyDat")) {
     stop("`dataset` must be of class `phyDat`.")
   }
