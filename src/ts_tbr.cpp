@@ -1231,8 +1231,18 @@ SweepOutcome sweep_equal_neighbours(TreeState& tree, const DataSet& ds,
     if (blk.has_inapplicable) { has_na = true; break; }
   }
 
+  // The XFORM score depends on the position of the root.  Judge every tree at
+  // the rooting used to report scores, on the first tip.  The moves below all
+  // leave that tip attached to the root.  A tree that owes its place in the pool
+  // to a more favourable rooting is no guide to optimal neighbours, so skip it.
+  const bool root_matters = ds.scoring_mode == ScoringMode::XFORM;
+  if (root_matters) reroot_at_tip(tree, 0);
+
   tree.build_postorder();
   const double base_score = full_rescore(tree, ds);
+  if (root_matters && base_score > pool.best_score() + eps) {
+    return SweepOutcome::DONE;
+  }
 
   TreeState::PreallocUndo undo;
   undo.init(3 * tree.n_node, tree.total_words, tree.n_blocks, has_na);
@@ -1333,6 +1343,9 @@ SweepOutcome sweep_equal_neighbours(TreeState& tree, const DataSet& ds,
 
     // Move the clipped subtree to every edge of the remainder ...
     for (int below = 0; below < tree.n_node; ++below) {
+      // The root sits on an edge, so its two child edges are one unrooted edge.
+      // If one leads to the first tip, use the other, to keep the tip in place.
+      if (below == 0 && tree.parent[0] == n_tip) continue;
       if (below == n_tip || below == nx || below == ns || in_sub[below]) continue;
       const int above = tree.parent[below];
       if (above == nx) continue;
