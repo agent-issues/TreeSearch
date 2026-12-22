@@ -37,6 +37,25 @@
 - `ConcordantInformation()` respects character weights, and no longer counts
   ambiguous tokens such as `{01}` as character states when calculating the
   amount of information `ignored`.
+- `PhylogeneticConcordance()` no longer fails where only one split of `tree`
+  is relevant to a character, whether because the tree contains a single split
+  or because leaves are coded as ambiguous.
+
+- `PhylogeneticConcordance()` now credits a character to every split that it
+  cannot distinguish due to ambiguous leaves, rather than to one of these splits
+  alone. Values change for datasets with missing or inapplicable data.
+  It also no longer misses some agreement where more than eight leaves are
+  unambiguous.
+
+- `MutualClusteringConcordance()` and `SharedPhylogeneticConcordance()` now
+  ignore characters that are ambiguous in every leaf, instead of failing.
+
+- `PhylogeneticConcordance()` and `SharedPhylogeneticConcordance()` now return
+  `NULL`, with a warning, if `tree` contains no resolved splits.
+
+- The documentation of `MutualClusteringConcordance()` and
+  `SharedPhylogeneticConcordance()` now states that they return a value for each
+  split in `tree`, not for each character.
 
 - `WideSample(effort = 1)` on tree sets too large for a distance matrix
   converts the trees to splits once, rather than once per selected tree,
