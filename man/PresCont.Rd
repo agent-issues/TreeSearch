@@ -20,7 +20,7 @@ PresCont(
 \item{tree}{A tree of class \code{\link[ape:read.tree]{phylo}}.}
 
 \item{forest}{a list of trees of class \code{phylo}, or a \code{multiPhylo} object;
-or a \code{Splits} object.}
+or a list of \code{Splits} objects.}
 
 \item{plot}{Logical specifying whether to plot results; if \code{FALSE},
 returns blank labels for nodes near the root that do not correspond to a

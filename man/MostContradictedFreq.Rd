@@ -10,7 +10,7 @@ MostContradictedFreq(tree, forest)
 \item{tree}{A tree of class \code{\link[ape:read.tree]{phylo}}.}
 
 \item{forest}{a list of trees of class \code{phylo}, or a \code{multiPhylo} object;
-or a \code{Splits} object.}
+or a list of \code{Splits} objects.}
 }
 \value{
 \code{MostContradictedFreq()} returns, for each split in \code{tree},
