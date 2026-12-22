@@ -35,7 +35,7 @@
 #' 
 #' @inheritParams JackLabels
 #' @param forest a list of trees of class `phylo`, or a `multiPhylo` object;
-#'  or a `Splits` object.
+#'  or a list of `Splits` objects.
 # Remove when  https://github.com/r-lib/roxygen2/issues/1718 is closed:
 # redundant to @inheritParams JackLabels
 #' @param adj,col,frame,pos,\dots Parameters to pass to `nodelabels()`.
