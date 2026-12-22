@@ -45,6 +45,8 @@ treespace_ui <- function(id) {
 #' @param silThreshold Reactive returning silhouette threshold.
 #' @param scores Reactive returning tree scores.
 #' @param concavity Reactive returning concavity value.
+#' @param hierarchyCode Reactive returning code for the `TreeLength()` arguments
+#'   that specify how inapplicable characters are scored, or NULL for defaults.
 #' @param distMeth Reactive wrapping top-level \code{input$distMeth}.
 #' @param plotFormat Reactive wrapping top-level \code{input$plotFormat}.
 #' @param distances Reactive returning tree distance matrix (from clustering
@@ -55,7 +57,8 @@ treespace_ui <- function(id) {
 #'   BeginLogP, LogCommentP, LogCodeP, LogIndent, LogClusterings.
 treespace_server <- function(id, r, clusterings, silThreshold, scores,
                              concavity, distMeth, plotFormat,
-                             distances, mapLines, LogDistances, log_fns) {
+                             distances, mapLines, LogDistances, log_fns,
+                             hierarchyCode = reactive(NULL)) {
   moduleServer(id, function(input, output, session) {
 
     # Unpack logging functions
@@ -149,7 +152,8 @@ treespace_server <- function(id, r, clusterings, silThreshold, scores,
             beige
           } else {
             c(paste0("scores <- TreeLength(trees, dataset, concavity = ",
-                     Enquote(concavity()), ")"),
+                     paste(c(Enquote(concavity()), hierarchyCode()),
+                           collapse = ", "), ")"),
               "normalized <- scores - min(scores)",
               "normalized <- 107 * normalized / max(normalized)",
               "goodToBad <- hcl.colors(108, \"Temps\")",

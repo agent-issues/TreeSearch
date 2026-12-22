@@ -12,6 +12,15 @@
 - Closing an `EasyTrees()` browser tab reliably stops its search, which could
   previously continue in the background.
 
+- `HierarchyFromNames()` recognizes character names in which underscores have
+  been replaced with spaces, as in the output of `ReadCharacters()`.
+
+- The Hopkins & St. John and x-transformation methods now work in
+  `EasyTrees()`: hierarchies are detected in NEXUS files; trees are scored, and
+  the results of repeated searches merged, using the selected method; the session
+  log includes the `hierarchy`; and the app explains why a method can't be used
+  with the current data or settings.
+
 - `WideSample(effort = 1)` on tree sets too large for a distance matrix
   converts the trees to splits once, rather than once per selected tree,
   when `dist` is a split-based TreeDist distance such as the default

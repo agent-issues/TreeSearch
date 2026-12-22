@@ -120,6 +120,7 @@ server <- function(input, output, session) {
     silThreshold = silThreshold,
     scores = scores,
     concavity = concavity,
+    hierarchyCode = se$hierarchyCode,
     distMeth = reactive(input$distMeth),
     plotFormat = reactive(input$plotFormat),
     distances = distances,
