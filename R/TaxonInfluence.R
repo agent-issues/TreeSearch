@@ -172,7 +172,7 @@ TaxonInfluence <- function(
         cli_h1(paste("Taxon influence search:", leaf))
       }
       result <- unique(MaximizeParsimony(
-        dataset = dataset[setdiff(names(dataset), leaf)],
+        dataset = .KeepTaxa(dataset, setdiff(names(dataset), leaf)),
         verbosity = verbosity,
         ...
       ))

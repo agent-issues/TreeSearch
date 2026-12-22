@@ -85,7 +85,7 @@ TreeLength.phylo <- function(tree, dataset, concavity = Inf,
   }
 
   if (nTip < length(dataset)) {
-    dataset <- .Recompress(dataset[tree[["tip.label"]]])
+    dataset <- .KeepTaxa(dataset, tree[["tip.label"]])
   }
 
   # --- Validate inapplicable-handling parameters ---
@@ -94,7 +94,7 @@ TreeLength.phylo <- function(tree, dataset, concavity = Inf,
   inapplicable <- match.arg(inapplicable, c("bgs", "hsj", "xform", "missing"))
   if (inapplicable == "missing") {
     # Gaps as missing data: recode, then score with the standard Fitch engine.
-    # Placed after .Recompress() (whose round-trip would otherwise restore the
+    # Placed after .KeepTaxa() (whose round-trip would otherwise restore the
     # "-" level); PrepareDataIW() preserves the recode and profile parsimony
     # handles gaps itself.
     dataset <- .GapsAsMissing(dataset)
@@ -260,7 +260,7 @@ TreeLength.list <- function(tree, dataset, concavity = Inf,
   inapplicable <- tolower(inapplicable)
   if (inapplicable == "brazeau") inapplicable <- "bgs"
   inapplicable <- match.arg(inapplicable, c("bgs", "hsj", "xform", "missing"))
-  # Gaps as missing data: the recode is deferred to after any .Recompress()
+  # Gaps as missing data: the recode is deferred to after any .KeepTaxa()
   # round-trip below (which would otherwise restore the "-" level).
   useMissing <- inapplicable == "missing"
   if (useMissing) inapplicable <- "bgs"
@@ -299,7 +299,7 @@ TreeLength.list <- function(tree, dataset, concavity = Inf,
   }
   nTip <- nTip[1]
   if (nTip < length(dataset)) {
-    dataset <- .Recompress(dataset[TipLabels(tree[[1]])])
+    dataset <- .KeepTaxa(dataset, TipLabels(tree[[1]]))
   }
   if (useMissing) {
     dataset <- .GapsAsMissing(dataset)

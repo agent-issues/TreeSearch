@@ -1,5 +1,10 @@
 # To integrate into 2.0.0 notes
 
+- `TreeLength()`, `MaximizeParsimony()` and `TaxonInfluence()` now respect
+  character weights (e.g. set using `TreeTools::Reweight()`) when taxa are
+  dropped from `dataset` to match a tree.  Previously, every character's weight
+  was silently reset to 1.
+
 - `WideSample(effort = 1)` on tree sets too large for a distance matrix
   converts the trees to splits once, rather than once per selected tree,
   when `dist` is a split-based TreeDist distance such as the default
