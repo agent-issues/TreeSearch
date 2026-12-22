@@ -592,20 +592,18 @@
   present be labelled "inapplicable", mismatching every secondary at once and
   charging that branch the full weight of the scaling parameter.  Secondaries
   are now unconstrained at tips whose primary may code the structure absent.
-  Second, the remaining ambiguity was resolved by a pass whose direction was a
-  property of the input rooting; that pass is now rooted canonically on the
-  first taxon, inside the scoring kernel, so the labelling depends only on the
-  unrooted topology.
+  Second, secondary characters were labelled before the primary was resolved,
+  by a pass whose direction was a property of the input rooting.  The two are
+  now resolved together, giving the exact minimum over all labellings of the
+  internal nodes.  Scores consequently depend neither on the rooting nor on the
+  order of taxa in the dataset.
 
   **HSJ scores on data with a mix of present and absent primaries may therefore
-  differ from previous versions.**  Most do not: across 180 simulated
-  tree--matrix pairs, 152 were unchanged, 27 fell (by up to 1) and one rose (by
-  0.25).  Falls are the removal of spurious inapplicable mismatches; a rise is
-  possible because a score is now taken at a fixed canonical rooting rather
-  than at whichever rooting the tree happened to arrive in, and that rooting
-  was sometimes the flattering one.  Scores are unchanged wherever every taxon
-  shares the controlling primary's presence, and Figure 1 of the paper still
-  scores 7 and 5.
+  differ from previous versions.**  They may also be lower than those given by
+  the algorithm printed in the paper, which fixes the secondary labels first
+  and so does not always attain the minimum.  Scores are unchanged
+  wherever every taxon shares the controlling primary's presence, and Figure 1
+  of the paper still scores 7 and 5.
 
   Unlike the x-transformation change above, this one alters what the search
   optimizes: the criterion is now a function of the unrooted tree, so
@@ -614,6 +612,12 @@
   length.  A secondary character is treated as unconstrained only at taxa whose
   controlling primary cannot code the structure present; where the primary is
   ambiguous but a secondary was observed, that observation still counts.
+
+- `inapplicable = "hsj"` no longer counts a secondary character coded `"-"` as
+  differing from its other states where the controlling primary is `"?"` or
+  `"1"`.  There, `"-"` is now equivalent to `"?"`, as it is under
+  `inapplicable = "xform"`; Hopkins & St John's own code likewise never counts
+  `"-"` as a mismatch.  Scores of data containing such codings may fall.
 
 - `inapplicable = "hsj"` scoring fixed an index-space confusion that could
   under- or over-count the controlling primary's gains and losses, and could

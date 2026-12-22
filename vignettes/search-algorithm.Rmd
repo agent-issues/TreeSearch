@@ -94,7 +94,9 @@ match, the order of the character states themselves.
 An HSJ score is a property of the unrooted tree.
 The criterion sums a symmetric dissimilarity over the branches and
 minimizes over the labellings of the internal nodes, so where the tree is
-rooted cannot affect it; a score reported by `MaximizeParsimony()` is
+rooted, or the order in which taxa are listed, cannot affect it.
+Primary and secondary characters are labelled jointly, so the minimum is exact.
+A score reported by `MaximizeParsimony()` is
 therefore reproduced exactly by `TreeLength()` of the tree returned.
 Secondary characters place no constraint on taxa whose controlling primary
 codes the structure absent, since there the secondary does not exist.

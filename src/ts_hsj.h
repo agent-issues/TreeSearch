@@ -6,13 +6,11 @@
 // Each hierarchy block consists of a controlling primary character
 // (absent/present) and m secondary characters that are applicable only
 // when the primary is present. The contribution of each block to the
-// tree score is computed via a modified Fitch traversal tracking:
-//   a(n) = min score at node n if controlling primary is ABSENT
-//   p(n) = min score at node n if controlling primary is PRESENT
-//
-// Secondary character labels at internal nodes are obtained via a
-// standard Fitch first-pass (with inapplicable treated as a separate
-// state).
+// tree score is the minimum, over every labelling of the internal nodes, of
+// the HSJ dissimilarity summed over branches.  This is the paper's definition
+// of the score.  It is not always what the paper's Algorithm 1 returns, as
+// that fixes the secondary labels before it resolves the primary; see
+// score_hierarchy_block() for how the two are resolved together.
 //
 // Non-hierarchy characters are scored via standard Fitch.
 

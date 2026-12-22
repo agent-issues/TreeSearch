@@ -19,7 +19,7 @@ hierarchy specification.
 | `R/CharacterHierarchy.R` | `CharacterHierarchy` S3 class, `validate_hierarchy()`, `hierarchy_from_names()`, `hierarchy_chars()`, `hierarchy_controlling()`, `non_hierarchy_weights()` | Complete, 34 tests passing |
 | `tests/testthat/test-CharacterHierarchy.R` | Unit tests for hierarchy specification + weight partitioning | Complete |
 | `src/ts_hsj.h` | `HierarchyBlock` struct (with `absent_state`), `hsj_score()` declaration, `partition_weights()` | Complete |
-| `src/ts_hsj.cpp` | `partition_weights()`, `fitch_label_char()` (with uppass), `score_hierarchy_block()`, `hsj_score()` | Complete (full-rescore only; not wired to search pipeline) |
+| `src/ts_hsj.cpp` | `partition_weights()`, `score_hierarchy_block()` (exact minimum), `hsj_score()` | Complete (full-rescore only; not wired to search pipeline) |
 | `src/ts_sankoff.h` | `SankoffChar`, `SankoffData` structs, `sankoff_score()`, `sankoff_score_char()`, `sankoff_uppass()` | Complete |
 | `src/ts_sankoff.cpp` | Sankoff downpass, uppass, root forcing | Complete |
 | `R/recode_hierarchy.R` | `recode_hierarchy()`: x-transformation recoding (Goloboff et al. 2021) | Complete, 49 tests |
@@ -82,8 +82,13 @@ parameters. When `inapplicable != "brazeau"`, resampling is hierarchy-aware:
   `a(l) = INF, p(l) = 0`. Verified against hand-computed example.
 - `score_hierarchy_block()` operates per hierarchy block. Non-hierarchy
   characters use standard Fitch. Total = Fitch(non-hierarchy) + Σ HSJ(blocks).
-- Secondary character labels at internal nodes from Fitch first-pass
-  (inapplicable treated as a separate state).
+- `score_hierarchy_block()` returns the exact minimum over internal labellings.
+  Each node keeps every (cost, Fitch sets) pair that could still prove best;
+  pairs costing `alpha` more than the cheapest never survive, so lists stay
+  short (mean ~1.1, longest seen 10). There is no proven polynomial bound.
+- Algorithm 1 as printed fixes secondary labels first, so can exceed the minimum
+  that the paper's Theorem 2 claims. Do not "restore" it: doing so
+  made scores depend on taxon order.
 - HSJ is full-rescore only (no incremental variant). Performance mitigation:
   candidate screening via Fitch, full HSJ only for promising candidates.
 
@@ -127,8 +132,7 @@ Two consequences to preserve when touching `RecodeHierarchy()`:
 ## Memory-safety checking: reach for `-D_GLIBCXX_ASSERTIONS` before ASan
 
 The HSJ/XFORM kernels index a lot of flat `std::vector` scratch (`tip_labels`
-row-major over `n_orig_chars`, `sec_states` over `m * n_node`, CanonOrder's
-CSR `kids`/`kidOff`/`kidNum`), so container-bounds bugs are this subsystem's
+row-major over `n_orig_chars`, the HSJ pool of Fitch sets, `m` per pair), so container-bounds bugs are this subsystem's
 recurring failure mode. libstdc++ hardened mode catches them locally on
 Windows in seconds, where ASan needs a Linux container round-trip:
 
