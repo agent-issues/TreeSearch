@@ -15,8 +15,8 @@
 #' dispatching to the appropriate Max-Min Diversity Problem solver from the
 #' \pkg{Coreset} package:
 #'
-#  TODO replace {TreeSearch} refs with {Coreset} once package on CRAN and 
-#  imported, and remove refs from inst/REFERENCES.bib (DRY)
+#  TODO replace {TreeSearch} refs with {Coreset} once package is imported, 
+#  and remove refs from inst/REFERENCES.bib (DRY)
 #' \describe{
 #'   \item{`FarFirst()` (`effort = 1`)}{Greedy farthest-first selection
 #'     \insertCite{Gonzalez1985}{TreeSearch} from a peripheral seed.
@@ -154,8 +154,8 @@ WideSample <- function(
 ) {
   if (!requireNamespace("Coreset", quietly = TRUE)) {
     stop("`WideSample()` requires the 'Coreset' package, which provides the ",
-         "Max-Min diversity solvers; install it from ",
-         "https://github.com/ms609/Coreset", call. = FALSE)
+         "Max-Min diversity solvers; install it with ",
+         "`install.packages(\"Coreset\")`", call. = FALSE)
   }
   # Build ceiling: largest N for which we materialize a dense N x N matrix from
   # a distance function. ~1.1 GB at 12,000; as.matrix.dist overflows near

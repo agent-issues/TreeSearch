@@ -1,5 +1,9 @@
 # To integrate into 2.0.0 notes
 
+- Requires TreeDist >= 2.10.0, the first release to export a function that the
+  concordance measures use. `WideSample()` now directs users to install
+  'Coreset' from CRAN.
+
 - `WideSample(effort = 1)` on tree sets too large for a distance matrix
   converts the trees to splits once, rather than once per selected tree,
   when `dist` is a split-based TreeDist distance such as the default
