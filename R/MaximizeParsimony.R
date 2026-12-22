@@ -1086,7 +1086,9 @@
 #' @param .negativeConstraint Internal.  A splits object (or `NULL`) naming
 #'   clades that returned trees must *not* display; used by [`Bremer()`] to run
 #'   converse-constraint searches.  Not intended for direct use.
-#' @param ... Backward compatibility.
+#' @param ... Fields of [`SearchControl()`], which override those in `control`.
+#'   For backward compatibility, `maxTime` (in minutes) is converted to
+#'   `maxSeconds`, with a deprecation warning.
 #'
 #' @return A `multiPhylo` object containing the best tree(s) found, with
 #'   attributes:
@@ -1235,13 +1237,15 @@ MaximizeParsimony <- function(
   }
 
   # --- Backward compatibility: intercept maxTime → maxSeconds ---
+  # `maxTime` was measured in MINUTES before v2.0.0.
   dots <- list(...)
   if ("maxTime" %in% names(dots)) {
     if (missing(maxSeconds) || maxSeconds == 0) {
-      maxSeconds <- as.double(dots[["maxTime"]])
+      maxSeconds <- as.double(dots[["maxTime"]]) * 60
     }
     .Deprecated(msg = paste0(
-      "Use `maxSeconds` instead of `maxTime` in MaximizeParsimony().",
+      "`maxTime` (in minutes) is deprecated in MaximizeParsimony(). ",
+      "Use `maxSeconds` (in seconds) instead."
     ))
     dots[["maxTime"]] <- NULL
   }
@@ -1253,10 +1257,11 @@ MaximizeParsimony <- function(
   if (length(legacyHits)) {
     stop("Parameter", if (length(legacyHits) > 1L) "s", " ",
          paste0(sQuote(legacyHits), collapse = ", "),
-         if (length(legacyHits) == 1L) "are" else "were",
+         if (length(legacyHits) == 1L) " was" else " were",
          " discontinued in v2.0.0.\n",
-         "  Use this function's own controls instead ",
-         "(see `?SearchControl`, `maxReplicates`, `maxSeconds`).",
+         "  Search intensity is now set automatically. To adjust it, use ",
+         "`effort`, `maxReplicates`, `targetHits` or `maxSeconds` ",
+         "(see `?MaximizeParsimony`), or `control` (see `?SearchControl`).",
          call. = FALSE)
   }
 
@@ -1269,7 +1274,8 @@ MaximizeParsimony <- function(
   # Named ... args that match SearchControl fields override `control`
   controlFields <- names(SearchControl())
   controlDots <- dots[intersect(names(dots), controlFields)]
-  otherDots <- dots[setdiff(names(dots), controlFields)]
+  # `profile_approx` is read below, when preparing data for profile parsimony
+  otherDots <- dots[setdiff(names(dots), c(controlFields, "profile_approx"))]
   if (length(controlDots)) {
     for (nm in names(controlDots)) {
       control[[nm]] <- controlDots[[nm]]
