@@ -97,6 +97,50 @@ test_that("Parallel search respects timeout", {
   expect_lt(result$replicates, 1000L)
 })
 
+test_that("Timed-out parallel search keeps its unfinished replicates", {
+  skip_on_cran()
+  # The budget is far below the time one replicate needs, so only trees that
+  # the deadline cut short are available.  They used to be dropped, and the
+  # random starting tree returned with a score of -1.
+  zhu <- inapplicable.phyData[["Zhu2013"]]
+  set.seed(1)
+  randomScore <- TreeLength(TreeTools::RandomTree(zhu, root = TRUE), zhu)
+  for (collapse in c(TRUE, FALSE)) {
+    expect_no_warning(
+      result <- MaximizeParsimony(zhu, maxSeconds = 0.05, nThreads = 2L,
+                                  collapse = collapse, verbosity = 0L)
+    )
+    expect_true(attr(result, "timed_out"))
+    # An unfinished replicate is neither a replicate nor a hit
+    expect_equal(attr(result, "replicates"), 0L)
+    expect_equal(attr(result, "hits_to_best"), 0L)
+    expect_length(attr(result, "replicate_scores"), 0L)
+    # Any Wagner tree is far shorter than a random one
+    expect_gt(attr(result, "score"), 0)
+    expect_lt(attr(result, "score"), randomScore / 2)
+  }
+  # `collapse = FALSE` returns binary trees, which can be scored directly
+  expect_equal(TreeLength(result[[1]], zhu), attr(result, "score"))
+})
+
+test_that("Timed-out parallel search respects its constraint", {
+  skip_on_cran()
+  zhu <- inapplicable.phyData[["Zhu2013"]]
+  clade <- names(zhu)[c(5, 20, 35, 50)]
+  constraint <- TreeTools::MatrixToPhyDat(
+    matrix(as.character(as.integer(names(zhu) %in% clade)),
+           dimnames = list(names(zhu), NULL))
+  )
+  set.seed(1)
+  result <- MaximizeParsimony(zhu, constraint = constraint, maxSeconds = 0.05,
+                              nThreads = 2L, collapse = FALSE, verbosity = 0L)
+  expect_true(attr(result, "timed_out"))
+  expect_equal(TreeLength(result[[1]], zhu), attr(result, "score"))
+  for (tree in result) {
+    expect_equal(TreeLength(tree, constraint), 1)
+  }
+})
+
 # --- 4. Edge cases ---
 
 test_that("nThreads=0 (auto-detect) is capped at 2 in tests", {

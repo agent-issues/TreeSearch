@@ -104,6 +104,13 @@ bool capture_satisfies_constraint(TreeState& tree, ConstraintData* cd,
   return constraint_satisfied(tree, *cd);
 }
 
+bool interrupted_tree_usable(ReplicateResult& rep, ConstraintData* cd)
+{
+  if (rep.score >= 1e18) return false;
+  return !cd || !cd->active || !cd->has_posthoc ||
+         constraint_satisfied(rep.tree, *cd);
+}
+
 // --- Single-replicate pipeline ---
 
 ReplicateResult run_single_replicate(
@@ -1161,12 +1168,7 @@ DrivenResult driven_search(TreePool& pool, DataSet& ds,
     result.timings += rep_result.timings;
 
     if (rep_result.interrupted) {
-      // Tested but not repaired: the deadline has already passed, and
-      // impose_constraint() is an unbounded SPR loop with no interrupt check
-      // of its own, so repairing here would extend an overrun.
-      const bool keep = !cd || !cd->active || !cd->has_posthoc ||
-                        constraint_satisfied(rep_result.tree, *cd);
-      if (keep && rep_result.score < 1e18) {
+      if (interrupted_tree_usable(rep_result, cd)) {
         std::vector<uint8_t> rep_collapsed;
         compute_collapsed_flags(rep_result.tree, ds, rep_collapsed);
         pool.add_collapsed(rep_result.tree, rep_result.score, rep_collapsed);

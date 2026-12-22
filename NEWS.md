@@ -8,6 +8,15 @@
   Previously the last few searches, up to one per thread, were cut short, so
   could return suboptimal trees and thus misstate support values.
 
+- `MaximizeParsimony(nThreads > 1)` no longer returns a random tree with a score
+  of -1 when `maxSeconds` expires before any replicate finishes: it now returns
+  the best tree that the unfinished replicates had reached, as a serial search
+  does. If a search finds no tree at all, `MaximizeParsimony()` now warns, and
+  reports the length of the starting tree that it returns.
+
+- The closing message of `MaximizeParsimony()` now says when a search stopped
+  because it reached `targetHits`, rather than reporting "replicate limit".
+
 - `WideSample(effort = 1)` on tree sets too large for a distance matrix
   converts the trees to splits once, rather than once per selected tree,
   when `dist` is a split-based TreeDist distance such as the default
