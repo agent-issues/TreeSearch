@@ -15,7 +15,64 @@
 #   log_fns        named list: LogMsg, LogCode, LogComment
 #
 # Returns a list of reactives/functions consumed by other server files:
-#   scores, concavity, DisplayTreeScores
+#   scores, concavity, hierarchyCode, DisplayTreeScores
+
+# ---------------------------------------------------------------------------
+# Character hierarchies (HSJ and x-transformation)
+# ---------------------------------------------------------------------------
+
+# Character names from `r$chars`, which is a matrix with one named column per
+# character when read by ReadCharacters(), but a vector of names when read from
+# a spreadsheet.
+CharacterNames <- function(chars) {
+  if (is.matrix(chars)) colnames(chars) else as.character(chars)
+}
+
+# Detect the hierarchy denoted by character names.
+# Returns a list: `hierarchy`, or NULL if none is available; `problem`, text
+# explaining why; and `warning`, text of any warnings.
+DetectHierarchy <- function(charNames) {
+  if (length(charNames) == 0L) {
+    return(list(
+      problem = "No character names available for hierarchy auto-detection."
+    ))
+  }
+  warnings <- character(0)
+  tryCatch({
+    hierarchy <- withCallingHandlers(
+      HierarchyFromNames(charNames),
+      warning = function(w) {
+        warnings <<- c(warnings, conditionMessage(w))
+        invokeRestart("muffleWarning")
+      }
+    )
+    list(
+      hierarchy = hierarchy,
+      problem = if (is.null(hierarchy)) paste(
+        "No hierarchy detected. Character names must follow the convention",
+        "sup_<tag> (primary) and sub_<tag>[_<suffix>] (secondary);",
+        "see ?HierarchyFromNames."
+      ),
+      warning = if (length(warnings)) paste(warnings, collapse = " ")
+    )
+  }, error = function(e) list(problem = conditionMessage(e)))
+}
+
+# R code that reproduces a CharacterHierarchy, for the session log
+HierarchyCode <- function(hierarchy) {
+  Block <- function(node) {
+    subControllers <- vapply(node$children, `[[`, integer(1), "controlling")
+    dependents <- as.integer(setdiff(node$dependents, subControllers))
+    paste0("\"", node$controlling, "\" = ", if (length(node$children)) {
+      paste0("list(", paste(c(dependents, vapply(node$children, Block, "")),
+                            collapse = ", "), ")")
+    } else {
+      paste(deparse(dependents), collapse = "")
+    })
+  }
+  paste0("CharacterHierarchy(",
+         paste(vapply(unclass(hierarchy), Block, ""), collapse = ", "), ")")
+}
 
 # ---------------------------------------------------------------------------
 # UI — returns a named list so scattered elements can be placed individually
@@ -82,11 +139,16 @@ search_server <- function(id, r, AnyTrees, HaveData, UpdateAllTrees, log_fns) {
       }
     )
 
-    wtType <- reactive(switch(weighting(),
-                              "xpiwe" = paste0("k = ", signif(concavity(), 3)),
-                              "on" = paste0("k = ", signif(concavity(), 3)),
-                              "off" = "EW",
-                              "prof" = "PP"))
+    wtType <- reactive(paste0(
+      switch(weighting(),
+             "xpiwe" = paste0("k = ", signif(concavity(), 3)),
+             "on" = paste0("k = ", signif(concavity(), 3)),
+             "off" = "EW",
+             "prof" = "PP"),
+      switch(inapplicable(),
+             "hsj" = paste0(", HSJ, \u03b1 = ", hsjAlpha()),
+             "xform" = ", x-transformation")
+    ))
 
     concavity <- reactive({
       kExp <- if (length(input$concavity)) input$concavity else 1
@@ -137,6 +199,75 @@ search_server <- function(id, r, AnyTrees, HaveData, UpdateAllTrees, log_fns) {
       DisplayTreeScores()
     }, ignoreInit = TRUE)
 
+    ##########################################################################
+    # Inapplicable characters
+    ##########################################################################
+
+    inapplicable <- reactive(
+      if (length(input$inapplicable)) input$inapplicable else "bgs"
+    )
+
+    hsjAlpha <- reactive(
+      if (length(input$hsjAlpha)) as.double(input$hsjAlpha) else 1
+    )
+
+    detected <- reactive(DetectHierarchy(CharacterNames(r$chars)))
+
+    # Hierarchy employed when scoring trees; NULL if the method needs none
+    hierarchy <- reactive(
+      if (!identical(inapplicable(), "bgs")) detected()$hierarchy
+    )
+
+    # Why the selected method cannot be used with the current data and settings;
+    # NULL if it can.
+    methodProblem <- reactive({
+      if (identical(inapplicable(), "bgs")) {
+        NULL
+      } else if (!is.null(detected()$problem)) {
+        detected()$problem
+      } else if (!identical(weighting(), "off")) {
+        paste("This method is only available with equal weighting:",
+              "set \u201cStep weighting\u201d to \u201cEqual\u201d.")
+      } else if (identical(inapplicable(), "hsj") &&
+                 !isTRUE(hsjAlpha() >= 0 && hsjAlpha() <= 1)) {
+        "The HSJ \u03b1 parameter must be between 0 and 1."
+      } else if (HaveData()) {
+        tryCatch({
+          ValidateHierarchy(hierarchy(), r$dataset[SearchTips()])
+          NULL
+        }, error = conditionMessage)
+      }
+    })
+
+    # Arguments to TreeLength() that specify the inapplicable method
+    inapplicableArgs <- reactive(
+      if (!identical(inapplicable(), "bgs")) {
+        c(list(hierarchy = hierarchy(), inapplicable = inapplicable()),
+          if (identical(inapplicable(), "hsj")) list(hsj_alpha = hsjAlpha()))
+      }
+    )
+
+    # The same arguments, as code for the session log
+    hierarchyCode <- reactive({
+      args <- inapplicableArgs()
+      if (!is.null(args$hierarchy)) {
+        c(paste0("hierarchy = ", HierarchyCode(args$hierarchy)),
+          paste0("inapplicable = \"", args$inapplicable, "\""),
+          if (!is.null(args$hsj_alpha)) {
+            paste0("hsj_alpha = ", args$hsj_alpha)
+          })
+      }
+    })
+
+    # Score trees under the selected settings
+    ScoreTrees <- function(trees, dataset) {
+      do.call(TreeLength, c(
+        list(RootTree(trees, 1), dataset, concavity = concavity(),
+             extended_iw = extendedIw()),
+        inapplicableArgs()
+      ))
+    }
+
     # Show/hide hsjAlpha input when inapplicable method changes
     observeEvent(input$inapplicable, {
       if (identical(input$inapplicable, "hsj")) {
@@ -146,38 +277,46 @@ search_server <- function(id, r, AnyTrees, HaveData, UpdateAllTrees, log_fns) {
       }
     }, ignoreInit = TRUE)
 
+    # Compare with the previous method, as opening the config modal creates
+    # these inputs without changing the settings they represent.
+    scoredMethod <- reactiveVal(list("bgs", NULL))
+    observe({
+      method <- list(inapplicable(),
+                     if (identical(inapplicable(), "hsj")) hsjAlpha())
+      isolate({
+        if (!identical(method, scoredMethod())) {
+          scoredMethod(method)
+          # Scoring method changed: old run counts and best score no longer
+          # apply; keep trees
+          r$searchTotalHits <- 0L
+          r$searchTotalReps <- 0L
+          r$searchReplicateScores <- numeric(0)
+          r$bestSearchScore  <- NULL
+          r$searchLastImprovedRep <- NULL
+          r$searchConsensusStable <- FALSE
+          r$searchTimedOut <- FALSE
+          DisplayTreeScores()
+        }
+      })
+    })
+
     # Dynamic help text for hierarchy detection (shown inside config modal)
     output$hierarchyInfo <- renderUI({
-      inp <- input$inapplicable
-      if (is.null(inp) || identical(inp, "bgs")) return(NULL)
-      chars <- r$chars
-      if (is.null(chars) || length(chars) == 0L) {
-        return(helpText(
-          "No character names available for hierarchy auto-detection."
-        ))
-      }
-      h <- tryCatch(
-        withCallingHandlers(
-          HierarchyFromNames(chars),
-          warning = function(w) invokeRestart("muffleWarning")
-        ),
-        error = function(e) NULL
+      if (identical(inapplicable(), "bgs")) return(NULL)
+      h <- hierarchy()
+      problem <- methodProblem()
+      tagList(
+        if (!is.null(h)) {
+          helpText(paste0(
+            "Detected ", length(h), " hierarchy block(s) covering ",
+            length(HierarchyChars(h)), " character(s)."
+          ))
+        },
+        if (!is.null(detected()$warning)) {
+          helpText(class = "text-warning", detected()$warning)
+        },
+        if (!is.null(problem)) helpText(class = "text-danger", problem)
       )
-      if (is.null(h)) {
-        helpText(HTML(paste0(
-          "No hierarchy detected. Character names must follow the convention ",
-          "<code>sup_tag</code> (primary) and ",
-          "<code>sub_tag[_suffix]</code> (secondary); see ",
-          "<code>?HierarchyFromNames</code>."
-        )))
-      } else {
-        n_blocks <- length(h)
-        n_chars  <- length(HierarchyChars(h))
-        helpText(paste0(
-          "Detected ", n_blocks, " hierarchy block(s) covering ",
-          n_chars, " character(s)."
-        ))
-      }
     })
 
     ##########################################################################
@@ -480,6 +619,9 @@ search_server <- function(id, r, AnyTrees, HaveData, UpdateAllTrees, log_fns) {
       if (!HaveData() || !AnyTrees()) {
         return(NULL)
       }
+      if (!is.null(methodProblem())) {
+        return(NULL)
+      }
       conc <- concavity()
       ds <- if (identical(conc, "profile")) {
         pd <- profileDataset()
@@ -494,12 +636,7 @@ search_server <- function(id, r, AnyTrees, HaveData, UpdateAllTrees, log_fns) {
       LogMsg("scores(): Recalculating scores with k = ", conc,
              if (useXpiwe) " (extended)")
       tryCatch(
-        signif(TreeLength(
-          RootTree(r$trees, 1),
-          ds,
-          concavity = conc,
-          extended_iw = useXpiwe
-        )),
+        signif(ScoreTrees(r$trees, ds)),
         error = function (x) {
           if (HaveData() && AnyTrees()) {
             cli::cli_alert(x[[2]])
@@ -522,7 +659,9 @@ search_server <- function(id, r, AnyTrees, HaveData, UpdateAllTrees, log_fns) {
       if (!is.null(r$searchNotification) || isTRUE(r$searchInProgress)) return(invisible())
       LogMsg("DisplayTreeScores()")
       treeScores <- scores()
-      score <- if (is.null(treeScores) && identical(concavity(), "profile") &&
+      score <- if (!is.null(methodProblem())) {
+        paste0("; not scored. ", htmltools::htmlEscape(methodProblem()))
+      } else if (is.null(treeScores) && identical(concavity(), "profile") &&
                    is.null(profileDataset()) && HaveData() && AnyTrees()) {
         "; profile scores available after search"
       } else if (is.null(treeScores)) {
@@ -673,6 +812,20 @@ search_server <- function(id, r, AnyTrees, HaveData, UpdateAllTrees, log_fns) {
         return(invisible())
       }
 
+      # The selected method cannot be used: explain why
+      problem <- methodProblem()
+      if (!is.null(problem)) {
+        methodLabel <- switch(inapplicable(),
+                              hsj   = "Hopkins & St. John (HSJ)",
+                              xform = "X-transformation (Goloboff)",
+                              inapplicable())
+        Notification(
+          paste0("Cannot search using \u201c", methodLabel, "\u201d. ", problem),
+          type = "error", duration = 10
+        )
+        return(invisible())
+      }
+
       # Profile mode: defer search until profile data is prepared
       if (identical(concavity(), "profile") &&
           !identical(r$dataHash, profileDataHash())) {
@@ -705,37 +858,9 @@ search_server <- function(id, r, AnyTrees, HaveData, UpdateAllTrees, log_fns) {
       searchNThreads <- if (length(input$nThreads)) as.integer(input$nThreads) else 1L
 
       # Inapplicable handling
-      searchInapplicable <- if (length(input$inapplicable)) input$inapplicable else "bgs"
-      searchHsjAlpha     <- if (length(input$hsjAlpha)) as.double(input$hsjAlpha) else 1.0
-      searchHierarchy <- if (!identical(searchInapplicable, "bgs") &&
-                             !is.null(r$chars) && length(r$chars) > 0L) {
-        tryCatch(
-          withCallingHandlers(
-            HierarchyFromNames(r$chars),
-            warning = function(w) invokeRestart("muffleWarning")
-          ),
-          error = function(e) NULL
-        )
-      } else {
-        NULL
-      }
-
-      # Non-Brazeau methods require a detected hierarchy; abort early
-      if (!identical(searchInapplicable, "bgs") && is.null(searchHierarchy)) {
-        methodLabel <- switch(searchInapplicable,
-                              hsj   = "Hopkins & St. John (HSJ)",
-                              xform = "X-transformation (Goloboff)",
-                              searchInapplicable)
-        Notification(
-          paste0(
-            "The \u201c", methodLabel, "\u201d method requires a character ",
-            "hierarchy. Ensure character names follow the sup_<tag> / ",
-            "sub_<tag> convention (see ?HierarchyFromNames)."
-          ),
-          type = "error", duration = 10
-        )
-        return(invisible())
-      }
+      searchInapplicable <- inapplicable()
+      searchHsjAlpha     <- hsjAlpha()
+      searchHierarchy    <- hierarchy()
 
       # Show search-in-progress indicator BEFORE tree selection (which may
       # call AdditionTree synchronously). The guard in DisplayTreeScores()
@@ -833,11 +958,8 @@ search_server <- function(id, r, AnyTrees, HaveData, UpdateAllTrees, log_fns) {
           paste0("  control = SearchControl(poolSuboptimal = ", searchPoolSub, "),"),
         if (searchNThreads > 1L)
           paste0("  nThreads = ", searchNThreads, "L,"),
-        if (!identical(searchInapplicable, "bgs") && !is.null(searchHierarchy))
-          paste0("  inapplicable = \"", searchInapplicable, "\","),
-        if (identical(searchInapplicable, "hsj") && !is.null(searchHierarchy) &&
-            searchHsjAlpha != 1.0)
-          paste0("  hsj_alpha = ", searchHsjAlpha, ","),
+        if (!is.null(hierarchyCode()))
+          paste0("  ", hierarchyCode(), ","),
         "  collapse = FALSE,",
         "  verbosity = 0",
         ")"))
@@ -972,7 +1094,7 @@ search_server <- function(id, r, AnyTrees, HaveData, UpdateAllTrees, log_fns) {
                       inapplicable_cur),
           hidden(numericInput(ns("hsjAlpha"), "HSJ \u03b1 parameter",
                               value = if (length(input$hsjAlpha)) input$hsjAlpha else 1.0,
-                              min = 0, step = 0.1)),
+                              min = 0, max = 1, step = 0.1)),
           uiOutput(ns("hierarchyInfo")),
           if (nCores > 1L) {
             sliderInput(ns("nThreads"), "Parallel search threads",
@@ -1118,8 +1240,7 @@ search_server <- function(id, r, AnyTrees, HaveData, UpdateAllTrees, log_fns) {
             ds <- if (identical(conc, "profile")) profileDataset() else r$dataset
             if (!is.null(ds)) {
               sc <- tryCatch(
-                TreeLength(RootTree(combined, 1), ds,
-                           concavity = conc, extended_iw = extendedIw()),
+                ScoreTrees(combined, ds),
                 error = function(e) NULL
               )
               if (!is.null(sc)) {
@@ -1226,6 +1347,7 @@ search_server <- function(id, r, AnyTrees, HaveData, UpdateAllTrees, log_fns) {
       concavity         = concavity,
       extendedIw        = extendedIw,
       weighting         = weighting,
+      hierarchyCode     = hierarchyCode,
       DisplayTreeScores = DisplayTreeScores
     )
   })

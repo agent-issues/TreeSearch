@@ -184,6 +184,14 @@
   `PrepareData()` and others previously returned equal-weights results.
   Numbers given as text (`"10"`) and abbreviations of `"profile"` are accepted
   throughout.
+- `HierarchyFromNames()` recognizes character names in which underscores have
+  been replaced with spaces, as in the output of `ReadCharacters()`.
+
+- The Hopkins & St. John and x-transformation methods now work in
+  `EasyTrees()`: hierarchies are detected in NEXUS files; trees are scored, and
+  the results of repeated searches merged, using the selected method; the session
+  log includes the `hierarchy`; and the app explains why a method can't be used
+  with the current data or settings.
 
 - `WideSample(effort = 1)` on tree sets too large for a distance matrix
   converts the trees to splits once, rather than once per selected tree,

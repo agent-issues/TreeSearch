@@ -1,7 +1,7 @@
 library(shiny)
 
 # Source the module under test (relative to tests/testthat/)
-source("../../server/mod_treespace.R")
+source("../../server/mod_treespace.R", local = TRUE)
 
 # Stub globals that the module references from global.R
 palettes <- list(
@@ -127,5 +127,41 @@ test_that("saveDetails for non-space format has tree prefix", {
       sd <- returned$saveDetails()
       expect_true(grepl("Tree", sd$fileName))
     }
+  )
+})
+
+test_that("Logged tree scores specify the inapplicable method", {
+  LoggedScores <- function(...) {
+    logged <- NULL
+    shiny::testServer(
+      treespace_server,
+      args = list(
+        r            = reactiveValues(trees = ape::rmtree(3, 10)),
+        clusterings  = reactive(stub_clustering),
+        silThreshold = reactive(0.5),
+        scores       = reactive(c(10, 11, 12)),
+        concavity    = reactive(Inf),
+        distMeth     = reactive("cid"),
+        plotFormat   = reactive("space"),
+        distances    = stub_distances,
+        mapLines     = reactive(character(0)),
+        LogDistances = stub_LogDistances,
+        log_fns      = stub_log_fns,
+        ...
+      ),
+      {
+        session$setInputs(spaceCol = "score")
+        logged <<- LogTreeCols()[[1]]
+      }
+    )
+    logged
+  }
+  expect_no_match(LoggedScores(), "hierarchy")
+  expect_match(
+    LoggedScores(hierarchyCode = reactive(c(
+      "hierarchy = CharacterHierarchy(\"1\" = 2:4)", "inapplicable = \"hsj\""
+    ))),
+    ", hierarchy = CharacterHierarchy(\"1\" = 2:4), inapplicable = \"hsj\")",
+    fixed = TRUE
   )
 })
