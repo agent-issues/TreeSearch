@@ -243,6 +243,41 @@
   similarity.  `TreeDist::NyeSimilarity()` is now used as a distance; other
   similarity functions, such as `TreeDist::MASTSize()`, and matrices whose
   diagonal is not zero, now produce an error.
+- `inapplicable = "xform"` now gives a clear error if the secondary characters in
+  a hierarchy block have more than 1024 combinations of states (ten binary
+  characters), instead of exhausting memory or taking many seconds to score each
+  tree.  Use `inapplicable = "hsj"` for larger blocks.  Preparing the step matrix
+  for blocks below this limit is around ten times faster.
+
+- `inapplicable = "xform"` no longer treats an ambiguity token as a state of its
+  own.  A hierarchy block took its secondary characters' states from the distinct
+  tokens observed in each column, so a polymorphic cell such as `{01}` was
+  admitted alongside `0` and `1` and sat one step from both rather than matching
+  either: a tree paid for a step that no resolution of the polymorphism requires.
+  Each such cell also multiplied the block's combination count -- four binary
+  secondary characters with one polymorphic cell apiece produced 82 states where
+  17 suffice, tripping the "large state space" warning and paying its quadratic
+  per-node cost -- and left the ordering of states at the mercy of the locale's
+  string collation.  States are now read from the dataset's contrast matrix, as
+  `inapplicable = "hsj"` already did.
+
+  **X-transformation lengths of data containing polymorphic or partly ambiguous
+  secondary characters will therefore change, and will not increase.**  A tree's
+  length is now the smallest that any resolution of its ambiguity attains, which
+  is what the criterion means by it.  Data coded only with unambiguous tokens,
+  `?` and `-` are unaffected by this change (though they may be affected by the
+  next).  A single secondary character may now take at most 31 states, and one
+  exceeding that is reported as an error rather than recoded incorrectly.
+
+- `inapplicable = "xform"` no longer returns an infinite length when a secondary
+  character has no observed state.  Scoring a tree drops any taxon the tree does
+  not bear, and dropping the only taxon at which a secondary character was
+  resolved left that character with an empty state space: no state was
+  admissible at any tip, so `TreeLength()` returned `Inf` without comment and
+  `MaximizeParsimony()` stopped with "missing value where TRUE/FALSE needed".
+  Such a character is now carried as a single unobserved state, contributing
+  nothing to any tree's length while still counting towards its block's gain
+  cost -- which the hierarchy fixes, not the taxa that happen to be sampled.
 
 - `WideSample(effort = 1)` on tree sets too large for a distance matrix
   converts the trees to splits once, rather than once per selected tree,
