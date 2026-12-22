@@ -1243,7 +1243,8 @@ static double search_sector(ReducedDataset& rd, const SectorParams& params,
       // the global polishes below are where native-NA production actually pays
       // for certification.
       tp.certify_unrooted = false;
-      TBRResult tr = tbr_search(rd.subtree, rd.data, tp);
+      TBRResult tr = tbr_search(rd.subtree, rd.data, tp, nullptr, nullptr,
+                                nullptr, check_timeout);
       solved_score = tr.best_score;
     }
 
@@ -1324,6 +1325,10 @@ static double search_sector(ReducedDataset& rd, const SectorParams& params,
     // the reverted pre-solve one -- so every donor is a legitimate recombination
     // input. The pool dedups identical starts by split hash.
     if (do_fuse) fuse_pool.add(rd.subtree, this_score);
+
+    // Out of time: settle for the best start so far.
+    if (s + 1 < ras_starts &&
+        (ts::check_interrupt() || (check_timeout && check_timeout()))) break;
   }
 
   // Restore the best topology found across starts, ready for reinsertion.
@@ -1360,7 +1365,7 @@ static double search_sector(ReducedDataset& rd, const SectorParams& params,
     FuseParams fp;
     fp.max_rounds = params.sector_fuse_rounds > 0 ? params.sector_fuse_rounds : 1;
     fp.accept_equal = accept_equal;
-    tree_fuse(fused, rd.data, fuse_pool, fp);
+    tree_fuse(fused, rd.data, fuse_pool, fp, check_timeout);
     reanchor_fused_at_htu(fused, htu_idx);
 
     // Same root_ok post-condition as the drift path: HTU and sr_mapped must be the

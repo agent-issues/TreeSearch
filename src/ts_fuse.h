@@ -17,6 +17,7 @@
 #include "ts_data.h"
 #include "ts_tree.h"
 #include "ts_pool.h"
+#include <functional>
 
 namespace ts {
 
@@ -33,8 +34,11 @@ struct FuseResult {
 
 // Fuse trees from the pool. Modifies `recipient` in place.
 // Runs TBR after each round of improvements.
+// If `check_timeout` is non-null, it is polled before each donor and within TBR;
+// once it returns true, `recipient` holds the best tree reached so far.
 FuseResult tree_fuse(TreeState& recipient, const DataSet& ds,
-                     const TreePool& pool, const FuseParams& params);
+                     const TreePool& pool, const FuseParams& params,
+                     std::function<bool()> check_timeout = nullptr);
 
 // Re-root `tree` so that tip 0 is a child of the root, leaving the topology
 // otherwise untouched; a no-op when it already is.  Parsimony scores are

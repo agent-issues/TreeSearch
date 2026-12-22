@@ -336,7 +336,8 @@ static bool is_ancestor_split(const uint64_t* ancestor,
 // ---------- Main fuse algorithm ----------
 
 FuseResult tree_fuse(TreeState& recipient, const DataSet& ds,
-                     const TreePool& pool, const FuseParams& params) {
+                     const TreePool& pool, const FuseParams& params,
+                     std::function<bool()> check_timeout) {
   FuseResult result;
   result.n_exchanges = 0;
   result.n_rounds = 0;
@@ -368,7 +369,7 @@ FuseResult tree_fuse(TreeState& recipient, const DataSet& ds,
 
   bool improved = true;
   while (improved && result.n_rounds < params.max_rounds) {
-    if (ts::check_interrupt()) break;
+    if (ts::check_interrupt() || (check_timeout && check_timeout())) break;
     improved = false;
     ++result.n_rounds;
 
@@ -392,7 +393,7 @@ FuseResult tree_fuse(TreeState& recipient, const DataSet& ds,
     }
 
     for (int di = 0; di < n_donors; ++di) {
-      if (ts::check_interrupt()) break;
+      if (ts::check_interrupt() || (check_timeout && check_timeout())) break;
       // Lazy initialization: prepare donor on first access
       if (!donor_ready[di]) {
         donor_trees[di] = copy_topology(entries[di].tree, ds);
@@ -538,7 +539,8 @@ FuseResult tree_fuse(TreeState& recipient, const DataSet& ds,
       // site leaves tabu_size at 0, so on native-NA data it DOES reach
       // exact_verify_sweep under the shipped presets.
       tbr_params.certify_unrooted = false;
-      TBRResult tbr_res = tbr_search(recipient, ds, tbr_params);
+      TBRResult tbr_res = tbr_search(recipient, ds, tbr_params, nullptr, nullptr,
+                                     nullptr, check_timeout);
       score = tbr_res.best_score;
     }
   }

@@ -364,7 +364,8 @@ static int drift_phase(TreeState& tree, const DataSet& ds,
                        ConstraintData* cd = nullptr,
                        const std::vector<bool>* sector_mask = nullptr,
                        bool ew_exact = false, bool scanchk = false,
-                       DriftEwCensus* census = nullptr) {
+                       DriftEwCensus* census = nullptr,
+                       const std::function<bool()>& check_timeout = nullptr) {
   bool constrained = cd && cd->active;
   if (constrained) update_constraint(tree, *cd);
   double score = drift_full_rescore(tree, ds);
@@ -463,6 +464,7 @@ static int drift_phase(TreeState& tree, const DataSet& ds,
 
   std::shuffle(clip_candidates.begin(), clip_candidates.end(), rng);
 
+  int clips_since_timeout_check = 0;
   for (int clip_node : clip_candidates) {
     if (tree.parent[clip_node] == tree.n_tip) continue;
 
@@ -862,6 +864,10 @@ static int drift_phase(TreeState& tree, const DataSet& ds,
     if (n_accepted >= max_changes) break;
 
     if (ts::check_interrupt()) break;
+    if (check_timeout && ++clips_since_timeout_check >= 16) {
+      clips_since_timeout_check = 0;
+      if (check_timeout()) break;
+    }
   }
 
   tree.prealloc_undo = nullptr;
@@ -926,7 +932,8 @@ DriftResult drift_search(TreeState& tree, const DataSet& ds,
                                      params.afd_limit, params.rfd_limit,
                                      max_drift_changes, rng, cd, sector_mask,
                                      ew_exact, scanchk,
-                                     scanchk ? &census : nullptr);
+                                     scanchk ? &census : nullptr,
+                                     check_timeout);
       total_drift_moves += drift_moves;
     } else {
       // Equal-score drift phase
