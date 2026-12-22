@@ -3,6 +3,7 @@ library(shiny)
 # referenced (unqualified) by the sourced module + the SearchConfidenceText
 # stub below; attach the package so they resolve in this test scope.
 library(TreeSearch)
+library(TreeTools)
 
 # Source the module under test (relative to tests/testthat/)
 # local = TRUE so the module captures the test environment (for stub lookups)
@@ -692,6 +693,136 @@ test_that("changing weighting mode resets run stats but keeps trees (T-165)", {
       expect_equal(r$searchTotalReps, 0L)
       expect_null(r$bestSearchScore)
       expect_length(r$allTrees, 1L)  # trees preserved
+    }
+  )
+})
+
+# ---------- Emptied / cleared inputs ----------
+
+search_data <- TreeTools::MatrixToPhyDat(matrix(
+  c(0, 0, 0, 0, 1, 1, 1, 1,
+    0, 0, 0, 1, 1, 1, 1, 1,
+    0, 0, 1, 1, 1, 1, 1, 1,
+    0, 0, 0, 0, 0, 1, 1, 1,
+    0, 0, 0, 0, 0, 0, 1, 1), nrow = 8L,
+  dimnames = list(paste0("t", 1:8), NULL)
+))
+
+# Run a search, allowing its result to arrive
+run_search <- function(session, r) {
+  before <- r$searchCount
+  session$setInputs(go = before + 1L)
+  deadline <- Sys.time() + 30
+  while (r$searchCount == before && Sys.time() < deadline) {
+    later::run_now(0.1)
+    session$flushReact()
+  }
+}
+
+test_that("Emptying 'Exclude taxa' restores all taxa", {
+  r <- make_search_state()
+  r$dataset <- search_data
+  r$dataHash <- "restore"
+
+  shiny::testServer(
+    search_server,
+    args = list(
+      r = r,
+      AnyTrees       = reactive(length(r$trees) > 0),
+      HaveData       = reactive(TRUE),
+      UpdateAllTrees = function(x) r$trees <- r$allTrees <- c(x),
+      log_fns        = stub_log_fns
+    ),
+    {
+      session$setInputs(implied.weights = "off", searchWithout = NULL,
+                        epsilon = 0, targetHits = 1, maxReplicates = 2,
+                        nThreads = 1)
+      # Uninformative taxa: same score with and without
+      session$setInputs(searchWithout = c("t1", "t8"))
+      expect_equal(r$searchWithout, c("t1", "t8"))
+      run_search(session, r)
+      expect_setequal(TipLabels(r$allTrees[[1]]), paste0("t", 2:7))
+
+      session$setInputs(searchWithout = NULL)
+      expect_null(r$searchWithout)
+      oldScore <- r$bestSearchScore
+      run_search(session, r)
+      expect_equal(r$bestSearchScore, oldScore)
+      # Trees with different leaves must be replaced, not merged
+      for (tree in r$allTrees) {
+        expect_setequal(TipLabels(tree), names(search_data))
+      }
+
+      # Signal files are removed by the worker / result observer
+      expect_null(cancelFile())
+    }
+  )
+})
+
+test_that("Cleared number boxes fall back to defaults", {
+  r <- make_search_state()
+  r$dataset <- search_data
+  r$dataHash <- "cleared"
+
+  shiny::testServer(
+    search_server,
+    args = list(
+      r = r,
+      AnyTrees       = reactive(length(r$trees) > 0),
+      HaveData       = reactive(TRUE),
+      UpdateAllTrees = function(x) r$trees <- r$allTrees <- c(x),
+      log_fns        = stub_log_fns
+    ),
+    {
+      # Before the config modal is opened
+      expect_equal(epsilon(), 0)
+      expect_equal(hsjAlpha(), 1)
+
+      session$setInputs(implied.weights = "off", epsilon = 2, hsjAlpha = 0.5,
+                        targetHits = 1, maxReplicates = 2, nThreads = 1)
+      expect_equal(tolerance(), 2)
+      expect_equal(hsjAlpha(), 0.5)
+
+      session$setInputs(epsilon = NA_integer_, hsjAlpha = NA_integer_)
+      expect_equal(tolerance(), sqrt(.Machine$double.eps))
+      expect_equal(hsjAlpha(), 1)
+
+      run_search(session, r)
+      expect_equal(r$searchCount, 1L)
+      expect_gt(length(r$allTrees), 0)
+
+      # A negative tolerance would discard every tree
+      session$setInputs(epsilon = -1)
+      expect_equal(epsilon(), 0)
+    }
+  )
+})
+
+test_that("Default timeout depends on dataset", {
+  r <- make_search_state()
+
+  shiny::testServer(
+    search_server,
+    args = list(
+      r = r,
+      AnyTrees       = reactive(FALSE),
+      HaveData       = reactive(FALSE),
+      UpdateAllTrees = function(x) invisible(NULL),
+      log_fns        = stub_log_fns
+    ),
+    {
+      r$dataset <- search_data
+      session$flushReact()
+      expect_equal(timeout(), 1)
+
+      session$setInputs(timeout = 20)
+      expect_equal(timeout(), 20)
+
+      big <- search_data
+      attr(big, "weight") <- rep(5000L, length(attr(big, "weight")))
+      r$dataset <- big
+      session$flushReact()
+      expect_equal(timeout(), 10)
     }
   )
 })

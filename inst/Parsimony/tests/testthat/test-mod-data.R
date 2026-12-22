@@ -417,3 +417,38 @@ test_that("errors processing uploaded trees are shown, not swallowed", {
   # Forgotten, so that a re-upload is not skipped as "unchanged"
   expect_null(out$newTrees)
 })
+
+test_that("Cleared number boxes are tolerated", {
+  r <- reactiveValues(
+    trees = NULL, allTrees = NULL, treeHash = NULL, newTrees = NULL,
+    dataset = NULL, dataHash = NULL, nTree = 5L, treeRange = c(1L, 60L),
+    oldNTree = NULL, oldTreeRange = NULL, updatingTrees = TRUE,
+    dataFileVisible = FALSE
+  )
+  shiny::testServer(
+    data_server,
+    args = list(
+      r              = r,
+      parent_session = NULL,
+      callbacks      = stub_callbacks,
+      log_fns        = stub_log_fns
+    ),
+    {
+      session$setInputs(nTree = NA_integer_, treeRange = c(1L, 60L))
+      r$allTrees <- structure(rep(list(TreeTools::BalancedTree(8)), 60),
+                              class = "multiPhylo")
+      # Was "missing value where TRUE/FALSE needed"
+      expect_true(UpdateNTree(20L))
+      expect_equal(r$nTree, 20L)
+      expect_false(UpdateNTree(NA_integer_))
+
+      # A new set of trees is sampled despite the cleared box
+      UpdateAllTrees(structure(rep(list(TreeTools::PectinateTree(8)), 50),
+                               class = "multiPhylo"))
+      expect_equal(r$nTree, 48L)
+
+      expect_equal(SheetStart(NA_integer_), 2L)
+      expect_equal(SheetStart(4L), 4L)
+    }
+  )
+})

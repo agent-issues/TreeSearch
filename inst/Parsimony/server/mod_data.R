@@ -176,7 +176,8 @@ data_server <- function(id, r, parent_session, callbacks, log_fns) {
       } else {
         LogMsg("UpdateNTree(", r$nTree, " -> ", n, ")")
         r$nTree <- n
-        if (input$nTree != n) {
+        # isTRUE(): input$nTree is NA if its box has been cleared
+        if (!isTRUE(input$nTree == n)) {
           updateNumericInput(session, "nTree", value = n)
         }
         TRUE
@@ -304,7 +305,9 @@ data_server <- function(id, r, parent_session, callbacks, log_fns) {
                             value = r$treeRange)
 
           r$oldNTree <- input$nTree
-          UpdateNTree(min(max(input$nTree, aFewTrees), nTrees))
+          # A cleared box gives NA: retain the sample size in use
+          nRequested <- if (anyNA(input$nTree)) r$nTree else input$nTree
+          UpdateNTree(min(max(nRequested, aFewTrees), nTrees))
           updateNumericInput(session, "nTree", max = nTrees,
                              value = r$nTree)
         }
@@ -353,6 +356,12 @@ data_server <- function(id, r, parent_session, callbacks, log_fns) {
     ############################################################################
     # Data loading (from data.R + events.R bindings)
     ############################################################################
+
+    # First row / column of data in a spreadsheet. A cleared box gives NA, which
+    # would otherwise unload the dataset: use the default until it is refilled.
+    SheetStart <- function(value) {
+      if (anyNA(value)) 2L else value
+    }
 
     UpdateData <- reactive({
       source <- input$dataSource
@@ -408,12 +417,12 @@ data_server <- function(id, r, parent_session, callbacks, log_fns) {
             tibble <- readxl::read_excel(
               path = dataFile,
               sheet = match(input$readxl_sheet, sheets, nomatch = 1L),
-              skip = max(0L, input$readxlSkip - 2L),
+              skip = max(0L, SheetStart(input$readxlSkip) - 2L),
               .name_repair = "minimal",
               col_types = "text"
             )
 
-            firstCol <- input$readxlSkipCols - 1L
+            firstCol <- SheetStart(input$readxlSkipCols) - 1L
             chars <- colnames(tibble)[-seq_len(firstCol)]
             taxNames <- gsub(" ", "_", trimws(unlist(tibble[, firstCol])))
             output$readxl_taxa <- renderUI(HTML(paste(
@@ -443,7 +452,8 @@ data_server <- function(id, r, parent_session, callbacks, log_fns) {
               "  path = dataFile,",
               paste0("  sheet = ",
                      match(input$readxl_sheet, sheets, 1L), ","),
-              paste0("  skip = ", max(0L, input$readxlSkip - 2L), ","),
+              paste0("  skip = ", max(0L, SheetStart(input$readxlSkip) - 2L),
+                     ","),
               "  .name_repair = \"minimal\",",
               "  col_types = \"text\"",
               ")",

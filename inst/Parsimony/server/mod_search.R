@@ -100,12 +100,22 @@ search_server <- function(id, r, AnyTrees, HaveData, UpdateAllTrees, log_fns) {
     # Whether to apply extended implied weighting (missing-entries correction)
     extendedIw <- reactive(identical(weighting(), "xpiwe"))
 
+    # A numericInput is NULL until the config modal is first opened, and NA once
+    # its box has been cleared: fall back to the default in either case.
+    NumberOr <- function(value, default) {
+      if (length(value) == 1L && !is.na(value)) value else default
+    }
+
+    epsilon  <- reactive(max(0, NumberOr(input$epsilon, 0)))
+    hsjAlpha <- reactive(as.double(NumberOr(input$hsjAlpha, 1)))
+
+    # Minutes. Set according to the dataset, until changed in the config modal,
+    # whose slider does not exist (so can't be updated) until the modal opens.
+    timeout <- reactiveVal(5)
+    observeEvent(input$timeout, timeout(input$timeout))
+
     tolerance <- reactive({
-      if (input$epsilon == 0) {
-        sqrt(.Machine$double.eps)
-      } else {
-        input$epsilon
-      }
+      if (epsilon() == 0) sqrt(.Machine$double.eps) else epsilon()
     })
 
     # Show/hide concavity slider when weighting mode changes
@@ -692,21 +702,13 @@ search_server <- function(id, r, AnyTrees, HaveData, UpdateAllTrees, log_fns) {
       } else {
         10L
       }
-      searchMaxSeconds <- if (length(input$timeout)) {
-        as.double(input$timeout) * 60
-      } else {
-        0
-      }
-      searchPoolSub <- if (length(input$epsilon) && input$epsilon > 0) {
-        tolerance()
-      } else {
-        0
-      }
+      searchMaxSeconds <- as.double(timeout()) * 60
+      searchPoolSub <- epsilon()
       searchNThreads <- if (length(input$nThreads)) as.integer(input$nThreads) else 1L
 
       # Inapplicable handling
       searchInapplicable <- if (length(input$inapplicable)) input$inapplicable else "bgs"
-      searchHsjAlpha     <- if (length(input$hsjAlpha)) as.double(input$hsjAlpha) else 1.0
+      searchHsjAlpha     <- hsjAlpha()
       searchHierarchy <- if (!identical(searchInapplicable, "bgs") &&
                              !is.null(r$chars) && length(r$chars) > 0L) {
         tryCatch(
@@ -855,9 +857,10 @@ search_server <- function(id, r, AnyTrees, HaveData, UpdateAllTrees, log_fns) {
     # Input observers
     ##########################################################################
 
+    # ignoreNULL = FALSE: an emptied box is NULL, and means "exclude nothing"
     observeEvent(input$searchWithout, {
       r$searchWithout <- input$searchWithout
-    }, ignoreInit = TRUE)
+    }, ignoreInit = TRUE, ignoreNULL = FALSE)
 
     observeEvent(input$go, StartSearch())
     observeEvent(input$modalGo, {
@@ -925,19 +928,18 @@ search_server <- function(id, r, AnyTrees, HaveData, UpdateAllTrees, log_fns) {
       updateSelectInput(session, "implied.weights",
                         selected = input$implied.weights)
       updateSliderInput(session, "concavity", value = input$concavity)
-      updateNumericInput(session, "epsilon", value = input$epsilon)
+      updateNumericInput(session, "epsilon", value = epsilon())
       updateSliderInput(session, "effort", value = input$effort)
       updateSliderInput(session, "maxReplicates", value = input$maxReplicates)
       updateSliderInput(session, "targetHits", value = input$targetHits)
-      updateSliderInput(session, "timeout", value = input$timeout)
+      updateSliderInput(session, "timeout", value = timeout())
       if (nCores > 1L) {
         updateSliderInput(session, "nThreads", value = input$nThreads)
       }
       # Sync inapplicable selector and show/hide hsjAlpha accordingly
       inapplicable_cur <- if (length(input$inapplicable)) input$inapplicable else "bgs"
       updateSelectInput(session, "inapplicable", selected = inapplicable_cur)
-      updateNumericInput(session, "hsjAlpha",
-                         value = if (length(input$hsjAlpha)) input$hsjAlpha else 1.0)
+      updateNumericInput(session, "hsjAlpha", value = hsjAlpha())
       if (identical(inapplicable_cur, "hsj")) show("hsjAlpha") else hide("hsjAlpha")
       # Initialise all modal inputs from current values so that opening the
       # modal does not fire observeEvent(input$concavity) or
@@ -947,8 +949,8 @@ search_server <- function(id, r, AnyTrees, HaveData, UpdateAllTrees, log_fns) {
       cur_effort    <- if (length(input$effort))          input$effort          else 0L
       cur_maxRep    <- if (length(input$maxReplicates))   input$maxReplicates   else 96L
       cur_hits      <- if (length(input$targetHits))      input$targetHits      else 10L
-      cur_timeout   <- if (length(input$timeout))         input$timeout         else 5
-      cur_epsilon   <- if (length(input$epsilon))         input$epsilon         else 0
+      cur_timeout   <- timeout()
+      cur_epsilon   <- epsilon()
       cur_threads   <- if (length(input$nThreads))        input$nThreads        else max(1L, floor(nCores / 2L))
       # Concavity slider should start hidden unless weighting mode uses it
       concavityInput <- sliderInput(ns("concavity"), "Concavity constant",
@@ -971,7 +973,7 @@ search_server <- function(id, r, AnyTrees, HaveData, UpdateAllTrees, log_fns) {
                            "X-transformation (Goloboff)" = "xform"),
                       inapplicable_cur),
           hidden(numericInput(ns("hsjAlpha"), "HSJ \u03b1 parameter",
-                              value = if (length(input$hsjAlpha)) input$hsjAlpha else 1.0,
+                              value = hsjAlpha(),
                               min = 0, step = 0.1)),
           uiOutput(ns("hierarchyInfo")),
           if (nCores > 1L) {
@@ -1088,7 +1090,9 @@ search_server <- function(id, r, AnyTrees, HaveData, UpdateAllTrees, log_fns) {
         treesToStore <- if (
           !is.null(newScore) && !is.null(r$bestSearchScore) &&
           isTRUE(abs(newScore - r$bestSearchScore) < sqrt(.Machine$double.eps)) &&
-          prevCount > 0L
+          prevCount > 0L &&
+          # Trees from before a change to "Exclude taxa" can't be combined
+          setequal(TipLabels(newTrees[[1]]), TipLabels(r$allTrees[[1]]))
         ) {
           LogComment("Same optimal score: accumulating trees across search runs")
           r$searchTotalHits <- r$searchTotalHits + newHits
@@ -1130,7 +1134,7 @@ search_server <- function(id, r, AnyTrees, HaveData, UpdateAllTrees, log_fns) {
           }
           combined
         } else {
-          LogComment("New or improved score: replacing trees")
+          LogComment("New score or taxa: replacing trees")
           r$bestSearchScore  <- newScore
           r$searchTotalHits  <- newHits
           r$searchTotalReps  <- newReps
@@ -1189,8 +1193,7 @@ search_server <- function(id, r, AnyTrees, HaveData, UpdateAllTrees, log_fns) {
       profilePrepHash(NULL)
       nTip <- length(r$dataset)
       nChar <- sum(attr(r$dataset, "weight", exact = TRUE))
-      defaultTimeout <- max(1L, min(15L, ceiling(nTip * nChar / 20000L)))
-      updateSliderInput(session, "timeout", value = defaultTimeout)
+      timeout(max(1L, min(15L, ceiling(nTip * nChar / 20000L))))
     })
 
     ##########################################################################

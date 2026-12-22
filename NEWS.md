@@ -1,5 +1,11 @@
 # To integrate into 2.0.0 notes
 
+- In `EasyTrees()`, emptying the "Exclude taxa" box restores all taxa to the
+  next search; clearing a number box, such as "Keep if suboptimal by", no
+  longer ends the session; emptying the "Root on" and "Never drop" boxes takes
+  effect; and the maximum search duration defaults to a value suited to the
+  size of the dataset.
+
 - `WideSample(effort = 1)` on tree sets too large for a distance matrix
   converts the trees to splits once, rather than once per selected tree,
   when `dist` is a split-based TreeDist distance such as the default
