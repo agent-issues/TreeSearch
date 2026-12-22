@@ -1,5 +1,9 @@
 # To integrate into 2.0.0 notes
 
+- Interrupting a search or `Resample()` that uses several threads now stops the
+  threads before returning to the prompt. Previously they kept running on
+  freed memory, which could crash R.
+
 - `WideSample(effort = 1)` on tree sets too large for a distance matrix
   converts the trees to splits once, rather than once per selected tree,
   when `dist` is a split-based TreeDist distance such as the default

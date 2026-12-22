@@ -294,3 +294,68 @@ test_that("nThreads = 0 dispatches to the parallel search, not serial", {
   expect_equal(length(r_serial$strategy_diagnostics), 0L)
   expect_gt(length(r_auto$strategy_diagnostics), 0L)
 })
+
+# --- Interrupting a parallel search ---
+
+# Interrupt a search in a child R process, so that a regression cannot take the
+# test session down with it.  `call` must run for well over a second.
+InterruptInChild <- function(call) {
+  skip_on_os("windows") # No SIGINT to send
+  libs <- .libPaths()
+  installedAt <- dirname(getNamespaceInfo("TreeSearch", "path"))
+  skip_if_not(file.exists(file.path(installedAt, "TreeSearch", "Meta")),
+              "TreeSearch is not installed")
+
+  script <- tempfile(fileext = ".R")
+  on.exit(unlink(script))
+  writeLines(c(
+    sprintf(".libPaths(%s)", paste(deparse(unique(c(installedAt, libs))),
+                                   collapse = "")),
+    "suppressPackageStartupMessages(library('TreeSearch'))",
+    "data('inapplicable.phyData', package = 'TreeSearch')",
+    "nThreads <- function() length(list.files('/proc/self/task'))",
+    "before <- nThreads()",
+    "for (i in 1:2) {",
+    "  system(sprintf('(sleep 1; kill -INT %d) &', Sys.getpid()))",
+    "  outcome <- tryCatch({",
+    call,
+    "    'finished'",
+    "  }, interrupt = function(e) 'interrupted')",
+    "  cat('outcome:', outcome, '\\n')",
+    "  cat('extra threads:', nThreads() - before, '\\n')",
+    "}",
+    # Give any orphaned worker the chance to touch its dead stack frame
+    "invisible(lapply(1:200, function(i) runif(1e4)))",
+    "gc()",
+    "cat('survived\\n')"
+  ), script)
+  suppressWarnings(
+    system2(file.path(R.home("bin"), "Rscript"), c("--vanilla", script),
+            stdout = TRUE, stderr = TRUE, timeout = 120)
+  )
+}
+
+ExpectCleanInterrupt <- function(out) {
+  info <- paste(out, collapse = "\n")
+  expect_equal(sum(grepl("outcome: interrupted", out, fixed = TRUE)), 2,
+               info = info)
+  # Without /proc the count is always zero, so this checks nothing off Linux
+  expect_equal(sum(grepl("extra threads: 0", out, fixed = TRUE)), 2,
+               info = info)
+  expect_true("survived" %in% out, info = info)
+}
+
+test_that("Interrupting a parallel search stops its workers", {
+  ExpectCleanInterrupt(InterruptInChild(
+    "MaximizeParsimony(inapplicable.phyData[['Zhu2013']], nThreads = 2L,
+                       maxReplicates = 1000L, targetHits = 1000L,
+                       verbosity = 0L)"
+  ))
+})
+
+test_that("Interrupting parallel resampling stops its workers", {
+  ExpectCleanInterrupt(InterruptInChild(
+    "Resample(inapplicable.phyData[['Vinther2008']], nThreads = 2L,
+              nReplicates = 2000L, maxReplicates = 5L)"
+  ))
+})
