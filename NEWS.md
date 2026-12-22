@@ -767,6 +767,10 @@
   Update your code to call `Morphy()` directly, or adopt the new
   `MaximizeParsimony()` parameters.
   This compatibility shim will be removed in a future release.
+- `SuccessiveApproximations()` returns only the best tree from its final
+  iteration.  It no longer retains suboptimal trees or trees from earlier
+  iterations, or starts its search from `tree`.  The `suboptimal` argument has
+  no effect, and now produces a warning if set.
 
 ## C++ search engine
 

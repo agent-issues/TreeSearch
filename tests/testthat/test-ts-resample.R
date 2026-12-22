@@ -294,3 +294,16 @@ test_that("SA weights do not overflow with many leaves or high k", {
     expect_equal(attr(result, "score"), TreeLength(result[[1]], dataset))
   }
 })
+
+test_that("SuccessiveApproximations() warns that `suboptimal` has no effect", {
+  dataset <- TreeTools::MatrixToPhyDat(
+    matrix(rep(0:1, each = 4), 8, 3, dimnames = list(paste0("t", 1:8), NULL))
+  )
+  tree <- TreeTools::BalancedTree(dataset)
+  Search <- function(...) SuccessiveApproximations(
+    tree, dataset, maxSuccIter = 2, ratchetHits = 1, searchHits = 1,
+    ratchetIter = 500, ...)
+  expect_warning(result <- Search(suboptimal = 0.2), "`suboptimal` has no effect")
+  expect_length(result, 1)
+  expect_no_warning(Search())
+})

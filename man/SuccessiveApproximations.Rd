@@ -27,7 +27,10 @@ SuccessiveApproximations(
 SuccessiveWeights(tree, dataset)
 }
 \arguments{
-\item{tree}{A tree of class \code{\link[ape:read.tree]{phylo}}.}
+\item{tree}{A tree of class \code{\link[ape:read.tree]{phylo}}.
+\code{SuccessiveApproximations()} does not start its search from this tree: it is
+returned only if the search finds no tree, for example if \code{maxSuccIter = 0}.
+\code{SuccessiveWeights()} scores this tree.}
 
 \item{dataset}{A phylogenetic data matrix of \pkg{phangorn} class
 \code{phyDat}, whose names correspond to the labels of any accompanying tree.}
@@ -64,8 +67,8 @@ from inside the long phases -- overwriting one console line at a terminal,
 or emitting discrete lines to a batch log -- so a slow search is
 distinguishable from a hung one.  See the environment variables below.}
 
-\item{suboptimal}{Retain trees that are this proportion less optimal
-than the optimal tree.}
+\item{suboptimal}{Has no effect, and produces a warning if set.
+Suboptimal trees are no longer retained.}
 
 \item{concavity}{Determines the degree to which extra steps beyond the first
 are penalized.  Specify a numeric value to use implied weighting
@@ -117,7 +120,8 @@ TNT).  Only used when \code{extended_iw = TRUE}.}
 }
 \value{
 \code{SuccessiveApproximations()} returns a list of class \code{multiPhylo}
-containing optimal (and slightly suboptimal, if suboptimal > 0) trees.
+containing a single tree: the best found in the final iteration.
+Other trees may be equally optimal.
 
 \code{SuccessiveWeights()} returns the score of a tree, given the
 weighting instructions specified in the attributes of the dataset.
