@@ -207,6 +207,10 @@ StepInformation <- function(char, ambiguousTokens = c("-", "?"),
   # 3. Tabulate MC histogram
   mc_tab <- tabulate(mc_scores - s_min + 1L, nbins = s_max - s_min + 1L)
   # mc_tab[i] = count at step s_min + i - 1
+  
+  # P(s_min) is known, so the simulation need only divide the remaining
+  # probability, 1 - P(s_min), among trees with more than s_min steps.
+  ln_per_tree <- log1p(-exp(log_p_min)) - log(mcSamples - mc_tab[1L])
 
   # 4. Find the MC body edge: lowest s with >= min_count hits
   min_count <- 10L
@@ -221,10 +225,10 @@ StepInformation <- function(char, ambiguousTokens = c("-", "?"),
     s_lo_idx <- body_bins[1L]  # index into mc_tab / log_p
     s_lo     <- s_min + s_lo_idx - 1L
 
-    # Fill MC body: all bins from s_lo onward
-    for (i in s_lo_idx:length(mc_tab)) {
+    # Fill MC body: all bins from s_lo onward, retaining the exact P(s_min)
+    for (i in max(2L, s_lo_idx):length(mc_tab)) {
       if (mc_tab[i] > 0L) {
-        log_p[i] <- log(mc_tab[i] / mcSamples)
+        log_p[i] <- log(mc_tab[i]) + ln_per_tree
       } else {
         # Right tail: normal extrapolation (negligible IC contribution)
         log_p[i] <- dnorm(s_min + i - 1L, mu_hat, sd_hat, log = TRUE)
@@ -269,7 +273,7 @@ StepInformation <- function(char, ambiguousTokens = c("-", "?"),
       s <- steps[i]
       cnt <- mc_tab[i]
       log_p[i] <- if (cnt > 0L) {
-        log(cnt / mcSamples)
+        log(cnt) + ln_per_tree
       } else {
         dnorm(s, mu_hat, sd_hat, log = TRUE)
       }
