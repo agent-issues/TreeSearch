@@ -57,7 +57,8 @@ test_that("RHI calculated okay", {
   #                  TreeLength(RandomTree(tree, root = TRUE), charDat)))
   # RHI uses leaf rearrangement, not randomization
   expect_equal(
-    Consistency(StringToPhyDat(char, TipLabels(tree)), tree, nRelabel = 100),
+    # Fewer relabellings give an unstable median
+    Consistency(StringToPhyDat(char, TipLabels(tree)), tree, nRelabel = 1000),
     rbind(c(ci = m / s, ri = r, rc = r * m / s, rhi = h / (null - m)),
           deparse.level = 0)
   )
@@ -88,7 +89,7 @@ test_that("Consistency() handles `-`", {
   exp <- c(ci = m / s, ri = r, rc = r * m / s, rhi = h / (null - m))
   expect_equal(
     Consistency(StringToPhyDat(c(char, char), TipLabels(tree)), tree,
-                nRelabel = 42),
+                nRelabel = 1000), # Fewer relabellings give an unstable median
     rbind(exp, exp, deparse.level = 0)
   )
 })
