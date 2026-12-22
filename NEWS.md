@@ -1,5 +1,11 @@
 # To integrate into 2.0.0 notes
 
+- `TreeSearch()`, `Ratchet()` and `Jackknife()` now stop with an error if the
+  starting tree lacks some of the taxa in `dataset`.  Leaves were previously
+  scored against the wrong rows of the dataset, giving incorrect scores.
+  `EdgeListScore()` likewise requires a tree with as many leaves as `dataset`
+  has taxa; larger trees caused it to read beyond the end of the data.
+
 - `WideSample(effort = 1)` on tree sets too large for a distance matrix
   converts the trees to splits once, rather than once per selected tree,
   when `dist` is a split-based TreeDist distance such as the default
