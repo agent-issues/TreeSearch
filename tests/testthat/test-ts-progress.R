@@ -223,6 +223,99 @@ test_that("MaximizeParsimony silent with verbosity = 0 and no callback", {
 })
 
 
+# ===== Multi-threaded callbacks =====
+
+test_that("Callback is invoked when nThreads > 1", {
+  data("inapplicable.phyData", package = "TreeSearch")
+  dataset <- inapplicable.phyData[["Vinther2008"]]
+
+  log <- list()
+  recorder <- function(info) {
+    log[[length(log) + 1L]] <<- info
+  }
+
+  set.seed(3306)
+  result <- suppressMessages(
+    MaximizeParsimony(dataset, maxReplicates = 6L, targetHits = 100L,
+                      nThreads = 2L, verbosity = 0L,
+                      progressCallback = recorder)
+  )
+
+  expect_s3_class(result, "multiPhylo")
+  phases <- vapply(log, `[[`, character(1), "phase")
+  expect_true("replicate" %in% phases)
+  expect_equal(which(phases == "done"), length(phases))
+
+  # Each call reports newly finished replicates; none is left unreported
+  reps <- vapply(log[phases == "replicate"], `[[`, integer(1), "replicate")
+  expect_true(all(diff(reps) > 0))
+  done <- log[[length(log)]]
+  expect_equal(max(reps), done$replicate)
+
+  expect_named(done, c("replicate", "max_replicates", "best_score",
+                       "hits_to_best", "target_hits", "pool_size", "phase",
+                       "elapsed", "phase_score"))
+  expect_equal(done$max_replicates, 6L)
+  expect_equal(done$target_hits, 100L)
+  expect_equal(done$best_score, attr(result, "score"))
+  expect_equal(done$phase_score, done$best_score)
+})
+
+test_that("Error in callback stops a multi-threaded search cleanly", {
+  # Replicates outlast the search by far, so the error is raised while workers
+  # are running; were they not joined, R would abort.
+  data("inapplicable.phyData", package = "TreeSearch")
+  dataset <- inapplicable.phyData[["Vinther2008"]]
+  calls <- 0L
+  failing <- function(info) {
+    calls <<- calls + 1L
+    stop("callback failed")
+  }
+
+  Search <- function(callback) {
+    suppressMessages(
+      MaximizeParsimony(dataset, maxReplicates = 10000L, targetHits = 10000L,
+                        maxSeconds = 60, nThreads = 2L, verbosity = 0L,
+                        control = SearchControl(perturbStopFactor = 0L,
+                                                stopPatience = 0L,
+                                                consensusStableReps = 0L),
+                        progressCallback = callback)
+    )
+  }
+  set.seed(7120)
+  elapsed <- system.time(
+    expect_error(Search(failing), "callback failed")
+  )[["elapsed"]]
+  expect_equal(calls, 1L)
+  expect_lt(elapsed, 30)
+
+  # The session remains usable for further multi-threaded searches
+  result <- suppressMessages(
+    MaximizeParsimony(dataset, maxReplicates = 2L, nThreads = 2L,
+                      verbosity = 0L)
+  )
+  expect_s3_class(result, "multiPhylo")
+})
+
+test_that("TREESEARCH_PROGRESS_FILE is written when nThreads > 1", {
+  data("inapplicable.phyData", package = "TreeSearch")
+  dataset <- inapplicable.phyData[["Vinther2008"]]
+  progressFile <- withr::local_tempfile()
+  withr::local_envvar(TREESEARCH_PROGRESS_FILE = progressFile)
+
+  set.seed(8214)
+  suppressMessages(
+    MaximizeParsimony(dataset, maxReplicates = 4L, targetHits = 100L,
+                      nThreads = 2L, verbosity = 0L)
+  )
+
+  expect_true(file.exists(progressFile))
+  fields <- scan(progressFile, quiet = TRUE)
+  expect_length(fields, 5L)
+  expect_equal(fields[c(1, 2, 5)], c(4, 4, 100))
+})
+
+
 # ===== Fuse events =====
 
 test_that("Fuse events appear when fusing triggers", {
