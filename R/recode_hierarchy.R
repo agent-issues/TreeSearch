@@ -27,6 +27,14 @@
 #' block's gain cost, which is a property of the hierarchy rather than of the
 #' taxa sampled.  A single secondary may take at most 31 levels.
 #'
+#' ## Size limit
+#'
+#' The number of combinations is the product of the secondary characters' state
+#' counts, so grows quickly with the size of a block.  A block with more than
+#' 1024 combinations (ten binary secondary characters) gives an error; a block
+#' with more than 31 gives a warning, as scoring may be slow.
+#' `inapplicable = "hsj"` has no such limit.
+#'
 #' ## Cost matrix
 #'
 #' - **Absent → present (gain):** cost = \eqn{n + 1}, where \eqn{n} is the
@@ -146,6 +154,18 @@ RecodeHierarchy <- function(dataset, hierarchy) {
     secNLevels <- pmax(secNStates, 1L)
 
     nPresent <- prod(secNLevels)
+    # Memory grows with the square of the state count, as does the time to score
+    # each node; above this limit a search far overruns `maxSeconds`.
+    if (nPresent > .maxXformCombinations) {
+      stop("The hierarchy block controlled by character ", ctrl,
+           " is too large for the x-transformation: its ", length(deps),
+           " secondary characters have ",
+           format(nPresent, big.mark = ",", digits = 4),
+           " possible combinations of states, and at most ",
+           format(.maxXformCombinations, big.mark = ","), " are supported. ",
+           "Use `inapplicable = \"hsj\"`, or include fewer secondary ",
+           "characters in the block.", call. = FALSE)
+    }
     nStates <- nPresent + 1L
     nSec <- length(deps)
 
@@ -168,21 +188,15 @@ RecodeHierarchy <- function(dataset, hierarchy) {
     }
 
     # --- Cost matrix ---
-    gainCost <- nSec + 1L
-    cm <- matrix(0, nStates, nStates)
-    for (i in seq_len(nStates)) {
-      for (j in seq_len(nStates)) {
-        if (i == j) next
-        if (i == 1L) {
-          cm[i, j] <- gainCost  # absent → present
-        } else if (j == 1L) {
-          cm[i, j] <- 1         # present → absent
-        } else {
-          # Hamming distance between present combinations
-          cm[i, j] <- sum(comboGrid[i - 1L, ] != comboGrid[j - 1L, ])
-        }
-      }
+    # Hamming distance between present combinations, one secondary at a time
+    hamming <- matrix(0, nPresent, nPresent)
+    for (s in seq_len(nSec)) {
+      hamming <- hamming + outer(comboGrid[, s], comboGrid[, s], `!=`)
     }
+    cm <- rbind(
+      c(0, rep(nSec + 1, nPresent)),        # absent → present
+      cbind(1, hamming, deparse.level = 0)  # present → absent; → present
+    )
 
     # --- Tip states ---
     # `tipSecKnown[t, s]` records, per tip and per secondary, a bit mask of the
@@ -281,3 +295,6 @@ RecodeHierarchy <- function(dataset, hierarchy) {
     non_hierarchy_indices = nonH
   )
 }
+
+# Most combinations of secondary states that one hierarchy block may produce.
+.maxXformCombinations <- 1024L

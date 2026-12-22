@@ -80,6 +80,25 @@ different states).
 }
 }
 
+\subsection{Size limit}{
+
+The number of combinations is the product of the secondary characters' state
+counts, so grows quickly with the size of a block.  A block with more than
+1024 combinations (ten binary secondary characters) gives an error; a block
+with more than 31 gives a warning, as scoring may be slow.
+\code{inapplicable = "hsj"} has no such limit.
+}
+
+\subsection{Cost matrix}{
+\itemize{
+\item \strong{Absent → present (gain):} cost = \eqn{n + 1}, where \eqn{n} is the
+number of secondary characters.
+\item \strong{Present → absent (loss):} cost = 1.
+\item \strong{Present → present:} Hamming distance (number of secondaries with
+different states).
+}
+}
+
 \subsection{Rooting}{
 
 Because gain and loss cost differently, this cost matrix is \strong{asymmetric}

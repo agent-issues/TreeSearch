@@ -89,6 +89,11 @@ but still counts towards its block's gain cost, since that cost is fixed by the
 hierarchy rather than by the taxa sampled.
 A single secondary character may take at most 31 states.
 
+The step matrix has a state for every combination of the secondary characters'
+states, so large blocks are slow to score.
+Blocks with more than 1024 combinations -- ten binary secondary characters --
+give an error; use `inapplicable = "hsj"` for these.
+
 ```{r xform, eval = FALSE}
 hierarchy <- CharacterHierarchy("1" = 2:5)
 MaximizeParsimony(dataset, hierarchy = hierarchy,

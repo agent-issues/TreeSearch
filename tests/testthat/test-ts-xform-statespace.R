@@ -297,3 +297,78 @@ test_that("Contracted trees are not scored as though binary", {
     "Returned trees contain polytomies")
   expect_equal(fellBack, -1)
 })
+
+
+# ===== Oversized blocks ======================================================
+
+test_that("Blocks with too many combinations are refused before allocation", {
+  BinaryBlock <- function(n) {
+    mat <- rbind(c("0", rep("-", n)), c("1", rep("0", n)), c("1", rep("1", n)),
+                 c("1", rep("0", n)))
+    rownames(mat) <- paste0("t", 1:4)
+    XssDat(mat)
+  }
+  Hierarchy <- function(n) CharacterHierarchy("1" = 1L + seq_len(n))
+
+  expect_warning(atLimit <- RecodeHierarchy(BinaryBlock(10), Hierarchy(10)),
+                 "1025 states")
+  expect_equal(atLimit$sankoff_chars[[1]]$n_states, 1025)
+
+  expect_error(RecodeHierarchy(BinaryBlock(11), Hierarchy(11)),
+               "character 1 is too large.*11 secondary.*2,048")
+  # The matrix for this block could not be allocated
+  expect_error(
+    TreeLength(BalancedTree(4), BinaryBlock(40), hierarchy = Hierarchy(40),
+               inapplicable = "xform"),
+    "too large for the x-transformation"
+  )
+  expect_error(
+    MaximizeParsimony(BinaryBlock(40), hierarchy = Hierarchy(40),
+                      inapplicable = "xform", verbosity = 0L),
+    "too large for the x-transformation"
+  )
+  expect_true(is.finite(
+    TreeLength(BalancedTree(4), BinaryBlock(40), hierarchy = Hierarchy(40),
+               inapplicable = "hsj")
+  ))
+})
+
+
+test_that("Cost matrix matches its definition with mixed state counts", {
+  mat <- rbind(c("0", "-", "-", "-"), c("1", "0", "0", "?"),
+               c("1", "1", "1", "?"), c("1", "2", "0", "-"))
+  rownames(mat) <- paste0("t", 1:4)
+  block <- RecodeHierarchy(XssDat(mat),
+                           CharacterHierarchy("1" = 2:4))$sankoff_chars[[1]]
+  combos <- block$combo_grid
+  n <- block$n_states
+  expect_equal(n, 3 * 2 * 1 + 1)
+  expected <- outer(seq_len(n), seq_len(n), Vectorize(function(from, to) {
+    if (from == to) 0 else if (from == 1) 4 else if (to == 1) 1 else {
+      sum(combos[from - 1, ] != combos[to - 1, ])
+    }
+  }))
+  expect_identical(block$cost_matrix, expected)
+})
+
+
+# ===== Published matrix ======================================================
+
+test_that("Conrad2008, with an unobserved secondary, has finite length", {
+  data("inapplicable.phyData", package = "TreeSearch", envir = environment())
+  dataset <- inapplicable.phyData[["Conrad2008"]]
+  # Character 238 is only ever coded "-" or "?"
+  hierarchy <- CharacterHierarchy("226" = 238)
+  tree <- AdditionTree(dataset)
+
+  score <- TreeLength(tree, dataset, hierarchy = hierarchy,
+                      inapplicable = "xform")
+  expect_true(is.finite(score))
+
+  result <- MaximizeParsimony(dataset, hierarchy = hierarchy,
+                              inapplicable = "xform", maxReplicates = 1L,
+                              maxSeconds = 5, verbosity = 0L)
+  expect_equal(attr(result, "score"),
+               TreeLength(result[[1]], dataset, hierarchy = hierarchy,
+                          inapplicable = "xform"))
+})

@@ -1,5 +1,11 @@
 # To integrate into 2.0.0 notes
 
+- `inapplicable = "xform"` now gives a clear error if the secondary characters in
+  a hierarchy block have more than 1024 combinations of states (ten binary
+  characters), instead of exhausting memory or taking many seconds to score each
+  tree.  Use `inapplicable = "hsj"` for larger blocks.  Preparing the step matrix
+  for blocks below this limit is around ten times faster.
+
 - `inapplicable = "xform"` no longer treats an ambiguity token as a state of its
   own.  A hierarchy block took its secondary characters' states from the distinct
   tokens observed in each column, so a polymorphic cell such as `{01}` was
