@@ -17,6 +17,9 @@
   in the selected range, with a notification saying so, and errors that arise
   while processing loaded trees are now shown instead of ending the session.
 
+- `MaximizeParsimony(collapse = FALSE)` no longer returns the same tree more
+  than once, with different root positions, which inflated `n_topologies`.
+
 - C++ code no longer executes the x86 POPCNT instruction on CPUs that lack
   it, which crashed R with "illegal operation" on some virtual machines
   (ms609/TreeTools#287). Requires TreeTools > 2.4.1.

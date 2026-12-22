@@ -17,6 +17,18 @@ bool TreePool::is_duplicate(uint64_t hash, const SplitSet& ss) const {
   return false;
 }
 
+bool TreePool::holds_topology(uint64_t topology_hash,
+                              const TreeState& tree) const {
+  for (const auto& entry : entries_) {
+    // Splits are recomputed only on a hash match, so need not be stored
+    if (entry.topology_hash == topology_hash &&
+        splits_equal(compute_splits(entry.tree), compute_splits(tree))) {
+      return true;
+    }
+  }
+  return false;
+}
+
 bool TreePool::add(const TreeState& tree, double score) {
   if (!admissible(tree, score)) return false;
   return insert(tree, score, compute_splits(tree));
@@ -41,8 +53,9 @@ bool TreePool::admissible(const TreeState& tree, double score) const {
 
 bool TreePool::insert(const TreeState& tree, double score, SplitSet&& ss) {
   uint64_t hash = hash_splits(ss);
+  uint64_t topology_hash = hash_tree(tree);
 
-  if (is_duplicate(hash, ss)) {
+  if (is_duplicate(hash, ss) || holds_topology(topology_hash, tree)) {
     // Duplicate topology: still counts as a hit if it matches the best score
     if (at_best(score)) ++hits_to_best_;
     return false;
@@ -104,11 +117,13 @@ bool TreePool::insert(const TreeState& tree, double score, SplitSet&& ss) {
         }
       }
     }
-    entries_[evict_idx] = PoolEntry{tree, score, hash, std::move(ss)};
+    entries_[evict_idx] =
+        PoolEntry{tree, score, hash, topology_hash, std::move(ss)};
     return true;
   }
 
-  entries_.push_back(PoolEntry{tree, score, hash, std::move(ss)});
+  entries_.push_back(
+      PoolEntry{tree, score, hash, topology_hash, std::move(ss)});
   return true;
 }
 

@@ -126,3 +126,22 @@ test_that("Profile search finds every equally optimal tree", {
                      "100110", "100000"),
                    concavity = "profile")
 })
+
+test_that("Each topology is returned only once", {
+  # Collapsed flags, on which the pool deduplicates, depend on root position
+  tips <- paste0("t", 1:6)
+  dataset <- MatrixToPhyDat(matrix(
+    unlist(strsplit(c("101111", "001111", "100010", "100101"), "")), 6,
+    dimnames = list(tips, NULL)))
+  for (nThreads in 1:2) {
+    set.seed(1)
+    found <- MaximizeParsimony(dataset, maxReplicates = 30, targetHits = 30,
+                               collapse = FALSE, nThreads = nThreads,
+                               verbosity = 0)
+    ids <- vapply(found, function(tr) {
+      as.integer(as.TreeNumber(RootTree(RenumberTips(tr, tips), 1)))
+    }, integer(1))
+    expect_equal(anyDuplicated(ids), 0)
+    expect_equal(attr(found, "n_topologies"), length(ids))
+  }
+})
