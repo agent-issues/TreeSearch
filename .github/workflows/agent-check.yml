@@ -85,17 +85,16 @@ jobs:
         # R CMD check installed.
         env:
           R_LIBS: ${{ github.workspace }}/check/TreeSearch.Rcheck
+          TEST_FILTER: ${{ inputs.test_filter }}
         run: |
-          Rscript -e "
-            library(testthat)
-            library(TreeSearch)
-            test_dir('tests/testthat',
-                     package = 'TreeSearch', load_package = 'installed',
-                     filter = '${{ inputs.test_filter }}',
-                     reporter = 'progress',
-                     stop_on_failure = TRUE)
-          "
-        shell: bash
+          library(testthat)
+          library(TreeSearch)
+          test_dir('tests/testthat',
+                   package = 'TreeSearch', load_package = 'installed',
+                   filter = Sys.getenv('TEST_FILTER'),
+                   reporter = 'check',
+                   stop_on_failure = TRUE)
+        shell: Rscript {0}
 
   glibcxx-assertions:
     runs-on: ubuntu-24.04-arm
@@ -226,16 +225,16 @@ jobs:
       - name: Run filtered tests
         if: inputs.test_filter != ''
         # As in the ubuntu job, use the copy that R CMD check installed.
+        # Not `Rscript -e` with several lines of code: that segfaults on Windows.
         env:
           R_LIBS: ${{ github.workspace }}/check/TreeSearch.Rcheck
+          TEST_FILTER: ${{ inputs.test_filter }}
         run: |
-          Rscript -e "
-            library(testthat)
-            library(TreeSearch)
-            test_dir('tests/testthat',
-                     package = 'TreeSearch', load_package = 'installed',
-                     filter = '${{ inputs.test_filter }}',
-                     reporter = 'progress',
-                     stop_on_failure = TRUE)
-          "
-        shell: bash
+          library(testthat)
+          library(TreeSearch)
+          test_dir('tests/testthat',
+                   package = 'TreeSearch', load_package = 'installed',
+                   filter = Sys.getenv('TEST_FILTER'),
+                   reporter = 'check',
+                   stop_on_failure = TRUE)
+        shell: Rscript {0}
