@@ -665,8 +665,12 @@ search_server <- function(id, r, AnyTrees, HaveData, UpdateAllTrees, log_fns) {
       function(dataset, tree, concavity, extendedIw, effort,
                maxReplicates, targetHits, maxSeconds, poolSuboptimal,
                nThreads, cancelPath, progressPath,
-               hierarchy, inapplicable, hsjAlpha) {
+               hierarchy, inapplicable, hsjAlpha, searchSeed = NULL) {
         future::future({
+          # Specify the default generator, which users' scripts will employ:
+          # future() selects another.
+          set.seed(searchSeed, kind = "Mersenne-Twister",
+                   normal.kind = "Inversion", sample.kind = "Rejection")
           on.exit({
             Sys.unsetenv("TREESEARCH_CANCEL_FILE")
             Sys.unsetenv("TREESEARCH_PROGRESS_FILE")
@@ -827,11 +831,23 @@ search_server <- function(id, r, AnyTrees, HaveData, UpdateAllTrees, log_fns) {
         searchDataset
       }
 
+      searchDataCode <- if (length(r$searchWithout)) {
+        paste0("dataset[setdiff(names(dataset), ", EnC(r$searchWithout), ")]")
+      } else {
+        "dataset"
+      }
+
+      # Logged, so that users' scripts can repeat the search
+      searchSeed <- sample.int(.Machine$integer.max, 1L)
+      LogSeed <- function() LogCode(paste0("set.seed(", searchSeed, ")"))
+      set.seed(searchSeed)
+
       startTree <- tryCatch({
         if (!AnyTrees()) {
           LogComment("Select starting tree")
-          LogCode(paste0("startTree <- AdditionTree(dataset, concavity = ",
-                         Enquote(concavity()), ")"))
+          LogSeed()
+          LogCode(paste0("startTree <- AdditionTree(", searchDataCode,
+                         ", concavity = ", Enquote(concavity()), ")"))
           AdditionTree(startData, concavity = concavity())
         } else {
           LogComment("Select starting tree")
@@ -859,14 +875,27 @@ search_server <- function(id, r, AnyTrees, HaveData, UpdateAllTrees, log_fns) {
             matching <- TreeDist::LAPJV(adist(treeLabels, SearchTips()))$matching
             scaffold <- KeepTip(r$trees[[1]], !is.na(matching))
             scaffold[["tip.label"]] <- SearchTips()[matching[!is.na(matching)]]
+            LogComment("Match tree labels to most similar taxon names", 0)
+            LogCode(
+              paste0("searchTips <- names(", searchDataCode, ")"),
+              "treeLabels <- TipLabels(trees[[1]])",
+              "matching <- TreeDist::LAPJV(adist(treeLabels, searchTips))$matching",
+              "scaffold <- KeepTip(trees[[1]], !is.na(matching))",
+              "scaffold$tip.label <- searchTips[matching[!is.na(matching)]]",
+              paste0("set.seed(", searchSeed, ")"),
+              paste0("startTree <- AdditionTree(dataset, concavity = ",
+                     Enquote(concavity()), ", constraint = scaffold)")
+            )
             AdditionTree(startData, concavity = concavity(),
                          constraint = scaffold)
           }
         }
       }, error = function(e) {
         LogMsg("Starting tree error: ", conditionMessage(e), "; using fresh tree")
-        LogCode(paste0("startTree <- AdditionTree(dataset, concavity = ",
-                       Enquote(concavity()), ")"))
+        set.seed(searchSeed)
+        LogSeed()
+        LogCode(paste0("startTree <- AdditionTree(", searchDataCode,
+                       ", concavity = ", Enquote(concavity()), ")"))
         AdditionTree(startData, concavity = concavity())
       })
       LogMsg("StartSearch()")
@@ -876,15 +905,14 @@ search_server <- function(id, r, AnyTrees, HaveData, UpdateAllTrees, log_fns) {
       searchConcavity <- concavity()
       searchExtendedIw <- extendedIw()
       LogComment("Search for optimal trees", 1)
+      if (searchNThreads > 1L) {
+        LogComment(c("Results may differ slightly each time:",
+                     "searches that use multiple threads are not repeatable"), 0)
+      }
+      LogSeed()
       LogCode(c(
         "newTrees <- MaximizeParsimony(",
-        if (length(r$searchWithout)) {
-          paste0(
-            "  dataset[setdiff(names(dataset), ", EnC(r$searchWithout), ")],"
-          )
-        } else {
-          "  dataset,"
-        },
+        paste0("  ", searchDataCode, ","),
         "  tree = startTree,",
         paste0("  concavity = ", Enquote(concavity()), ","),
         if (!searchExtendedIw && is.finite(searchConcavity))
@@ -909,7 +937,7 @@ search_server <- function(id, r, AnyTrees, HaveData, UpdateAllTrees, log_fns) {
         searchEffort, searchMaxRep, searchTargetHits,
         searchMaxSeconds, searchPoolSub, searchNThreads,
         cancelPath, progressPath,
-        searchHierarchy, searchInapplicable, searchHsjAlpha
+        searchHierarchy, searchInapplicable, searchHsjAlpha, searchSeed
       )
     }
 
@@ -1168,6 +1196,17 @@ search_server <- function(id, r, AnyTrees, HaveData, UpdateAllTrees, log_fns) {
           # Keep existing last_improved_rep (new search didn't improve score)
           combined <- c(r$allTrees, newTrees)
           combined <- combined[!duplicated(TopologyKeys(combined))]
+          LogCode(
+            "combined <- c(allTrees, newTrees)",
+            "# Identify trees by their splits, ignoring the position of the root",
+            "leaves <- TipLabels(combined[[1]])",
+            "topology <- vapply(combined, function(tree) {",
+            "  splits <- PolarizeSplits(as.Splits(tree, leaves), 1)",
+            "  paste(sort(unique(apply(unclass(splits), 1, paste, collapse = \"\"))),",
+            "        collapse = \" \")",
+            "}, character(1))",
+            "newTrees <- combined[!duplicated(topology)]"
+          )
           # Filter out trees exceeding current poolSuboptimal threshold
           tol <- tolerance()
           if (tol < Inf && length(combined) > 1L) {
@@ -1179,6 +1218,21 @@ search_server <- function(id, r, AnyTrees, HaveData, UpdateAllTrees, log_fns) {
                 error = function(e) NULL
               )
               if (!is.null(sc)) {
+                LogComment("Remove trees longer than the chosen threshold", 0)
+                LogCode(
+                  "scores <- TreeLength(",
+                  "  RootTree(newTrees, 1),",
+                  "  dataset,",
+                  paste0("  concavity = ", Enquote(conc), ","),
+                  paste0("  extended_iw = ", extendedIw(),
+                         if (!is.null(hierarchyCode())) ","),
+                  if (!is.null(hierarchyCode())) {
+                    paste0("  ", paste(hierarchyCode(), collapse = ", "))
+                  },
+                  ")",
+                  paste0("newTrees <- newTrees[scores <= min(scores) + ",
+                         signif(tol), " + sqrt(.Machine$double.eps)]")
+                )
                 combined <- combined[sc <= min(sc) + tol +
                                        sqrt(.Machine$double.eps)]
               }

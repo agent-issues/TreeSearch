@@ -171,7 +171,7 @@ consensus_server <- function(id, r,
     }
 
     LogUserRoot <- function(tree = "cons", dropped = character(0)) {
-      outgroupTips <- setdiff(r$outgroup, dropped)
+      outgroupTips <- setdiff(intersect(r$outgroup, tipLabels()), dropped)
       if (length(outgroupTips)) {
         LogCommentP("Root tree")
         LogCodeP(paste0(tree, " <- RootTree(", tree, ", ",
@@ -211,6 +211,16 @@ consensus_server <- function(id, r,
         "  cex = 0.9            # Smaller font size",
         ")"
       ))
+    }
+
+    LogClusterPar <- function() {
+      LogCommentP("Set up plotting area")
+      LogCodeP(
+        "par(",
+        "  mar = c(0.2, 0, 0.2, 0), # Narrow margins",
+        "  xpd = NA                 # Display overflowing text",
+        ")"
+      )
     }
 
     UCFirst <- function(str) {
@@ -273,7 +283,17 @@ consensus_server <- function(id, r,
       Rogue::ColByStability(r$trees)
     })
 
-    Rogues <- bindCache(reactive({
+    # Do not log code here: it would be missing from the log whenever the result
+    # is retrieved from the cache, which is shared between sessions.
+    RogueAnalysis <- bindCache(reactive({
+      withProgress(
+        message = "Identifying rogues", value = 0.99,
+        Rogue::QuickRogue(r$trees, neverDrop = input$neverDrop,
+                          fullSeq = TRUE, p = consP())
+      )
+    }), r$treeHash, input$neverDrop, consP())
+
+    Rogues <- reactive({
       if (AnyTrees() && inherits(r$trees, "multiPhylo")) {
         LogComment("Check for rogue taxa", 2)
         LogComment(paste0(
@@ -291,17 +311,13 @@ consensus_server <- function(id, r,
           "print(rogues) # Detailed results of rogue analysis",
           "print(rogues$taxon[-1]) # Sequence of taxa to drop"
         ))
-        withProgress(
-          message = "Identifying rogues", value = 0.99,
-          rogues <- Rogue::QuickRogue(r$trees, neverDrop = input$neverDrop,
-                                      fullSeq = TRUE, p = consP())
-        )
+        rogues <- RogueAnalysis()
         rogues[!rogues$taxon %in% input$neverDrop, ]
       } else {
         data.frame(num = 0, taxNum = NA_integer_, taxon = NA_character_,
                    rawImprovement = NA_real_, IC = 0)
       }
-    }), r$treeHash, input$neverDrop, consP())
+    })
 
     dropSeq <- reactive({
       LogMsg("dropSeq()")
@@ -327,6 +343,23 @@ consensus_server <- function(id, r,
         legend = c("Stable", "Unstable"),
         title = "Leaf stability",
         title.font = 2
+      )
+    }
+
+    LogTipColLegend <- function() {
+      LogCommentP("Add legend for tip colours", 1)
+      LogCodeP(
+        "PlotTools::SpectrumLegend(",
+        "  \"bottomleft\",",
+        "  horiz = TRUE,",
+        "  inset = 0.01,",
+        "  bty = \"n\",",
+        "  xpd = NA,",
+        "  palette = hcl.colors(131, \"inferno\")[1:101],",
+        "  legend = c(\"Stable\", \"Unstable\"),",
+        "  title = \"Leaf stability\",",
+        "  title.font = 2",
+        ")"
       )
     }
 
@@ -782,6 +815,7 @@ consensus_server <- function(id, r,
         LabelConcordance()
       } else {
         plot(plottedTree, tip.color = TipCols()[plottedTree$tip.label])
+        LabelConcordance()
         TipColLegend()
       }
     }
@@ -791,7 +825,7 @@ consensus_server <- function(id, r,
       LogPar()
       n <- PlottedChar()
       if (whichTree() > 0) {
-        LogComment(paste("Select tree", whichTree(), "from tree set"))
+        LogCommentP(paste("Select tree", whichTree(), "from tree set"))
       }
       LogPlottedTree()
       if (length(n) && n > 0L) {
@@ -800,22 +834,71 @@ consensus_server <- function(id, r,
         } else {
           LogCommentP(paste("Map character", n, "onto consensus tree"))
         }
+        outgroupTips <- intersect(r$outgroup, tipLabels())
+        rootCode <- if (length(outgroupTips)) {
+          paste0("RootTree(tr, ", EnC(outgroupTips), ")")
+        }
+        impact <- tryCatch(PolEscVal(), error = function(e) NULL)
+        colourTips <- !is.null(impact) && max(impact) > 0
+        if (colourTips) {
+          LogCommentP("Colour tips by their impact on tree score", 0)
+          LogCodeP(
+            "impact <- LengthAdded(",
+            "  trees,",
+            paste0("  dataset[trees[[1]]$tip.label, ", n, "],"),
+            paste0("  concavity = ", Enquote(concavity())),
+            ")",
+            "impact <- pmax(impact, 0)",
+            "tipCols <- hcl.colors(256, \"inferno\")[",
+            "  1 + (192 * impact[plottedTree$tip.label] / max(impact))",
+            "]"
+          )
+        }
         LogCodeP(
           "PlotCharacter(",
-          if (whichTree() > 0) "  tree = MakeTreeBinary(plottedTree)," else
-            paste0("  tree = lapply(RootTree(trees, ", EnC(r$outgroup),
-                   "), MakeTreeBinary),"),
+          if (whichTree() > 0) {
+            "  tree = MakeTreeBinary(plottedTree),"
+          } else if (is.null(rootCode)) {
+            "  tree = lapply(trees, MakeTreeBinary),"
+          } else {
+            paste0("  tree = lapply(trees, function(tr) MakeTreeBinary(",
+                   rootCode, ")),")
+          },
           "  dataset = dataset,",
           paste0("  char = ", n, ","),
           paste0("  updateTips = ", "updateTips" %in% input$mapDisplay, ","),
           "  Display = function(tr) {",
-          paste0("    tr <- RootTree(tr, ", EnC(r$outgroup), ")"),
-          "    tr$edge.length <- rep.int(2, nrow(tr$edge))",
-          "    SortTree(tr)",
+          if (!is.null(rootCode)) paste0("    tr <- ", rootCode),
+          if ("tipsRight" %in% input$mapDisplay) {
+            "    tr$edge.length <- NULL # Align tips"
+          } else {
+            "    tr$edge.length <- rep.int(1, nrow(tr$edge))"
+          },
+          if (r$sortTrees) {
+            "    SortTree(tr, order = names(dataset))"
+          } else {
+            "    tr"
+          },
           "  },",
+          paste0("  tip.color = ", if (colourTips) "tipCols" else "\"black\"",
+                 ","),
           "  edge.width = 2.5",
           ")"
         )
+        if (colourTips) {
+          LogCommentP("Add legend for tip colours")
+          LogCodeP(
+            "PlotTools::SpectrumLegend(",
+            "  \"bottomleft\",",
+            "  bty = \"n\",",
+            "  palette = hcl.colors(256, \"inferno\")[1:193],",
+            "  title = \"Mean tree score\\nimpact\",",
+            "  title.font = 2,",
+            "  y.intersp = 1.42,",
+            "  legend = c(signif(4:1 * max(impact) / 4, 3), \"No impact\")",
+            ")"
+          )
+        }
         LogConcordance()
       } else {
         LogCommentP("Plot single tree")
@@ -823,6 +906,8 @@ consensus_server <- function(id, r,
           "tipCols <- Rogue::ColByStability(trees)[plottedTree$tip.label]",
           "plot(plottedTree, tip.color = tipCols)"
         )
+        LogConcordance()
+        LogTipColLegend()
       }
     }
 
@@ -924,6 +1009,7 @@ consensus_server <- function(id, r,
       } else {
         character(0)
       }
+      LogClusterPar()
       if (cl$sil > silThreshold()) {
         nRow <- ceiling(cl$n / 3)
         LogCommentP("Plot consensus of each tree cluster", 2)
@@ -944,15 +1030,19 @@ consensus_server <- function(id, r,
           "  clusterTrees <- trees[clustering == i]",
           "  cons <- ConsensusWithout(",
           "    trees = clusterTrees,",
-          paste0("    tip = ", EnC(dropped), ","),
+          if (length(dropped)) paste0("    tip = ", EnC(dropped), ","),
           paste0("    p = ", consP()),
           "  )"
         )
+        LogIndent(+2)
         LogUserRoot(dropped = dropped)
         if (unitEdge()) {
-          LogExprP("  cons$edge.length <- rep.int(1, nrow(cons$edge))")
+          LogCodeP("cons$edge.length <- rep.int(1, nrow(cons$edge))")
         }
-        LogCodeP("  TreeTools::SortTree(cons)", "})")
+        LogSortEdges("cons")
+        LogCodeP("cons")
+        LogIndent(-2)
+        LogCodeP("})")
         LogCommentP(paste0(
           "Compare splits across clusters to highlight unique edges"
         ))
@@ -995,7 +1085,7 @@ consensus_server <- function(id, r,
                  "  tip.color = tipCols[cons$tip.label]",
                  ")")
         LogCodeP("legend(",
-                 "  \"bottomright\",",
+                 "  \"topright\",",
                  "  paste(\"Cluster\", i),",
                  "  pch = 15,",
                  "  pt.cex = 1.5,",
@@ -1035,10 +1125,20 @@ consensus_server <- function(id, r,
           "  edge.width = 2, # Widen lines",
           "  font = 3,       # Italicize labels",
           "  cex = 0.83,     # Shrink tip font size",
+          paste0("  edge.color = ", Enquote(palettes[[1]]), ","),
           "  tip.color = tipCols",
           ")"
         )
         LogConcordance()
+        LogCodeP(
+          "legend(",
+          "  \"topright\",",
+          "  \"No clustering\",",
+          "  pch = 16,",
+          paste0("  col = ", Enquote(palettes[[1]]), ","),
+          "  bty = \"n\"",
+          ")"
+        )
       }
     }
 
@@ -1107,7 +1207,9 @@ consensus_server <- function(id, r,
     # R code logging for plots (for downloads)
     ############################################################################
 
-    RCode <- bindCache(reactive({
+    # Written afresh for each download.  Don't cache: the script names files
+    # that belong to one session, and the app's cache is shared between sessions.
+    RCode <- function() isolate({
       switch(
         plotFormat(),
         "cons" = LogConsensusPlot(),
@@ -1116,42 +1218,7 @@ consensus_server <- function(id, r,
         "space" = LogTreespacePlot()
       )
       r$plotLog
-    }),
-      switch(
-        plotFormat(),
-
-        "clus" = list(r$treeHash, plotFormat(),
-                      r$keepNTips, input$excludedTip,
-                      consP(),
-                      input$neverDrop, r$outgroup,
-                      distMeth(),
-                      input$concordance,
-                      silThreshold()),
-        "cons" = list(r$treeHash, plotFormat(),
-                      r$keepNTips, input$excludedTip,
-                      consP(),
-                      input$neverDrop, r$outgroup,
-                      input$concordance),
-        "ind" = list(PlottedChar(),
-                     whichTree(),
-                     input$concordance,
-                     r$outgroup,
-                     concavity(),
-                     input$mapDisplay,
-                     r$dataHash, r$treeHash),
-        "space" = list(r$treeHash, plotFormat(),
-                       min(dims(), nProjDim()),
-                       TreeCols(),
-                       treePch(),
-                       distMeth(),
-                       ts_spaceCol(),
-                       ts_mapLines(),
-                       concavity(),
-                       ts_spacePch(),
-                       if (ts_spacePch() == "relat") ts_relators(),
-                       silThreshold())
-      )
-    )
+    })
 
     ############################################################################
     # Character map legend + notes (htmlOutput)

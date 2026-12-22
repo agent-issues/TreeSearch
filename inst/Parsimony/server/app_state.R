@@ -20,6 +20,8 @@ AppState <- function() {
     dataHash      = NULL,          # rlang::hash() of dataset (change trigger)
     dataFileVisible = TRUE,        # whether file-upload UI is shown
     readDataFile  = NULL,          # string: R expression used to read data file
+    loadedFile    = NULL,          # string: cached copy of the file `dataset` was read from
+    loadDataCode  = NULL,          # character: R code that reads `dataset` from loadedFile
 
     # -- File tracking (logging) --
     # Counters for unique file uploads per session (used by logging)

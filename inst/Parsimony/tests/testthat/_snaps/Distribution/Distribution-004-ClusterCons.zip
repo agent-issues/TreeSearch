@@ -11,8 +11,6 @@
 # This log was generated procedurally to facilitate the reproduction of
 # figures obtained during an interactive Shiny session.
 # It is provided without guarantee of completeness or accuracy.
-# In particular, code will not be logged when previously computed values
-# are retrieved from cache.
 # 
 # Before running, check that the script and any data files are in the
 # R working directory, which can be read with getwd() and set with setwd().
@@ -46,7 +44,7 @@ dataset <- ReadAsPhyDat(dataFile)
 
 # Load trees from file
 treeFile <- dataFile # Test mode
-trees <- read.nexus(treeFile)
+trees <- read.nexus(treeFile, force.multi = TRUE)
 
 # Compute tree distances
 dists <- TreeDist::ClusteringInfoDistance(trees)
@@ -93,6 +91,12 @@ bestCluster <- c("none", "pam", "hmm", "kmn")[bestMethodId]
 # No significant clustering was found.
 clustering <- 1 # Assign all trees to single cluster
 
+# Set up plotting area
+par(
+  mar = c(0.2, 0, 0.2, 0), # Narrow margins
+  xpd = NA                 # Display overflowing text
+)
+
 # No clustering structure: Plot consensus tree
 cons <- ConsensusWithout(
   trees = trees,
@@ -115,6 +119,7 @@ plot(
   edge.width = 2, # Widen lines
   font = 3,       # Italicize labels
   cex = 0.83,     # Shrink tip font size
+  edge.color = "#7a6c36",
   tip.color = tipCols
 )
 
@@ -128,4 +133,11 @@ LabelSplits(
   col = SupportColor(concordance),
   frame = "none",
   pos = 3
+)
+legend(
+  "topright",
+  "No clustering",
+  pch = 16,
+  col = "#7a6c36",
+  bty = "n"
 )

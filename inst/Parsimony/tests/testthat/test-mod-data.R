@@ -295,6 +295,9 @@ test_that("PrethinIndex() and WideSampleCode() agree", {
   # Small ranges log the unchanged pre-fix expression (download snapshots)
   expect_equal(WideSampleCode("trees", c(77, 125), 48, maxTrees = 512),
                "trees <- WideSample(trees[77:125], 48)")
+  expect_equal(WideSampleCode("allTrees", c(1, 125), 48, maxTrees = 512,
+                              nAll = 125),
+               "trees <- WideSample(allTrees, 48)")
   code <- WideSampleCode("allTrees", c(11, 10010), 48, maxTrees = 512)
   expect_equal(code, paste0("trees <- WideSample(allTrees[11:10010]",
                             "[round(seq(1, 10000, length.out = 512))], 48)"))
@@ -383,7 +386,7 @@ test_that("large uploaded tree sets are thinned from evenly spaced trees", {
 
   # Logged code reproduces the selection
   logged <- grep("WideSample(", out$code, fixed = TRUE, value = TRUE)
-  expect_equal(logged, paste0("trees <- WideSample(allTrees[1:60]",
+  expect_equal(logged, paste0("trees <- WideSample(allTrees",
                               "[round(seq(1, 60, length.out = 48))], 48)"))
   allTrees <- out$allTrees
   eval(parse(text = logged))
@@ -403,7 +406,7 @@ test_that("tree sets within the cap are thinned from every tree", {
   expect_equal(nGiven, 60)
   expect_length(out$trees, 48)
   expect_equal(grep("WideSample(", out$code, fixed = TRUE, value = TRUE),
-               "trees <- WideSample(allTrees[1:60], 48)")
+               "trees <- WideSample(allTrees, 48)")
 })
 
 test_that("errors processing uploaded trees are shown, not swallowed", {
@@ -591,4 +594,42 @@ test_that("Repeated taxa in Nexus files prompt a warning", {
 
   expect_length(upload_nexus(rows[-3])$warnings, 0)
   expect_length(upload_nexus(rows[-3], nTax = NULL)$warnings, 0)
+})
+
+test_that("Data loaded through the tree box are logged and exported", {
+  nexFile <- tempfile(fileext = ".nex")
+  on.exit(unlink(nexFile))
+  writeLines(c("#NEXUS", "BEGIN DATA;", "DIMENSIONS NTAX=4 NCHAR=4;",
+               "FORMAT DATATYPE=STANDARD MISSING=? GAP=-;", "MATRIX",
+               "t1 0101", "t2 0011", "t3 1111", "t4 1110", ";", "END;"),
+             nexFile)
+  code <- character(0)
+  copied <- NULL
+  log_fns <- stub_log_fns
+  log_fns$LogCode <- function(...) code <<- c(code, ...)
+  log_fns$CacheInput <- function(type, fileName) copied <<- type
+  log_fns$LastFile <- function(type) nexFile
+
+  r <- make_data_state(readTreeFile = NULL)
+  out <- NULL
+  shiny::testServer(
+    data_server,
+    args = list(r = r, parent_session = shiny::MockShinySession$new(),
+                callbacks = stub_callbacks, log_fns = log_fns),
+    {
+      session$setInputs(treeFile = data.frame(name = "matrix.nex",
+                                              datapath = nexFile))
+      out <<- list(dataset = r$dataset, file = r$loadedFile,
+                   code = r$loadDataCode)
+    }
+  )
+  expect_equal(copied, "data")
+  expect_equal(out$file, nexFile)
+
+  logEnv <- new.env()
+  eval(parse(text = code), logEnv)
+  expect_equal(logEnv$dataset, out$dataset)
+  plotEnv <- list2env(list(dataFile = out$file))
+  eval(parse(text = out$code), plotEnv)
+  expect_equal(plotEnv$dataset, out$dataset)
 })
