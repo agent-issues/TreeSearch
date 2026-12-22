@@ -203,3 +203,68 @@ if (FALSE) test_that("SPR works", {
   
 
 })
+
+test_that("SPR move indices do not overflow in large trees", {
+  # int_fast16_t has 16 bits on Windows and macOS: a tree with 120 leaves has
+  # more than 2^15 - 1 moves.
+  nTip <- 120
+  tr <- Preorder(RootTree(PectinateTree(nTip), 1))
+  moves <- TreeSearch:::spr_moves(tr[["edge"]])
+  nEdge <- nrow(tr[["edge"]])
+  expect_gt(nrow(moves), 2 ^ 15)
+  expect_true(all(moves[, 1:2] >= 0 & moves[, 1:2] < nEdge))
+  expect_false(any(duplicated(moves[, 1:2])))
+  # Every edge can be pruned except (counting from zero) 1, which represents the
+  # same split as 0; and 3, which leaves only the edge between leaves 1 and 2
+  expect_setequal(moves[, 1], setdiff(seq_len(nEdge) - 1, c(1, 3)))
+
+  for (move in c(0, 32766, 32767, 32768, nrow(moves) - 1)) {
+    result <- cSPR(tr, move)
+    expect_equal(sort(result[["edge"]][, 2]), sort(tr[["edge"]][, 2]))
+    expect_false(all(as.Splits(result) %in% as.Splits(tr)))
+  }
+})
+
+test_that("Compiled rearrangement functions reject invalid indices", {
+  tr <- Preorder(RootTree(BalancedTree(8), 1))
+  for (bad in list(-1L, -3L, NA_integer_, integer(0), 1:2)) {
+    expect_error(cNNI(tr, bad, 1L), "edgeToBreak.* non-negative integer")
+    expect_error(cNNI(tr, 1L, bad), "whichSwitch.* non-negative integer")
+    expect_error(cSPR(tr, bad), "whichMove.* non-negative integer")
+  }
+})
+
+test_that("Compiled rearrangement functions reject unsuitable trees", {
+  # Too few leaves for a move: previously a division by zero
+  expect_error(cSPR(Preorder(BalancedTree(2)), 1), "< 5 edges")
+  expect_error(cSPR(Preorder(RootTree(BalancedTree(3), 1)), 1), "< 5 edges")
+
+  # Not bifurcating
+  unrooted <- UnrootTree(BalancedTree(8))
+  polytomy <- Preorder(ape::read.tree(text = "(a, ((b, c, d, e), (f, g)));"))
+  single <- Preorder(ape::read.tree(text = "(a, ((b, (c)), (d, (e, f))));"))
+  star <- StarTree(8)
+  for (tree in list(unrooted, polytomy, single, star)) {
+    expect_error(cNNI(tree, 0, 0), "must be rooted and bifurcating")
+    expect_error(cSPR(tree, 0))
+    expect_error(TreeSearch:::all_tbr(tree[["edge"]], integer(0)))
+  }
+  expect_error(cSPR(polytomy, 0), "bifurcating")
+  expect_error(SPRMoves(polytomy), "bifurcating")
+  expect_error(TBRMoves(polytomy), "bifurcating")
+
+  # Malformed or misordered edge matrices
+  edge <- Preorder(RootTree(BalancedTree(8), 1))[["edge"]]
+  expect_error(TreeSearch:::nni(edge[, 1, drop = FALSE], 0, 0), "two columns")
+  duplicated <- edge
+  duplicated[3, 2] <- 1L
+  expect_error(TreeSearch:::nni(duplicated, 0, 0), "not numbered as expected")
+  misordered <- edge[c(1, 2, nrow(edge):3), ]
+  expect_error(TreeSearch:::spr_moves(misordered), "listed in preorder")
+  expect_error(TreeSearch:::all_spr(misordered, integer(0)),
+               "listed in preorder")
+  renumbered <- edge
+  renumbered[edge == 10] <- 11L
+  renumbered[edge == 11] <- 10L
+  expect_error(TreeSearch:::spr_moves(renumbered), "numbered in preorder")
+})

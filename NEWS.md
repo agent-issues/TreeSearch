@@ -1,5 +1,13 @@
 # To integrate into 2.0.0 notes
 
+- `cSPR()` no longer corrupts memory on Windows and macOS when a tree has more
+  than around 100 leaves.
+
+- `cNNI()`, `cSPR()`, `SPRMoves()` and `TBRMoves()` now give an error, rather
+  than reading or writing outside allocated memory or crashing R, when a tree
+  is not bifurcating, `cSPR()` is given a tree with fewer than four leaves, or
+  `edgeToBreak`, `whichSwitch` or `whichMove` is negative or `NA`.
+
 - `WideSample(effort = 1)` on tree sets too large for a distance matrix
   converts the trees to splits once, rather than once per selected tree,
   when `dist` is a split-based TreeDist distance such as the default
