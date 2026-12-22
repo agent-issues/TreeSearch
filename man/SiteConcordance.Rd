@@ -131,6 +131,7 @@ phylogenetic information of each split in \code{tree}, named according to the
 split's internal numbering.
 \code{NaN} is returned for a split that no character is informative about
 (zero possible information, a 0 / 0 division).
+If \code{tree} contains no splits, \code{NULL} is returned with a warning.
 
 \code{SharedPhylogeneticConcordance()} returns a numeric vector giving the
 shared phylogenetic concordance of each split in \code{tree} with the characters
@@ -139,6 +140,7 @@ The attribute \code{weighted.mean} gives the mean value, weighted by the
 summed information content of each split.
 \code{NaN} is returned for a split that contains no information when reduced to
 the leaves of any character (zero possible information, a 0 / 0 division).
+If \code{tree} contains no splits, \code{NULL} is returned with a warning.
 }
 \description{
 Concordance measures the strength of support that characters in a dataset

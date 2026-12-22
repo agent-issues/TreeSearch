@@ -878,3 +878,13 @@ test_that("Wholly ambiguous characters do not influence concordance", {
     expect_true(all(is.nan(allNaN)))
   }
 })
+
+test_that("Phylogenetic concordances handle trees without splits", {
+  tree <- StarTree(8)
+  dataset <- MatrixToPhyDat(matrix(rep(0:1, each = 4),
+                                   dimnames = list(tree$tip.label, NULL)))
+  expect_warning(expect_null(PhylogeneticConcordance(tree, dataset)),
+                 "no splits")
+  expect_warning(expect_null(SharedPhylogeneticConcordance(tree, dataset)),
+                 "no splits")
+})

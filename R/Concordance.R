@@ -1369,6 +1369,7 @@ QuartetConcordance <- function(
 #' split's internal numbering.
 #' `NaN` is returned for a split that no character is informative about
 #' (zero possible information, a 0 / 0 division).
+#' If `tree` contains no splits, `NULL` is returned with a warning.
 #'
 #' @importFrom TreeTools as.multiPhylo as.Splits CladisticInfo KeepTip
 #' @importFrom TreeTools MatchStrings Subsplit
@@ -1380,6 +1381,10 @@ PhylogeneticConcordance <- function(tree, dataset) {
   }
   dataset <- dataset[MatchStrings(TipLabels(tree), names(dataset))]
   splits <- as.Splits(tree)
+  if (length(splits) == 0L) {
+    warning("Cannot calculate concordance: `tree` contains no splits.")
+    return(NULL)
+  }
   if (is.null(names(splits))) {
     names(splits) <- paste0("sp", seq_along(splits))
   }
@@ -1435,6 +1440,7 @@ PhylogeneticConcordance <- function(tree, dataset) {
 #' summed information content of each split.
 #' `NaN` is returned for a split that contains no information when reduced to
 #' the leaves of any character (zero possible information, a 0 / 0 division).
+#' If `tree` contains no splits, `NULL` is returned with a warning.
 #' @importFrom TreeTools as.multiPhylo MatchStrings
 #' @importFrom TreeDist ClusteringInfo SharedPhylogeneticInfo
 #' @export
@@ -1444,7 +1450,12 @@ SharedPhylogeneticConcordance <- function(tree, dataset) {
     return(NULL)
   }
   dataset <- dataset[MatchStrings(TipLabels(tree), names(dataset))]
-  splits <- as.multiPhylo(as.Splits(tree))
+  splits <- as.Splits(tree)
+  if (length(splits) == 0L) {
+    warning("Cannot calculate concordance: `tree` contains no splits.")
+    return(NULL)
+  }
+  splits <- as.multiPhylo(splits)
   characters <- as.multiPhylo(dataset)
   blankRet <- matrix(0, length(splits), 2,
                      dimnames = list(names(splits), c("mi", "possible")))
