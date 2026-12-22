@@ -1293,12 +1293,15 @@ SweepOutcome sweep_equal_neighbours(TreeState& tree, const DataSet& ds,
   std::vector<char> in_sub(tree.n_node, 0);
 
   for (int clip = 0; clip < tree.n_node; ++clip) {
-    if (check_interrupt()) return SweepOutcome::STOPPED;
-    if (check_timeout && check_timeout()) return SweepOutcome::STOPPED;
-    if (pool.size() >= pool.max_size) return SweepOutcome::STOPPED;
-
     const int nx = clip == n_tip ? n_tip : tree.parent[clip];
     if (nx == n_tip) continue;            // root edge: handled below
+
+    if (check_interrupt()) return SweepOutcome::STOPPED;
+    if (pool.size() >= pool.max_size) return SweepOutcome::STOPPED;
+    // Poll last: callers may record a timeout whenever this returns true, so
+    // ask only while there is work left to do.
+    if (check_timeout && check_timeout()) return SweepOutcome::STOPPED;
+
     const int nz = tree.parent[nx];
     const int nxi = nx - n_tip;
     const int ns = tree.left[nxi] == clip ? tree.right[nxi] : tree.left[nxi];
@@ -1362,11 +1365,11 @@ void collect_equal_neighbours(TreePool& pool, const DataSet& ds,
   const double eps = std::isfinite(ds.concavity) ? 1e-9 : 1e-10;
   int idx = 0;
   while (idx < pool.size() && pool.size() < pool.max_size) {
-    if (check_timeout && check_timeout()) return;
     const PoolEntry& entry = pool.all()[idx];
     ++idx;
     if (entry.score > pool.best_score() + eps) continue;
     if (!swept.insert(hash_tree(entry.tree)).second) continue;
+    if (check_timeout && check_timeout()) return;
 
     TreeState tree = entry.tree;         // copy: the pool may reallocate
     const SweepOutcome outcome =
