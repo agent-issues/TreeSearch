@@ -68,6 +68,14 @@
   scored against the wrong rows of the dataset, giving incorrect scores.
   `EdgeListScore()` likewise requires a tree with as many leaves as `dataset`
   has taxa; larger trees caused it to read beyond the end of the data.
+- `JackLabels()` no longer fails when `tree` contains a single split and
+  iterations contain multiple trees, or when `jackTrees` is a single tree.
+  An unrecognized `format` is now an error, rather than returning numbers.
+
+- `TaxonInfluence()` returns a distance-weighted mean, rather than `NaN`, when
+  all trees in `tree` are identical.  Its documentation no longer states that
+  `tree` is used as a starting tree; this has not been the case since searches
+  moved from `Morphy()` to `MaximizeParsimony()`.
 
 - `WideSample(effort = 1)` on tree sets too large for a distance matrix
   converts the trees to splits once, rather than once per selected tree,

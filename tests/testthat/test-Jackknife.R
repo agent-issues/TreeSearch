@@ -85,3 +85,55 @@ test_that("JackLabels() handles multiple trees per iteration", {
                                    )[["node.label"]]),
                lab)
 })
+
+test_that("JackLabels() supports trees with a single split", {
+  tree <- ape::read.tree(text = "((a, b), (c, d));")
+  other <- ape::read.tree(text = "((a, c), (b, d));")
+  node <- names(TreeTools::SplitFrequency(tree, list(tree)))
+  expect_length(node, 1)
+
+  # Support; undecided; contradict; support
+  jackTrees <- list(c(tree, tree), c(tree, other), c(other, other), tree)
+  expected <- structure(setNames(2 / 3, node), decisive = setNames(3, node))
+  expect_equal(JackLabels(tree, jackTrees, plot = FALSE, format = "numeric"),
+               expected)
+  # Names of iterations must not displace those of nodes
+  expect_equal(JackLabels(tree, setNames(jackTrees, letters[1:4]),
+                          plot = FALSE, format = "numeric"),
+               expected)
+  lab <- JackLabels(tree, jackTrees, plot = FALSE, showFraction = TRUE)
+  expect_length(lab, tree[["Nnode"]])
+  expect_match(lab[as.integer(node) - 4L], "{2 / 3}", fixed = TRUE)
+
+  # No splits
+  star <- TreeTools::StarTree(letters[1:4])
+  expect_equal(JackLabels(star, jackTrees, plot = FALSE), "")
+})
+
+test_that("JackLabels() accepts a single tree", {
+  tree <- TreeTools::BalancedTree(7)
+  oneTree <- TreeTools::PectinateTree(7)
+  for (format in c("numeric", "character")) {
+    expect_equal(JackLabels(tree, oneTree, plot = FALSE, format = format),
+                 JackLabels(tree, list(oneTree), plot = FALSE, format = format))
+  }
+  expect_setequal(JackLabels(tree, oneTree, plot = FALSE, format = "numeric"),
+                  0:1)
+})
+
+test_that("JackLabels() rejects unrecognized formats", {
+  tree <- TreeTools::BalancedTree(5)
+  Labels <- function(format) {
+    JackLabels(tree, list(tree, tree), plot = FALSE, format = format)
+  }
+  for (bad in list("bogus", "", NA, NA_character_, NULL, 1,
+                   c("numeric", "character"))) {
+    expect_error(Labels(bad), "`format` must be \"numeric\" or \"character\"")
+  }
+  for (ok in c("n", "num", "NUMBER", "Double", "numeric")) {
+    expect_type(Labels(ok), "double")
+  }
+  for (ok in c("c", "char", "Text", "character")) {
+    expect_type(Labels(ok), "character")
+  }
+})
