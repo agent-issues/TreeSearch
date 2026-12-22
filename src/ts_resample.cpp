@@ -138,6 +138,81 @@ ResampleResult resample_search(
 
 // ---- Successive Approximations ----
 
+// For each pattern, a number of steps that no tree can exceed.
+// - Fitch: assigning any one state to every internal node costs one step per
+//   leaf that lacks that state.
+// - With inapplicable tokens: a step requires applicable leaves on both sides
+//   of a node, so there are fewer steps than applicable leaves.
+static std::vector<int> max_steps_per_pattern(
+    const double* contrast_r, int n_tokens, int n_states,
+    const int* tip_data_r, int n_tips, int n_patterns,
+    const char** levels_r)
+{
+  int inapp = -1;
+  for (int s = 0; s < n_states; ++s) {
+    if (levels_r[s][0] == '-' && levels_r[s][1] == '\0') inapp = s;
+  }
+  std::vector<int> max_steps(n_patterns);
+  std::vector<int> n_with(n_states);
+  for (int p = 0; p < n_patterns; ++p) {
+    std::fill(n_with.begin(), n_with.end(), 0);
+    int n_applicable = 0;
+    for (int tip = 0; tip < n_tips; ++tip) {
+      const int token = tip_data_r[tip + n_tips * p] - 1;
+      bool applicable = false;
+      for (int s = 0; s < n_states; ++s) {
+        if (contrast_r[token + n_tokens * s] > 0.5) {
+          ++n_with[s];
+          if (s != inapp) applicable = true;
+        }
+      }
+      if (applicable) ++n_applicable;
+    }
+    max_steps[p] = (inapp >= 0 && n_with[inapp] > 0)
+        ? n_applicable
+        : n_tips - *std::max_element(n_with.begin(), n_with.end());
+  }
+  return max_steps;
+}
+
+// Convert real-valued weights to integers, preserving their ratios.
+//
+// Where possible, the smallest nonzero weight becomes 1.  But SA weights span
+// a factor of about n_tips^k, so this could overflow the `int`s in which the
+// search kernels sum weight * steps.  If the longest possible tree would then
+// exceed kMaxTotal, use the largest scale that keeps it within the limit.
+// Characters too homoplasious to register at that scale retain a weight of 1,
+// so that they can still resolve groups on which better characters are silent.
+static std::vector<int> integer_weights(const std::vector<double>& weights,
+                                        const std::vector<int>& step_bound)
+{
+  // Below INT_MAX / 2, as the ratchet can double a character's weight.
+  constexpr double kMaxTotal = 1e9;
+  constexpr double kMinWeight = 1e-12;
+
+  double min_nz = HUGE_VAL;
+  double max_wt = 0.0;
+  double total = 0.0;
+  for (size_t p = 0; p < weights.size(); ++p) {
+    if (weights[p] <= kMinWeight) continue;
+    min_nz = std::min(min_nz, weights[p]);
+    max_wt = std::max(max_wt, weights[p]);
+    // Allow one further step for the cost of a candidate insertion.
+    if (step_bound[p] > 0) total += weights[p] * (step_bound[p] + 1.0);
+  }
+
+  std::vector<int> result(weights.size(), 0);
+  if (max_wt == 0.0) return result;
+  // Bounding max_wt covers invariant characters, which add nothing to `total`.
+  const double scale = std::min(1.0 / min_nz,
+                                kMaxTotal / std::max(total, max_wt));
+  for (size_t p = 0; p < weights.size(); ++p) {
+    if (weights[p] <= kMinWeight) continue;
+    result[p] = std::max(1, static_cast<int>(std::round(weights[p] * scale)));
+  }
+  return result;
+}
+
 SAResult successive_approximations(
     const double* contrast_r, int n_tokens, int n_states,
     const int* tip_data_r, int n_tips, int n_patterns,
@@ -162,6 +237,9 @@ SAResult successive_approximations(
 
   int n_internal = n_tips - 1;
 
+  const std::vector<int> step_bound = max_steps_per_pattern(
+      contrast_r, n_tokens, n_states, tip_data_r, n_tips, n_patterns, levels_r);
+
   // SA weights start at 1.0 for all patterns
   std::vector<double> sa_weights(n_patterns, 1.0);
 
@@ -174,26 +252,15 @@ SAResult successive_approximations(
     // Build effective weights: original_weight * sa_weight (rounded to int)
     // SA weighting modifies the relative importance, but we need integer
     // weights for build_dataset. Multiply original_weight * sa_weight and round.
-    // To preserve precision, we scale so the minimum nonzero weight is 1.
+    // integer_weights() chooses a scale that preserves precision without
+    // letting the search's `int` step totals overflow.
     std::vector<double> effective_d(n_patterns);
     for (int p = 0; p < n_patterns; ++p) {
       effective_d[p] = original_weights[p] * sa_weights[p];
     }
 
-    // Find minimum nonzero effective weight for scaling
-    double min_nz = 1e18;
-    for (int p = 0; p < n_patterns; ++p) {
-      if (effective_d[p] > 1e-12 && effective_d[p] < min_nz) {
-        min_nz = effective_d[p];
-      }
-    }
-    if (min_nz < 1e-12) min_nz = 1.0;
-
-    std::vector<int> effective_weights(n_patterns);
-    for (int p = 0; p < n_patterns; ++p) {
-      effective_weights[p] = std::max(0,
-          static_cast<int>(std::round(effective_d[p] / min_nz)));
-    }
+    const std::vector<int> effective_weights =
+        integer_weights(effective_d, step_bound);
 
     // Build dataset with effective weights
     DataSet ds = build_dataset(
@@ -304,6 +371,8 @@ SAResult successive_approximations(
         }
       }
       if (sa_weights[p] < 0.0) sa_weights[p] = 0.0;
+      // A very large k can overflow even a double
+      if (sa_weights[p] > 1e200) sa_weights[p] = 1e200;
     }
 
     // Save edge matrix (reuse ep/ec from above; may be overwritten next iter)

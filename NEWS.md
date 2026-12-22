@@ -125,6 +125,14 @@
   unsupported clades in the strict consensus. The hit count used by
   `targetHits` and other stopping rules likewise now recognizes such ties, as
   do `MultiRatchet()` and `Suboptimality()`.
+- `SuccessiveApproximations()` no longer returns poor trees, or runs
+  indefinitely, when character weights exceed the integer range. This could
+  occur with high values of `k` (e.g. `k = 6` with 100 leaves), or with the
+  default `k = 3` and several hundred leaves.
+
+- `SuccessiveApproximations()` now reports the score of its tree under the
+  specified `concavity`, matching `TreeLength()`. Under implied weights and
+  profile parsimony, it previously reported an equal weights length.
 
 - `WideSample(effort = 1)` on tree sets too large for a distance matrix
   converts the trees to splits once, rather than once per selected tree,
@@ -925,6 +933,18 @@
     an implied weights search with a concavity constant of 5, without warning.
     Name every argument after `tree`.
 - `Suboptimality(proportional = )` is deprecated; use `normalize` instead.
+  The previous `MaximizeParsimony()` (R-loop search using MorphyLib) has been
+  renamed to `Morphy()`.
+  Code that passes Morphy-style parameters (e.g. `ratchIter`, `tbrIter`,
+  `maxHits`) to `MaximizeParsimony()` will be automatically forwarded to
+  `Morphy()` with a deprecation warning.
+  Update your code to call `Morphy()` directly, or adopt the new
+  `MaximizeParsimony()` parameters.
+  This compatibility shim will be removed in a future release.
+- `SuccessiveApproximations()` returns only the best tree from its final
+  iteration.  It no longer retains suboptimal trees or trees from earlier
+  iterations, or starts its search from `tree`.  The `suboptimal` argument has
+  no effect, and now produces a warning if set.
 
 ## C++ search engine
 
