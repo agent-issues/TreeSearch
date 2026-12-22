@@ -9,6 +9,10 @@
   including zero and fractional weights, which `PrepareDataProfile()` previously
   discarded.
 
+- `ConcordantInformation()` respects character weights, and no longer counts
+  ambiguous tokens such as `{01}` as character states when calculating the
+  amount of information `ignored`.
+
 - `WideSample(effort = 1)` on tree sets too large for a distance matrix
   converts the trees to splits once, rather than once per selected tree,
   when `dist` is a split-based TreeDist distance such as the default
