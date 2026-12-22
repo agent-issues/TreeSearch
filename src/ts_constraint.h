@@ -92,6 +92,8 @@ struct ConstraintData {
   std::vector<int> dfs_exit;
 
   // Post-hoc fallback: constraint as a DataSet + expected Fitch score.
+  // Holds one two-state character per enforced split, so that the check agrees
+  // with split_tips / split_zeros; see .PrepareConstraint().
   // Used for sector/fuse where full topology reconstruction makes
   // the locked-node approach impractical.
   DataSet posthoc_data;

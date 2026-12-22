@@ -53,22 +53,18 @@ ProgressInfo make_progress(int rep, const DrivenParams& params,
 // coded 1 for each constraint character from those coded 0?
 //
 // violates_constraint_posthoc() answers that directly, but builds a whole
-// TreeState and scores it.  For a BINARY constraint the locked-node mapping is
-// much cheaper and asks exactly the same question: since #54 it maps a split to
-// any node holding one whole group and none of the other, with the taxa coded
-// `?` free to fall on either side, which is the separating edge itself.  So a
-// full mapping settles the case the search puts us in almost every time --
-// every rearrangement it accepts is filtered on that same mapping -- and only
-// an unmapped split pays for Fitch.
+// TreeState and scores it.  The locked-node mapping is much cheaper and asks
+// exactly the same question: since #54 it maps a split to any node holding one
+// whole group and none of the other, with the taxa coded `?` free to fall on
+// either side, which is the separating edge itself.  So a full mapping settles
+// the case the search puts us in almost every time -- every rearrangement it
+// accepts is filtered on that same mapping -- and only an unmapped split pays
+// for Fitch.
 //
-// With a third state the two tests diverge -- its taxa belong to neither group,
-// so the character can sit above its minimum length with every split mapped --
-// and the mapping is the one to follow.  It is the standard the rest
-// of the engine enforces: the locked-node filter screens rearrangements on it,
-// and impose_constraint() repairs to it and nothing more, so judging a capture
-// by the stricter Fitch check would discard every replicate of a search that
-// cannot produce anything better.  The R layer warns at input that an
-// intermediate state goes unconstrained.
+// The two agree because .PrepareConstraint() builds the post-hoc characters
+// from the split matrix itself, one two-state character per split.  Taxa in an
+// intermediate state of the user's constraint are missing data in both, as the
+// R layer warns at input.
 //
 // update_constraint(), not map_constraint_nodes(): the DFS timestamps have to
 // move with the node ids, or a consumer that reads both without re-mapping
@@ -91,9 +87,7 @@ bool capture_satisfies_constraint(TreeState& tree, ConstraintData* cd,
   // Gate on the post-hoc DataSet, which only a *user* constraint carries.  The
   // cross-replicate consensus constraint is a search heuristic, not a promise
   // about the answer, so a tree that breaks it is not a wrong result and must
-  // not be thrown away.  The post-hoc check is also the right test even for a
-  // user constraint: a tree can map every constraint node and still fail the
-  // full Fitch check, which is the case the post-hoc DataSet exists for.
+  // not be thrown away.
   if (!cd || !cd->active || !cd->has_posthoc) return true;
   if (constraint_satisfied(tree, *cd)) return true;
 
