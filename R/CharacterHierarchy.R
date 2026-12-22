@@ -60,16 +60,40 @@ CharacterHierarchy <- function(...) {
     stop("Every element of `...` must be named with the controlling ",
          "character index.")
   }
-  controllingIndices <- suppressWarnings(as.integer(names(args)))
-  if (anyNA(controllingIndices)) {
-    stop("Controlling character names must be integer indices.")
-  }
+  controllingIndices <- .CharacterIndex(
+    names(args), "Controlling character names must be integer indices"
+  )
 
   lapply(seq_along(args), function(i) {
     ctrl <- controllingIndices[i]
     val <- args[[i]]
     .ParseOneBlock(ctrl, val)
   })
+}
+
+# Convert `x` to integer character indices, with an error (rather than silent
+# truncation) if any entry is not a whole number.
+.CharacterIndex <- function(
+    x, message = "Dependent characters must be specified by integer indices") {
+  index <- suppressWarnings(as.numeric(x))
+  bad <- is.na(index) | index != trunc(index) |
+    abs(index) > .Machine[["integer.max"]]
+  if (any(bad)) {
+    stop(message, "; got ", paste0("'", x[bad], "'", collapse = ", "), ".",
+         call. = FALSE)
+  }
+  as.integer(index)
+}
+
+# Error if any character occurs more than once within a block.
+.CheckBlockRepeats <- function(ctrl, dependents) {
+  indices <- c(ctrl, dependents)
+  if (anyDuplicated(indices)) {
+    stop("Character(s) ",
+         paste(unique(indices[duplicated(indices)]), collapse = ", "),
+         " repeated within the block controlled by character ", ctrl, ".",
+         call. = FALSE)
+  }
 }
 
 # Parse a single controlling-character block.
@@ -80,9 +104,11 @@ CharacterHierarchy <- function(...) {
 .ParseOneBlock <- function(ctrl, val) {
   if (is.numeric(val) && is.null(names(val))) {
     # Simple case: vector of dependent indices
+    dependents <- .CharacterIndex(val)
+    .CheckBlockRepeats(ctrl, dependents)
     return(list(
       controlling = as.integer(ctrl),
-      dependents = as.integer(val),
+      dependents = dependents,
       children = list()
     ))
   }
@@ -90,36 +116,41 @@ CharacterHierarchy <- function(...) {
     nms <- names(val)
     if (is.null(nms)) nms <- rep("", length(val))
     dependents <- integer(0)
+    subControllers <- integer(0)
     children <- list()
     for (j in seq_along(val)) {
       if (nms[j] == "") {
         # Unnamed: a dependent character index
-        dependents <- c(dependents, as.integer(val[[j]]))
+        dependents <- c(dependents, .CharacterIndex(val[[j]]))
       } else {
         # Named: a sub-hierarchy
-        subCtrl <- suppressWarnings(as.integer(nms[j]))
-        if (is.na(subCtrl)) {
-          stop("Sub-hierarchy names must be integer character indices, got '",
-               nms[j], "'.")
-        }
-        # The sub-controlling character is also a dependent of this block
-        dependents <- c(dependents, subCtrl)
+        subCtrl <- .CharacterIndex(
+          nms[j], "Sub-hierarchy names must be integer character indices"
+        )
+        subControllers <- c(subControllers, subCtrl)
         children <- c(children, list(.ParseOneBlock(subCtrl, val[[j]])))
       }
     }
+    # Check explicit dependents and sub-controllers separately, as a character
+    # may legitimately be listed once as each
+    .CheckBlockRepeats(ctrl, dependents)
+    .CheckBlockRepeats(ctrl, subControllers)
     return(list(
       controlling = as.integer(ctrl),
+      # Sub-controlling characters are also dependents of this block.
       # A sub-controller may also be listed as an explicit dependent (e.g.
       # `list(2, 3, 4, 5, "3" = 9:10)`); keep it once so ValidateHierarchy()
       # does not flag it as appearing in multiple blocks.
-      dependents = unique(dependents),
+      dependents = unique(c(dependents, subControllers)),
       children = children
     ))
   }
-  # Scalar
+  # Other vectors, e.g. named or character
+  dependents <- .CharacterIndex(val)
+  .CheckBlockRepeats(ctrl, dependents)
   list(
     controlling = as.integer(ctrl),
-    dependents = as.integer(val),
+    dependents = dependents,
     children = list()
   )
 }
@@ -204,6 +235,9 @@ ValidateHierarchy <- function(hierarchy, dataset) {
         paste(bad, collapse = ", "), nChar
       ))
     }
+
+    # Check for repeats within this block
+    .CheckBlockRepeats(ctrl, deps)
 
     # Check no double-claiming
     overlap <- intersect(allIdx, claimed)

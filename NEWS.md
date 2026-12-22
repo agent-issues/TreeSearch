@@ -11,6 +11,10 @@
   units of `steps * scale` when weights are fractional.  Results are unchanged
   where every character has a weight of one.
 
+- `CharacterHierarchy()` gives an error if a character is repeated within a block,
+  which silently changed scores, or if an index is not a whole number, which was
+  silently truncated.
+
 - `WideSample(effort = 1)` on tree sets too large for a distance matrix
   converts the trees to splits once, rather than once per selected tree,
   when `dist` is a split-based TreeDist distance such as the default

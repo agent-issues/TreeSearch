@@ -37,6 +37,39 @@ test_that("CharacterHierarchy rejects bad input", {
   expect_error(CharacterHierarchy("abc" = 2:3), "integer indices")
 })
 
+test_that("CharacterHierarchy rejects non-integer indices", {
+  expect_error(CharacterHierarchy("1" = 2.5), "integer indices; got '2.5'")
+  expect_error(CharacterHierarchy("1" = c(2, NA)), "integer indices")
+  expect_error(CharacterHierarchy("1" = 1e10), "integer indices")
+  expect_error(CharacterHierarchy("1.5" = 2), "names must be integer indices")
+  expect_error(CharacterHierarchy("1" = list(2.5, "3" = 4)), "integer indices")
+  expect_error(CharacterHierarchy("1" = list(2, "3" = 4.5)), "integer indices")
+  expect_error(CharacterHierarchy("1" = list(2, "3.5" = 4)),
+               "Sub-hierarchy names must be integer")
+  expect_error(CharacterHierarchy("1" = list(2, "x" = 4)),
+               "Sub-hierarchy names must be integer")
+})
+
+test_that("CharacterHierarchy rejects repeated characters", {
+  expect_error(CharacterHierarchy("1" = c(2, 2, 3)),
+               "Character\\(s\\) 2 repeated within the block .* character 1")
+  expect_error(CharacterHierarchy("1" = c(a = 2, b = 2)), "2 repeated")
+  expect_error(CharacterHierarchy("1" = 1:3), "1 repeated")
+  expect_error(CharacterHierarchy("1" = list(2, 2, "3" = 4)), "2 repeated")
+  expect_error(CharacterHierarchy("1" = list(2, "3" = 4, "3" = 5)),
+               "3 repeated")
+  expect_error(CharacterHierarchy("1" = list(2, "3" = c(4, 4))),
+               "4 repeated .* character 3")
+
+  # Objects that bypass the constructor
+  mat <- cbind(c(0, 1, 1), c("-", 0, 1), c("-", 1, 0))
+  rownames(mat) <- letters[1:3]
+  h <- CharacterHierarchy("1" = 2:3)
+  h[[1]]$dependents <- c(2L, 2L, 3L)
+  expect_error(ValidateHierarchy(h, TreeTools::MatrixToPhyDat(mat)),
+               "2 repeated")
+})
+
 test_that("print.CharacterHierarchy runs", {
   h <- CharacterHierarchy("1" = 2:5, "6" = 7:8)
   expect_output(print(h), "Char 1 controls")
