@@ -198,12 +198,10 @@ importFrom(TreeTools,
 )
 importFrom(abind,abind)
 importFrom(ape,
-  consensus,
   keep.tip,
   nodelabels,
   plot.phylo,
   read.nexus,
-  root,
   write.nexus
 )
 importFrom(cli,

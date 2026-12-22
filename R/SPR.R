@@ -84,7 +84,6 @@ SPRWarning <- function (parent, child, error) {
 #' tree <- ape::rtree(20, br=FALSE)
 #' SPR(tree)
 #' }
-#' @importFrom ape root
 #' @importFrom TreeTools Preorder
 #' @export
 SPR <- function(tree, edgeToBreak = NULL, mergeEdge = NULL) {
