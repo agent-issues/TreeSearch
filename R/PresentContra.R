@@ -117,13 +117,16 @@ PresCont <- function(tree, forest,
 #' `forest`.
 #' @seealso `PresCont()` calculates the "groups present / contradicted" score.
 #' @family split support functions
-#' @importFrom TreeTools SplitConflicts
+#' @importFrom TreeTools PolarizeSplits SplitConflicts
 #' @export
 MostContradictedFreq <- function(tree, forest) {
   referenceSplits <- as.Splits(tree)
   refLabels <- attr(referenceSplits, "tip.label")
   forest <- lapply(forest, KeepTip, refLabels)
-  forestSplits <- as.Splits(forest, tipLabels = refLabels)
+  # A split may be stored either way round.  Give all the same orientation, so
+  # that each corresponds to a single string when tallied.
+  forestSplits <- lapply(as.Splits(forest, tipLabels = refLabels),
+                         PolarizeSplits)
   
   setNames(
     vapply(seq_along(referenceSplits), function(i) {

@@ -1,5 +1,9 @@
 # To integrate into 2.0.0 notes
 
+- `MostContradictedFreq()` and `PresCont()` recognize a contradictory split
+  however each tree is written or rooted.  Previously, occurrences of the same
+  split could be tallied separately, overstating group support.
+
 - `WideSample(effort = 1)` on tree sets too large for a distance matrix
   converts the trees to splits once, rather than once per selected tree,
   when `dist` is a split-based TreeDist distance such as the default
