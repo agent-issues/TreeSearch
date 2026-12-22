@@ -1,5 +1,14 @@
 # To integrate into 2.0.0 notes
 
+- `TreeLength()` under implied weights no longer fails for a single tree when
+  a character has a weight of zero.  `CharacterLength()` now returns the length
+  of zero-weight characters, instead of reporting their length as zero.
+
+- `TreeLength()` under implied weights now scores a single tree in units of
+  `steps * scale` when `attr(dataset, "weight")` contains fractional weights,
+  matching its score for a list of trees, and the score reported by
+  `MaximizeParsimony()`.
+
 - `WideSample(effort = 1)` on tree sets too large for a distance matrix
   converts the trees to splits once, rather than once per selected tree,
   when `dist` is a split-based TreeDist distance such as the default

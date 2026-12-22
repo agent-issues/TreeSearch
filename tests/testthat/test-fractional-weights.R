@@ -123,3 +123,59 @@ test_that("MaximizeParsimony accepts fractional weights without crashing", {
     NA
   )
 })
+
+# Three binary characters whose lengths on a pectinate tree are all distinct
+WeightedData <- function(weight) {
+  tips <- paste0("t", 1:8)
+  dat <- TreeTools::MatrixToPhyDat(matrix(
+    c(0, 1, 0, 1, 0, 1, 0, 1,
+      0, 0, 0, 0, 1, 1, 1, 1,
+      0, 0, 1, 1, 0, 0, 1, 1),
+    nrow = 8, dimnames = list(tips, NULL)
+  ))
+  attr(dat, "weight") <- weight
+  dat
+}
+
+test_that("CharacterLength() does not depend on weight", {
+  tr <- TreeTools::PectinateTree(paste0("t", 1:8))
+  expected <- CharacterLength(tr, WeightedData(c(1L, 1L, 1L)))
+  expect_equal(expected, c(4, 1, 3))
+  expect_equal(CharacterLength(tr, WeightedData(c(1L, 0L, 1L))), expected)
+  expect_equal(CharacterLength(tr, WeightedData(c(0L, 0L, 0L))), expected)
+  expect_equal(CharacterLength(tr, WeightedData(c(0.5, 0, 1.5))), expected)
+})
+
+test_that("Implied weights: zero-weight characters are excluded", {
+  tr <- TreeTools::PectinateTree(paste0("t", 1:8))
+  zero <- WeightedData(c(1L, 0L, 1L))
+  # Homoplasies 3 and 2; no missing data, so extended_iw has no effect
+  expected <- 3 / 13 + 2 / 12
+  for (extended in c(TRUE, FALSE)) {
+    expect_equal(TreeLength(tr, zero, 10, extended_iw = extended), expected)
+    expect_equal(TreeLength(list(tr), zero, 10, extended_iw = extended),
+                 expected)
+  }
+  expect_equal(TreeLength(tr, WeightedData(c(0L, 0L, 0L)), 10), 0)
+})
+
+test_that("Implied weights: tree, list and search share a scale", {
+  tr <- TreeTools::PectinateTree(paste0("t", 1:8))
+  frac <- WeightedData(c(0.5, 1, 1.5))
+  expected <- (0.5 * 3 / 13 + 1.5 * 2 / 12) * weight_multiplier
+  expect_equal(TreeLength(tr, frac, 10), expected)
+  expect_equal(TreeLength(list(tr), frac, 10), expected)
+
+  # Fractional and zero weights together
+  both <- WeightedData(c(0.5, 0, 1.5))
+  expect_equal(TreeLength(tr, both, 10), expected)
+  expect_equal(TreeLength(list(tr), both, 10), expected)
+
+  best <- MaximizeParsimony(frac, concavity = 10, maxSeconds = 5L,
+                            maxReplicates = 4L, verbosity = 0L, collapse = FALSE)
+  expect_equal(TreeLength(best[[1]], frac, 10), attr(best, "score"))
+
+  withr::local_options(TreeSearch.fractional.scale = 100L)
+  expect_equal(TreeLength(tr, frac, 10), expected * 100 / weight_multiplier)
+  expect_equal(TreeLength(tr, frac, 10), TreeLength(list(tr), frac, 10))
+})
