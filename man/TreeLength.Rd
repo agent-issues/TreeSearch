@@ -77,7 +77,9 @@ Fitch(tree, dataset)
 \arguments{
 \item{tree}{A tree of class \code{phylo}, a list thereof (optionally of class
 \code{multiPhylo}), or an integer -- in which case \code{tree} random trees will be
-uniformly sampled.}
+uniformly sampled.
+Trees must be binary: to score the results of \code{\link[=MaximizeParsimony]{MaximizeParsimony()}}, search
+with \code{collapse = FALSE}.}
 
 \item{dataset}{A phylogenetic data matrix of \pkg{phangorn} class
 \code{phyDat}, whose names correspond to the labels of any accompanying tree.}
