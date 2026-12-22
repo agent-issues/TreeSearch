@@ -11,8 +11,6 @@
 # This log was generated procedurally to facilitate the reproduction of
 # figures obtained during an interactive Shiny session.
 # It is provided without guarantee of completeness or accuracy.
-# In particular, code will not be logged when previously computed values
-# are retrieved from cache.
 # 
 # Before running, check that the script and any data files are in the
 # R working directory, which can be read with getwd() and set with setwd().
@@ -46,7 +44,7 @@ dataset <- ReadAsPhyDat(dataFile)
 
 # Load trees from file
 treeFile <- dataFile # Test mode
-trees <- read.nexus(treeFile)
+trees <- read.nexus(treeFile, force.multi = TRUE)
 set.seed(<SEED>)
 trees <- WideSample(trees[77:125], 48)
 
@@ -100,6 +98,12 @@ clustering <- switch(bestCluster, pam = pamCluster, hmm = hCluster, kmn = kClust
 nClusters <- length(unique(clustering))
 clusterCol <- c("#7a6c36", "#864885") # Arbitrarily
 
+# Set up plotting area
+par(
+  mar = c(0.2, 0, 0.2, 0), # Narrow margins
+  xpd = NA                 # Display overflowing text
+)
+
 
 # Plot consensus of each tree cluster
 par(mfrow = c(1, 2)) # Plotting area layout
@@ -113,11 +117,13 @@ allCons <- lapply(seq_len(2), function(i) {
     tip = "Yuganotheca_elegans",
     p = 1
   )
-
-# Root tree
-cons <- RootTree(cons, "Namacalathus")
+  
+  # Root tree
+  cons <- RootTree(cons, "Namacalathus")
   cons$edge.length <- rep.int(1, nrow(cons$edge))
-  TreeTools::SortTree(cons)
+  # Rotate nodes, to display clades in order of size
+  cons <- SortTree(cons, order = names(dataset))
+  cons
 })
 
 # Compare splits across clusters to highlight unique edges
@@ -126,7 +132,7 @@ allSplits <- lapply(allCons, TreeTools::as.Splits)
 # Plot each consensus tree in turn:
 for (i in seq_len(2)) {
   cons <- allCons[[i]]
-  nTip <- ape::Ntip(cons)
+  nTip <- NTip(cons)
   mySplits <- allSplits[[i]]
   otherIdx <- setdiff(seq_len(2), i)
   shared <- integer(length(mySplits))
@@ -158,7 +164,7 @@ for (i in seq_len(2)) {
     tip.color = tipCols[cons$tip.label]
   )
   legend(
-    "bottomright",
+    "topright",
     paste("Cluster", i),
     pch = 15,
     pt.cex = 1.5,

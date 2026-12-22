@@ -204,6 +204,29 @@
   the results of repeated searches merged, using the selected method; the session
   log includes the `hierarchy`; and the app explains why a method can't be used
   with the current data or settings.
+- R scripts exported from `EasyTrees()` run, and reproduce the plot shown, in
+  cases where they failed or differed:
+  - they load the data file currently in use, including data given in the
+    "Load trees" box or as an Excel spreadsheet;
+  - tree space plots can be mapped in one dimension, or use symbols that denote
+    clusters;
+  - legends, tip colours, node order and score colours match the app.
+
+- The session log saved by `EasyTrees()` records how trees from repeated searches
+  are combined, respects excluded taxa when building a starting tree, and sets the
+  random seed of each search, so that single-threaded searches can be repeated.
+
+- `EasyTrees()` shows split support on trees when no character is mapped.
+
+- `EasyTrees()` offers to install the 'zip' package, which its log and script
+  downloads require, and supports several sessions at once when logging.
+
+- `EasyTrees()` offers to colour trees by "When first found" only if the trees
+  record this information, which searches no longer provide.
+
+- The legend for tree space plots coloured by parsimony score in `EasyTrees()` is
+  no longer upside down: the best (lowest) scores are green.
+
 - `EasyTrees()` retains taxon names when loading data from an Excel
   spreadsheet, instead of naming taxa after the column header (`Taxon1`,
   `Taxon2`, ...); the R script that it logs now does the same.

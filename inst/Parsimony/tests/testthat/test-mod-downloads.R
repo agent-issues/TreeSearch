@@ -102,3 +102,35 @@ test_that("saveNwk and saveNex use state$trees", {
     expect_equal(length(recovered), 2L)
   })
 })
+
+test_that("savePlotZip contains exactly the files its script reads", {
+  skip_if_not_installed("zip")
+  args <- make_args()
+  # An Excel file was loaded, then two other data files, then the first again
+  files <- c("dataFile-x-02.txt", "excelFile-x-01.xlsx", "treeFile-x-01.txt")
+  paths <- file.path(tempdir(), files)
+  file.create(paths)
+  on.exit(unlink(paths))
+  args$state$dataFiles <- 2L
+  args$state$excelFiles <- 1L
+  args$state$loadedFile <- "excelFile-x-01.xlsx"
+  args$stashTrees <- function(trees) {
+    args$state$treeFiles <- isolate(args$state$treeFiles) + 1L
+  }
+  args$lastFile <- function(type) {
+    c(data = files[[1]], excel = files[[2]], tree = files[[3]])[[type]]
+  }
+  # Script names the tree file that stashTrees() has just written
+  args$rCode <- function() isolate(paste("trees", args$state$treeFiles))
+
+  with_options(list(shiny.testmode = FALSE), {
+    testServer(downloads_server, args = args, {
+      zipped <- output$savePlotZip
+      expect_setequal(zip::zip_list(zipped)$filename,
+                      c("TestFile.R", files[[2]], files[[3]]))
+      script <- unz(zipped, "TestFile.R")
+      on.exit(close(script))
+      expect_equal(readLines(script), "trees 1")
+    })
+  })
+})
