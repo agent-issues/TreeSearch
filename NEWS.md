@@ -2,7 +2,8 @@
 
 - `TreeLength()` under implied weights no longer fails for a single tree when
   a character has a weight of zero.  `CharacterLength()` now returns the length
-  of zero-weight characters, instead of reporting their length as zero.
+  of zero-weight characters, instead of reporting their length as zero, which
+  also gave them infinite consistency indices in `Consistency()`.
 
 - `TreeLength()` under implied weights now scores a single tree in units of
   `steps * scale` when `attr(dataset, "weight")` contains fractional weights,

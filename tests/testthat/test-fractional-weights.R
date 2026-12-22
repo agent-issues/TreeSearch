@@ -146,6 +146,15 @@ test_that("CharacterLength() does not depend on weight", {
   expect_equal(CharacterLength(tr, WeightedData(c(0.5, 0, 1.5))), expected)
 })
 
+test_that("Consistency() does not depend on weight", {
+  tr <- TreeTools::PectinateTree(paste0("t", 1:8))
+  expected <- Consistency(WeightedData(c(1L, 1L, 1L)), tr)
+  expect_equal(expected[, "ci"], 1 / c(4, 1, 3))
+  # A zero-weight character once had zero length, and so an infinite ci
+  expect_equal(Consistency(WeightedData(c(1L, 0L, 1L)), tr), expected)
+  expect_equal(Consistency(WeightedData(c(0.5, 0, 1.5)), tr), expected)
+})
+
 test_that("Implied weights: zero-weight characters are excluded", {
   tr <- TreeTools::PectinateTree(paste0("t", 1:8))
   zero <- WeightedData(c(1L, 0L, 1L))
