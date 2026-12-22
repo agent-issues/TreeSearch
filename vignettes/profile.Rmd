@@ -84,8 +84,13 @@ combines TBR rearrangements, sectorial search, the parsimony ratchet
 [@Nixon1999], and tree drifting:
 
 ```{R starting-score, message = FALSE}
-betterTrees <- MaximizeParsimony(myMatrix, concavity = "profile")
+betterTrees <- MaximizeParsimony(myMatrix, concavity = "profile",
+                                 collapse = FALSE)
 ```
+
+By default, `MaximizeParsimony()` collapses branches that the data do not
+support; we set `collapse = FALSE` because `TreeLength()` can only score fully
+resolved trees.
 
 Let's see the resultant tree, and its score:
 
@@ -106,11 +111,12 @@ Here, we'll take a consensus that includes all trees that are suboptimal by up
 to 3 bits.
 `MaximizeParsimony()` can retain suboptimal trees using the `poolSuboptimal`
 parameter, which specifies how many score units below the best to retain.
+Suboptimal trees are only returned when `collapse = FALSE`.
 In a serious study, you would want to use more replicates and a larger pool.
 
 ```{R suboptimal-sampling, message = FALSE}
 suboptimals <- MaximizeParsimony(myMatrix, concavity = "profile",
-                                 poolSuboptimal = 3)
+                                 poolSuboptimal = 3, collapse = FALSE)
 ```
 
 The consensus of these slightly suboptimal trees provides a less resolved, but
