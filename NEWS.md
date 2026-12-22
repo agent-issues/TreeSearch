@@ -119,6 +119,12 @@
   `constraint` also contains a character that is ignored as trivial (for
   example, one that codes a single outgroup taxon `0` and all others `1`), or a
   state that occurs in a single taxon.
+- `MaximizeParsimony()` no longer drops equally optimal trees whose scores
+  differ only by floating-point rounding, under implied weights, profile
+  parsimony or `inapplicable = "hsj"`. Losing these trees could leave
+  unsupported clades in the strict consensus. The hit count used by
+  `targetHits` and other stopping rules likewise now recognizes such ties, as
+  do `MultiRatchet()` and `Suboptimality()`.
 
 - `WideSample(effort = 1)` on tree sets too large for a distance matrix
   converts the trees to splits once, rather than once per selected tree,
@@ -133,6 +139,9 @@
   thousands of trees: trees are sampled from at most 512 evenly spaced trees
   in the selected range, with a notification saying so, and errors that arise
   while processing loaded trees are now shown instead of ending the session.
+
+- `MaximizeParsimony(collapse = FALSE)` no longer returns the same tree more
+  than once, with different root positions, which inflated `n_topologies`.
 
 - C++ code no longer executes the x86 POPCNT instruction on CPUs that lack
   it, which crashed R with "illegal operation" on some virtual machines

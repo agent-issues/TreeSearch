@@ -118,11 +118,14 @@ Suboptimality <- function (trees, normalize = FALSE, proportional) {
   }
   scores <- vapply(trees, attr, double(1), "score")
   minScore <- min(scores)
+  excess <- scores - minScore
+  # Equally optimal trees may differ by rounding error under implied weights
+  excess[.AtBestScore(scores, minScore)] <- 0
   
   # Return:
   if (normalize) {
-    (scores - minScore) / minScore
+    excess / minScore
   } else {
-    scores - minScore
+    excess
   }
 }

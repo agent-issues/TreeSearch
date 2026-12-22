@@ -1922,7 +1922,7 @@ MaximizeParsimony <- function(
     # maps to tip_data row i -- no R rerooting (which would permute tips and
     # mis-score against tip_data; see na-validation-alignment-gotcha).
     nTip <- length(treeTpl[["tip.label"]])
-    bestTrees <- resultTrees[result$scores == result$best_score]
+    bestTrees <- resultTrees[.AtBestScore(result$scores, result$best_score)]
     # Under a constraint, protect the enforced splits from collapse ("show the
     # enforced clade"): a constraint is external evidence for a grouping the
     # matrix doesn't capture, so it stays visible even at zero length, while the

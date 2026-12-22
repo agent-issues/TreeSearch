@@ -586,6 +586,12 @@ Fusing is triggered every `fuseInterval` replicates.
 
 The tree pool stores the best trees found during search (up to
 `poolMaxSize`).
+Scores are treated as equal if they differ by less than one part in $10^{11}$:
+under implied weights, profile parsimony and HSJ, a score is a sum of fractions,
+so equally parsimonious trees may obtain totals that differ by rounding error.
+The same tolerance determines whether a replicate has hit, or improved on, the
+best score.
+
 Two features improve pool quality beyond simple score-based insertion.
 
 ### Diversity-aware eviction
