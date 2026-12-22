@@ -107,21 +107,30 @@ presets, time limits, and parallel search options.
 
 In parsimony search, it is good practice to consider trees that are slightly suboptimal [@Smith2019].
 
-Here, we'll take a consensus that includes all trees that are suboptimal by up
-to 3 bits.
-`MaximizeParsimony()` can retain suboptimal trees using the `poolSuboptimal`
-parameter, which specifies how many score units below the best to retain.
+The `poolSuboptimal` parameter of `MaximizeParsimony()` allows trees that are
+slightly worse than the best to be retained: here, those that are suboptimal by
+up to 3 bits.
 Suboptimal trees are only returned when `collapse = FALSE`.
-In a serious study, you would want to use more replicates and a larger pool.
+
+This does not produce a list of every tree within 3 bits of the best.
+The search looks for optimal trees, and retains whichever near-optimal trees it
+happens to finish on; there may be few of these, or none, however high
+`poolSuboptimal` is set.
+In a serious study, you would want to use more replicates, which gives more
+opportunities to encounter such trees.
 
 ```{R suboptimal-sampling, message = FALSE}
 suboptimals <- MaximizeParsimony(myMatrix, concavity = "profile",
                                  poolSuboptimal = 3, collapse = FALSE)
 ```
 
-The consensus of these slightly suboptimal trees provides a less resolved, but
-typically more reliable, summary of the signal with the phylogenetic dataset
-[@Smith2019]:
+Tabulating the scores shows which trees were retained.
+Where these include suboptimal trees, their consensus provides a less resolved,
+but typically more reliable, summary of the signal within the phylogenetic
+dataset [@Smith2019].
+If only optimal trees were retained, the consensus says nothing about
+suboptimal trees; to establish how much worse a tree must be before it lacks a
+given clade, use `Bremer()`.
 
 ```{r plot-suboptimal-consensus}
 par(mar = rep(0.25, 4), cex = 0.75)

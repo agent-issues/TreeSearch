@@ -1104,8 +1104,9 @@
 #'     \item{`scores`}{Present only when `collapse = FALSE`: a numeric vector of
 #'       the parsimony score of each returned tree, aligned with the returned
 #'       `multiPhylo` (the same values are attached as a `score` attribute on
-#'       each individual tree).  With `poolSuboptimal > 0` this exposes the
-#'       retained suboptimal pool for landscape analysis (see
+#'       each individual tree).  With `poolSuboptimal > 0` this exposes
+#'       whichever suboptimal trees the search happened to retain -- not all
+#'       trees within the threshold -- for landscape analysis (see
 #'       [`SuboptimalTrees()`], [`Suboptimality()`]).}
 #'     \item{`replicates`}{Number of replicates completed.}
 #'     \item{`hits_to_best`}{Number of independent discoveries of the best
