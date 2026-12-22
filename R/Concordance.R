@@ -116,6 +116,9 @@ NULL
 #' This averages the fit of the best-matching split for each character.
 #' This is included for completeness, though it is not clear that this is a useful
 #' or meaningful measure.
+#'
+#' `ClusteringConcordance()` and `MutualClusteringConcordance()` return `NULL`,
+#' with a warning, if `tree` contains no resolved splits.
 #
 # I had previously considered calculating the entropy-weighted average of normalized
 # mutual information across all split-character pairs, where each pair contributes
@@ -708,9 +711,6 @@ ConcordanceTable <- function(tree, dataset, Col = QACol, largeClade = 0,
 #' information content of each character.
 #' `NaN` is returned for a character that no split in `tree` is informative
 #' about (zero possible information, a 0 / 0 division).
-#'
-#' `ClusteringConcordance()` and `MutualClusteringConcordance()` return `NULL`,
-#' with a warning, if `tree` contains no resolved splits.
 #' @importFrom TreeTools MatchStrings
 #' @importFrom TreeDist ClusteringEntropy MutualClusteringInfo
 #' @export

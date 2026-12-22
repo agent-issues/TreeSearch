@@ -1,5 +1,28 @@
 # To integrate into 2.0.0 notes
 
+- `WideSample(effort = 1)` on tree sets too large for a distance matrix
+  converts the trees to splits once, rather than once per selected tree,
+  when `dist` is a split-based TreeDist distance such as the default
+  `ClusteringInfoDistance()`. Selections are unchanged.
+
+- `EasyTrees()` no longer freezes for minutes, with no message, when loading
+  thousands of trees: trees are sampled from at most 512 evenly spaced trees
+  in the selected range, with a notification saying so, and errors that arise
+  while processing loaded trees are now shown instead of ending the session.
+
+- C++ code no longer executes the x86 POPCNT instruction on CPUs that lack
+  it, which crashed R with "illegal operation" on some virtual machines
+  (ms609/TreeTools#287). Requires TreeTools > 2.4.1.
+
+- New `Bremer()` calculates Bremer (decay) support for each clade of a reference
+  tree.
+
+- New `SuboptimalTrees()` returns every tree the search retained within a given
+  number of steps of the optimum, each annotated with its parsimony score, for
+  landscape analysis.  `MaximizeParsimony(collapse = FALSE)` now surfaces the
+  per-tree scores of the retained pool via a `scores` attribute (and a `score`
+  attribute on each tree), so `Suboptimality()` works on the result directly.
+
 - Invalid input is now reported clearly, rather than being ignored or causing
   an obscure error:
 
@@ -23,29 +46,6 @@
 
 - `SuccessiveWeights()` now accepts `phyDat` objects; previously, it always
   returned an error.
-
-- `WideSample(effort = 1)` on tree sets too large for a distance matrix
-  converts the trees to splits once, rather than once per selected tree,
-  when `dist` is a split-based TreeDist distance such as the default
-  `ClusteringInfoDistance()`. Selections are unchanged.
-
-- `EasyTrees()` no longer freezes for minutes, with no message, when loading
-  thousands of trees: trees are sampled from at most 512 evenly spaced trees
-  in the selected range, with a notification saying so, and errors that arise
-  while processing loaded trees are now shown instead of ending the session.
-
-- C++ code no longer executes the x86 POPCNT instruction on CPUs that lack
-  it, which crashed R with "illegal operation" on some virtual machines
-  (ms609/TreeTools#287). Requires TreeTools > 2.4.1.
-
-- New `Bremer()` calculates Bremer (decay) support for each clade of a reference
-  tree.
-
-- New `SuboptimalTrees()` returns every tree the search retained within a given
-  number of steps of the optimum, each annotated with its parsimony score, for
-  landscape analysis.  `MaximizeParsimony(collapse = FALSE)` now surfaces the
-  per-tree scores of the retained pool via a `scores` attribute (and a `score`
-  attribute on each tree), so `Suboptimality()` works on the result directly.
 
 - `QuartetConcordance()` gains `unit`, selecting the currency in which quartets
   are counted.  `unit = "nrqs"` (the new default) counts only non-redundant

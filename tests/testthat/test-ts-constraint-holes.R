@@ -168,8 +168,7 @@ test_that("every flat kernel takes .PrepareConstraint()'s output", {
 
   set.seed(4)
   expect_s3_class(
-    Resample(abDataset, constraint = abConstraint, nReplicates = 2L,
-             maxReplicates = 2L),
+    Resample(abDataset, constraint = abConstraint, nReplicates = 2L),
     "multiPhylo"
   )
   set.seed(4)
