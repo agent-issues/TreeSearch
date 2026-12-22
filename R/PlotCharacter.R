@@ -20,6 +20,8 @@
 #' @param unitEdge Logical: Should all edges be plotted with a unit length?
 #' @param Display Function that takes argument `tree` and returns a tree
 #' of class `phylo`, formatted as it will be plotted.
+#' If this changes the position of the root, characters are reconstructed on the
+#' tree with its new root.
 #' @param \dots Further arguments to pass to `plot.phylo()`.
 #' 
 #' @return `PlotCharacter()` invisibly returns a matrix in which each row
@@ -487,10 +489,10 @@ PlotCharacter.multiPhylo <- function(tree, dataset, char = 1L,
   tipLabels <- tipLabels[[1]]
   nTip <- length(tipLabels)
   tokens <- attr(dataset, "levels")
-  reconstructions <- lapply(tree, PlotCharacter,
-                            dataset = dataset, char = char,
-                            updateTips = updateTips, plot = FALSE,
-                            Display = function(tree) tree, ...)
+  .IsBinary <- function(tr) tr[["Nnode"]] == nTip - 1
+  if (!all(vapply(tree, .IsBinary, logical(1)))) {
+    stop("`tree` must be bifurcating. Try TreeTools::MakeTreeBinary(tree).")
+  }
   # Check labels: definitely identical, possibly in different sequence
   consTree <- Display(Consensus(tree, p = 1, check.labels = TRUE))
   consEdge <- Preorder(consTree[["edge"]])
@@ -514,13 +516,25 @@ PlotCharacter.multiPhylo <- function(tree, dataset, char = 1L,
   }
   consClades <- .TreeClades(consTree)
   .Recon <- function(i) {
-    matches <- match(consClades, .TreeClades(.MatchRooting(tree[[i]])))
-    if (any(is.na(matches))) {
+    # Reconstructions of inapplicable tokens depend on the position of the root,
+    # so reconstruct on each tree as displayed. Where that does not match the
+    # root of the consensus (e.g. because Display()'s outgroup is resolved
+    # differently), impose the consensus rooting.
+    # Nodes must be matched in the very tree used for reconstruction, as
+    # rerooting renumbers nodes.
+    tr <- Display(tree[[i]])
+    matches <- if (.IsBinary(tr)) match(consClades, .TreeClades(tr)) else NA
+    if (anyNA(matches)) {
+      tr <- .MatchRooting(tree[[i]])
+      matches <- match(consClades, .TreeClades(tr))
+    }
+    if (anyNA(matches)) {
       stop("Clades from consensus tree not in tree ", i, ":\n  ",
            paste0(gsub(fixed = TRUE, " @||@ ", ", ",
                          consClades[is.na(matches)]), collapse = ";\n  "))
     }
-    reconstructions[[i]][matches, , drop = FALSE]
+    PlotCharacter(tr, dataset = dataset, char = char, updateTips = updateTips,
+                  plot = FALSE, ...)[matches, , drop = FALSE]
   }
   recon <- matrix(FALSE, nrow = length(consClades), ncol = length(tokens),
                   dimnames = list(NULL, tokens))
