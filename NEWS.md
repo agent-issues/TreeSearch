@@ -211,6 +211,14 @@
 - `EasyTrees()` lists dropped tips when more than one is dropped; the list
   previously failed to appear.
 
+- `EasyTrees()` no longer shows results from the previous dataset once new data
+  are loaded: split support values, character notes and "runs hit best score"
+  are now updated or cleared.
+
+- `EasyTrees()` shows split support on each cluster's consensus tree, and on
+  trees from which taxa have been dropped, where it is calculated from the
+  remaining taxa. A message explains when a measure cannot be calculated.
+
 - C++ code no longer executes the x86 POPCNT instruction on CPUs that lack
   it, which crashed R with "illegal operation" on some virtual machines
   (ms609/TreeTools#287). Requires TreeTools > 2.4.1.
