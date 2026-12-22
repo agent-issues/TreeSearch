@@ -29,6 +29,26 @@ Dehash <- function (x) {
   })
 }
 
+test_that("PrepareDataProfile() signals progress", {
+  # The Shiny app relies on this signal to report progress and to cancel
+  dataset <- MatrixToPhyDat(cbind(
+    c(0, 0, 0, 1, 1, 1), c(0, 0, 1, 1, 1, 1), c(0, 0, 0, 1, 1, 1),
+    c(0, 1, 0, 1, 0, 1)
+  ) |> `rownames<-`(paste0("t", 1:6)))
+  done <- integer(0)
+  total <- integer(0)
+  prepared <- withCallingHandlers(
+    PrepareDataProfile(dataset),
+    TreeSearchProfileProgress = function(cond) {
+      done <<- c(done, cond$done)
+      total <<- c(total, cond$total)
+    }
+  )
+  expect_equal(done, 1:3)
+  expect_equal(total, rep(3, 3))
+  expect_equal(prepared, PrepareDataProfile(dataset))
+})
+
 test_that("PrepareDataProfile()", {
   
   # Easy one
@@ -94,24 +114,4 @@ test_that("PrepareDataProfile()", {
   expect_equal(info_dims[2], attr(prep, "nr"))
   expect_true(info_dims[1] >= 1)
   
-})
-
-test_that("PrepareDataProfile() signals progress", {
-  # The Shiny app relies on this signal to report progress and to cancel
-  dataset <- MatrixToPhyDat(cbind(
-    c(0, 0, 0, 1, 1, 1), c(0, 0, 1, 1, 1, 1), c(0, 0, 0, 1, 1, 1),
-    c(0, 1, 0, 1, 0, 1)
-  ) |> `rownames<-`(paste0("t", 1:6)))
-  done <- integer(0)
-  total <- integer(0)
-  prepared <- withCallingHandlers(
-    PrepareDataProfile(dataset),
-    TreeSearchProfileProgress = function(cond) {
-      done <<- c(done, cond$done)
-      total <<- c(total, cond$total)
-    }
-  )
-  expect_equal(done, 1:3)
-  expect_equal(total, rep(3, 3))
-  expect_equal(prepared, PrepareDataProfile(dataset))
 })
