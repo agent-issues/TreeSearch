@@ -270,3 +270,27 @@ test_that("Resample with > 32 states errors cleanly on the main thread", {
     "exceeds MAX_STATES"
   )
 })
+
+test_that("SA weights do not overflow with many leaves or high k", {
+  # Weights span a factor of ~nTip ^ k: 1e12 where k = 6.  When these wrapped,
+  # the characters that fit the tree best lost all influence on the search.
+  nTip <- 100L
+  tree <- TreeTools::BalancedTree(nTip)
+  clean <- t(as.logical(TreeTools::as.Splits(tree))) + 0L
+  set.seed(7193)
+  noise <- matrix(sample(0:3, nTip * 20L, replace = TRUE), nTip)
+  rownames(clean) <- rownames(noise) <- TreeTools::TipLabels(tree)
+  dataset <- TreeTools::MatrixToPhyDat(cbind(clean, noise))
+  cleanData <- TreeTools::MatrixToPhyDat(clean)
+
+  # k = 200 overflows even a double
+  for (k in c(3, 6, 200)) {
+    result <- SuccessiveApproximations(
+      tree, dataset, k = k, maxSuccIter = 4, ratchetHits = 2, searchHits = 1,
+      ratchetIter = 500
+    )
+    # Upweighting perfect characters must never introduce homoplasy to them
+    expect_equal(sum(CharacterLength(result[[1]], cleanData)), ncol(clean))
+    expect_equal(attr(result, "score"), TreeLength(result[[1]], dataset))
+  }
+})

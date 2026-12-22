@@ -1,5 +1,10 @@
 # To integrate into 2.0.0 notes
 
+- `SuccessiveApproximations()` no longer returns poor trees, or runs
+  indefinitely, when character weights exceed the integer range. This could
+  occur with high values of `k` (e.g. `k = 6` with 100 leaves), or with the
+  default `k = 3` and several hundred leaves.
+
 - `WideSample(effort = 1)` on tree sets too large for a distance matrix
   converts the trees to splits once, rather than once per selected tree,
   when `dist` is a split-based TreeDist distance such as the default
