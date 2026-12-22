@@ -2566,6 +2566,29 @@ List ts_collapse_pool(
   );
 }
 
+// Check that every character with a positive weight can be drawn when
+// resampling, and that the units can be indexed by `int`.
+// `weight` must already be known to have one entry per pattern.
+static void validate_unit_count(const IntegerVector& unitCount,
+                                const IntegerVector& weight) {
+  if (unitCount.size() == 0) return;
+  if (unitCount.size() != weight.size()) {
+    Rcpp::stop("`unitCount` length (%d) must equal the number of characters "
+               "(%d)", static_cast<int>(unitCount.size()),
+               static_cast<int>(weight.size()));
+  }
+  double total = 0;
+  for (R_xlen_t p = 0; p < weight.size(); ++p) {
+    if (unitCount[p] < 0 || (weight[p] > 0 && unitCount[p] == 0)) {
+      Rcpp::stop("`unitCount` must be positive wherever `weight` is positive");
+    }
+    total += unitCount[p];
+  }
+  if (total > INT_MAX) {
+    Rcpp::stop("Sum of `unitCount` exceeds INT_MAX");
+  }
+}
+
 // [[Rcpp::export]]
 List ts_resample_search(
     NumericMatrix contrast,
@@ -2592,7 +2615,8 @@ List ts_resample_search(
     bool xpiwe = false,
     double xpiwe_r = 0.5,
     double xpiwe_max_f = 5.0,
-    IntegerVector obs_count = IntegerVector())
+    IntegerVector obs_count = IntegerVector(),
+    IntegerVector unitCount = IntegerVector())
 {
   if (concavity < 0) concavity = HUGE_VAL;
   int n_tips = tip_data.nrow();
@@ -2621,6 +2645,7 @@ List ts_resample_search(
     Rcpp::stop("`obs_count` length (%d) must equal the number of characters "
                "(%d)", static_cast<int>(obs_count.size()), n_patterns);
   }
+  validate_unit_count(unitCount, weight);
   validate_tip_data_values(INTEGER(tip_data), n_tips, n_patterns, n_tokens);
   validate_weight_total(contrast, tip_data, weight, levels);
 
@@ -2651,6 +2676,7 @@ List ts_resample_search(
   ts::ResampleParams params;
   params.bootstrap = bootstrap;
   params.jack_proportion = jackProportion;
+  params.unit_count = unitCount.size() > 0 ? INTEGER(unitCount) : nullptr;
   params.search.max_replicates = maxReplicates;
   params.search.target_hits = targetHits;
   params.search.tbr_max_hits = tbrMaxHits;
@@ -2722,7 +2748,8 @@ List ts_parallel_resample(
     bool xpiwe = false,
     double xpiwe_r = 0.5,
     double xpiwe_max_f = 5.0,
-    IntegerVector obs_count = IntegerVector())
+    IntegerVector obs_count = IntegerVector(),
+    IntegerVector unitCount = IntegerVector())
 {
   if (concavity < 0) concavity = HUGE_VAL;
   int n_tips = tip_data.nrow();
@@ -2767,6 +2794,7 @@ List ts_parallel_resample(
     Rcpp::stop("`obs_count` length (%d) must equal the number of characters "
                "(%d)", static_cast<int>(obs_count.size()), n_patterns);
   }
+  validate_unit_count(unitCount, weight);
   validate_tip_data_values(INTEGER(tip_data), n_tips, n_patterns, n_tokens);
 
   // T-337 (continued): resample_search() itself guards against negative
@@ -2818,6 +2846,7 @@ List ts_parallel_resample(
   ts::ResampleParams params;
   params.bootstrap = bootstrap;
   params.jack_proportion = jackProportion;
+  params.unit_count = unitCount.size() > 0 ? INTEGER(unitCount) : nullptr;
   params.search.max_replicates = maxReplicates;
   params.search.target_hits = targetHits;
   params.search.tbr_max_hits = tbrMaxHits;

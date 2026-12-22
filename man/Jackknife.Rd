@@ -120,6 +120,8 @@ the first entry lists the parent of each node in \code{tree}, i.e.
 \item \code{JackknifeTree()}: Default \code{Resampler}: drops a random subset of
 characters from a \code{\link[=PrepareData]{ParsimonyData}} object and conducts a
 tree search on the reduced dataset.
+Characters with whole-number and fractional weights are resampled as described
+in \code{\link[=Resample]{Resample()}}.
 
 }}
 \examples{

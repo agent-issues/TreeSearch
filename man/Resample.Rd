@@ -204,6 +204,23 @@ optima close to the tree whose support is being measured.
 For other ways to estimate clade concordance, see \code{\link[=SiteConcordance]{SiteConcordance()}}.
 }
 
+\section{Character weights}{
+
+Where every entry of \code{attr(dataset, "weight")} is a whole number, a weight of
+\emph{n} denotes \emph{n} identical characters, each resampled separately.
+
+Where any weight is fractional, each character is instead resampled as a
+single unit, contributing its full weight each time that it is drawn.
+Characters that share a pattern each take an equal share of its weight.
+
+Multiplying all weights by a constant can thus change support values, if it
+turns fractional weights into whole numbers.
+
+With a \code{hierarchy} (\code{inapplicable = "hsj"} or \code{"xform"}), each character or
+hierarchy block is always resampled as a single unit, even where weights are
+whole numbers: a character with weight 2 is one unit, not two.
+}
+
 \examples{
 data("inapplicable.phyData", package = "TreeSearch")
 dataset <- inapplicable.phyData[["Vinther2008"]]

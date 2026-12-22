@@ -78,6 +78,7 @@ PrepareData <- function(dataset, concavity = Inf) {
       concavity = if (iw) as.double(concavity) else Inf,
       info_amounts = infoAmounts,
       original_weight = scaledWeight,
+      resample_units = .ResampleUnits(at[["weight"]], at[["index"]]),
       index = at[["index"]],
       tip.label = names(dataset),
       nTip = length(dataset)
