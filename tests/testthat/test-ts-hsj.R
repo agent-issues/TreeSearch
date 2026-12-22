@@ -831,12 +831,13 @@ test_that("HSJ secondary '?' obeys the resolution invariant (T-375)", {
   # collapses the whole score to the secondary's ordinary Fitch step count.
   #
   # Tree ((t1,t2),(t3,t4)); primaries all "1"; secondary t1=t2=t3="0", t4
-  # varies. Hand-derived: t4="0" ties all four -> 0 steps. t4="1" or t4="-"
-  # each disagree with the (t3,t4) clade's neighbour -> 1 step (the downpass
-  # intersect((t3=0),(t4=1 or -)) is empty, forcing a union). t4="?" must
+  # varies. Hand-derived: t4="0" ties all four -> 0 steps. t4="1"
+  # disagrees with the (t3,t4) clade's neighbour -> 1 step (the downpass
+  # intersect((t3=0),(t4=1)) is empty, forcing a union). t4="-" says nothing
+  # about the state of a structure that is present, so reads as "?". "?" must
   # resolve to whichever concrete state is compatible AND cheapest -- here
   # that's "0" (matching t1/t2/t3), giving 0 steps, so score("?") == 0 ==
-  # min(0, 1, 1). Before the fix, the kernel bit-encoded the "?"
+  # min(0, 1, 0). Before the fix, the kernel bit-encoded the "?"
   # TOKEN index as its own concrete state bit, indistinguishable from a
   # genuine mismatch, and scored 1 -- violating the invariant (1 > 0).
   h <- CharacterHierarchy("1" = 2L)
@@ -851,7 +852,7 @@ test_that("HSJ secondary '?' obeys the resolution invariant (T-375)", {
   }
 
   scores <- vapply(c("0", "1", "-", "?"), score_for, double(1))
-  expect_equal(unname(scores), c(0, 1, 1, 0))
+  expect_equal(unname(scores), c(0, 1, 0, 0))
   expect_lte(scores[["?"]], min(scores[c("0", "1", "-")]))
 })
 
@@ -1271,6 +1272,26 @@ test_that("HSJ score does not depend on taxon order", {
   expect_equal(Score(mat[6:1, ]), 3)
 })
 
+test_that("HSJ reads '-' as '?' wherever the primary may be present", {
+  tr <- ape::read.tree(text = "((((t1,t6),t2),t3),(t4,t5));")
+  h <- CharacterHierarchy("1" = 2)
+  Score <- function(pri, sec, inapplicable = "hsj") {
+    mat <- cbind(c("1", "1", "1", "0", "0", pri),
+                 c("0", "0", "1", "-", "-", sec),
+                 c("0", "1", "0", "1", "0", "1"))
+    rownames(mat) <- paste0("t", 1:6)
+    TreeLength(tr, MatrixToPhyDat(mat), hierarchy = h,
+               inapplicable = inapplicable)
+  }
+  for (pri in c("?", "1")) {
+    expect_equal(Score(pri, "-"), Score(pri, "?"), info = pri)
+    expect_equal(Score(pri, "-"), Score(pri, "-", "xform"), info = pri)
+  }
+  # In a polymorphism, the applicable states still count
+  expect_equal(Score("1", "{1-}"), Score("1", "1"))
+  expect_gt(Score("1", "{1-}"), Score("1", "?"))
+})
+
 # Independent oracle: a step matrix over "absent" plus every combination of
 # secondary states. Exponential in the number of secondaries, but plainly exact.
 CompositeMinimum <- function(tree, primary, secondary, alpha) {
@@ -1289,7 +1310,7 @@ CompositeMinimum <- function(tree, primary, secondary, alpha) {
     if (node <= NTip(tree)) {
       taxon <- tree[["tip.label"]][[node]]
       obs <- secondary[taxon, ]
-      present <- apply(combos, 1, function(x) all(obs == "?" | x == obs))
+      present <- apply(combos, 1, function(x) all(obs %in% c("?", "-") | x == obs))
       return(c(ifelse(primary[[taxon]] != "0" & present, 0, Inf),
                if (primary[[taxon]] == "1") Inf else 0))
     }
@@ -1311,8 +1332,8 @@ test_that("HSJ score is the exact minimum over internal labellings", {
     taxa <- paste0("t", seq_len(nTip))
     pri <- sample(c("0", "1", sample(c("0", "1", "?"), nTip - 2L, TRUE,
                                      c(0.4, 0.5, 0.1))))
-    sec <- matrix(sample(c("0", "1", "2", "?"), nTip * nSec, TRUE,
-                         c(0.3, 0.3, 0.3, 0.1)), nTip, nSec)
+    sec <- matrix(sample(c("0", "1", "2", "?", "-"), nTip * nSec, TRUE,
+                         c(0.27, 0.27, 0.26, 0.1, 0.1)), nTip, nSec)
     sec[pri == "0", ] <- "-"
     names(pri) <- rownames(sec) <- taxa
     mat <- cbind(pri, sec)

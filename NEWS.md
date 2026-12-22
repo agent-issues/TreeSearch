@@ -234,6 +234,12 @@
   controlling primary cannot code the structure present; where the primary is
   ambiguous but a secondary was observed, that observation still counts.
 
+- `inapplicable = "hsj"` no longer counts a secondary character coded `"-"` as
+  differing from its other states where the controlling primary is `"?"` or
+  `"1"`.  There, `"-"` is now equivalent to `"?"`, as it is under
+  `inapplicable = "xform"`; Hopkins & St John's own code likewise never counts
+  `"-"` as a mismatch.  Scores of data containing such codings may fall.
+
 - `inapplicable = "hsj"` scoring fixed an index-space confusion that could
   under- or over-count the controlling primary's gains and losses, and could
   score an ambiguous (`"?"`) secondary character as though it were a specific,

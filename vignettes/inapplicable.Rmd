@@ -57,6 +57,9 @@ secondary character variation:
   endpoints incurs a penalty proportional to the fraction of secondary
   characters that differ.
 
+A secondary character coded `-` is never counted as differing.
+Where the controlling primary is `1` or `?`, `-` is treated as `?`.
+
 ```{r hsj, eval = FALSE}
 hierarchy <- CharacterHierarchy("1" = 2:5, "6" = 7:8)
 MaximizeParsimony(dataset, hierarchy = hierarchy,

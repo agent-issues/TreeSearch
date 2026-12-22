@@ -157,7 +157,13 @@ static double score_hierarchy_block(
     if (can_present[t]) {
       cand.push_back({{0, 0}, 0});
       for (int j = 0; j < m; ++j) {
-        cand_pool.push_back(token_states[labels[block.secondary_chars[j]]]);
+        // "-" is not a state that a secondary takes: where the structure is
+        // present, it says nothing about which state occurs.  So drop it from
+        // a polymorphism, and read a lone "-" as "?".  Hopkins & St John's own
+        // code likewise never counts "-" as a mismatch.
+        const uint32_t states =
+          token_states[labels[block.secondary_chars[j]]] & ~inapp_bit;
+        cand_pool.push_back(states ? states : ANY);
       }
     }
     if (can_absent[t]) add_absent_pair({0, 0});
