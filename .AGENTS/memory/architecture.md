@@ -196,7 +196,9 @@ All registered in `ts_rcpp.cpp` and `TreeSearch-init.c`. Run
    precomputation differs. `ds.concavity = 1.0` sentinel activates weighted
    path. Max 2 informative states per character; inapplicable → ambiguous.
 
-5. **MPT enumeration**: Post-search TBR plateau walk from all pool seeds.
+5. **MPT enumeration**: Post-search TBR plateau walk from all pool seeds, then
+   `collect_equal_neighbours()`: exact SPR sweep of every optimal pool tree
+   (`enumNeighbours`; off for resampling and converse Bremer searches).
    `tbr_search()` accepts optional `TreePool* collect_pool` parameter.
 
 6. **All-ambiguous phyDat guard**: `TreeLength()` and `MaximizeParsimony()`

@@ -1483,6 +1483,9 @@ finish:
       tbr_search(enum_tree, ds, tp, cd, nullptr, &pool, check_enum_timeout);
       ++seed_idx;
     }
+    if (params.enum_neighbours) {
+      collect_equal_neighbours(pool, ds, tp, cd, check_enum_timeout);
+    }
     // T-338: worker-thread-reachable Rprintf; inert because verbosity
     // defaults to 0 and ts_parallel_resample never wires it up.
     if (params.verbosity >= 2) {
@@ -1583,6 +1586,9 @@ finish:
               tbr_search(enum_tree, ds, tp, cd, nullptr, &pool,
                          check_enum_timeout);
               ++seed_idx;
+            }
+            if (params.enum_neighbours) {
+              collect_equal_neighbours(pool, ds, tp, cd, check_enum_timeout);
             }
           }
         }

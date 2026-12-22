@@ -1180,6 +1180,207 @@ static bool exact_verify_sweep(TreeState& tree, const DataSet& ds,
   return false;
 }
 
+// --- Exact collection of equal-score neighbours ---
+
+namespace {
+
+// Outcome of sweeping one tree's neighbourhood.
+enum class SweepOutcome { DONE, IMPROVED, STOPPED };
+
+// Score every unrooted SPR neighbour of `tree` exactly, and add to `pool` each
+// one that ties with (or beats) `tree`.  `seen` holds the hashes of resolved
+// topologies already offered to the pool, so that a neighbour reachable from
+// many trees is only processed once.  Leaves `tree` topologically unchanged
+// unless it returns IMPROVED, in which case `tree` is the better tree.
+SweepOutcome sweep_equal_neighbours(TreeState& tree, const DataSet& ds,
+                                    TreePool& pool, ConstraintData* cd,
+                                    std::unordered_set<uint64_t>& seen,
+                                    const std::function<bool()>& check_timeout) {
+  const int n_tip = tree.n_tip;
+  const bool weighted = ds.scoring_mode == ScoringMode::IW ||
+                        ds.scoring_mode == ScoringMode::XPIWE ||
+                        ds.scoring_mode == ScoringMode::PROFILE;
+  // HSJ and XFORM add terms that the dirty-set passes do not maintain.
+  const bool incremental = weighted || ds.scoring_mode == ScoringMode::EW;
+  const double eps = std::isfinite(ds.concavity) ? 1e-9 : 1e-10;
+  const bool constrained = cd && cd->active && cd->n_splits > 0;
+  const bool neg_constrained = cd && cd->neg_active;
+
+  bool has_na = false;
+  for (const auto& blk : ds.blocks) {
+    if (blk.has_inapplicable) { has_na = true; break; }
+  }
+
+  tree.build_postorder();
+  const double base_score = full_rescore(tree, ds);
+
+  TreeState::PreallocUndo undo;
+  undo.init(3 * tree.n_node, tree.total_words, tree.n_blocks, has_na);
+  struct UndoGuard {
+    TreeState& t; TreeState::PreallocUndo* old;
+    ~UndoGuard() { t.prealloc_undo = old; }
+  } undo_guard{tree, tree.prealloc_undo};
+  tree.prealloc_undo = &undo;
+
+  TopoSnapshot snap;
+  save_topology(tree, snap);
+  std::vector<uint8_t> collapsed;
+  std::vector<int> char_steps(ds.n_patterns, 0);
+  std::vector<int> work_stack;
+
+  // Offer the current (moved, fully scored) tree to the pool.
+  // Returns true if it is a strict improvement on the tree being swept.
+  auto offer = [&](double score) -> bool {
+    if (score > base_score + eps) return false;
+    if (!seen.insert(hash_splits(compute_splits(tree))).second) return false;
+    if (constrained) {
+      map_constraint_nodes(tree, *cd);
+      for (int s = 0; s < cd->n_splits; ++s) {
+        if (cd->constraint_node[s] < 0) return false;
+      }
+    }
+    if (neg_constrained && displays_forbidden_clade(tree, *cd)) return false;
+    compute_collapsed_flags(tree, ds, collapsed);
+    pool.add_collapsed(tree, score, collapsed);
+    return score < base_score - eps;
+  };
+
+  // Try one regraft; returns true if it improved (and leaves it applied).
+  auto try_move = [&](int clip, int nz, int nx, int rp, int rc,
+                      int above, int below) -> bool {
+    if (!apply_tbr_move(tree, clip, rp, rc, above, below)) {
+      restore_topology(tree, snap);
+      return false;
+    }
+    tree.build_postorder_prealloc(work_stack);
+    double score;
+    if (incremental) {
+      undo.clear();
+      const int third = clip >= n_tip ? clip : -1;
+      if (has_na) {
+        fitch_na_dirty_downpass(tree, ds, nz, nx, third);
+        fitch_na_dirty_uppass(tree, ds, nz, nx, third);
+        if (weighted) {
+          fitch_na_pass3_score(tree, ds, &char_steps);
+          score = compute_weighted_score(ds, char_steps);
+        } else {
+          score = fitch_na_pass3_score(tree, ds) + ds.ew_offset;
+        }
+      } else {
+        const int delta = fitch_dirty_downpass(tree, ds, nz, nx, third);
+        if (weighted) {
+          std::fill(char_steps.begin(), char_steps.end(), 0);
+          extract_char_steps(tree, ds, char_steps);
+          score = compute_weighted_score(ds, char_steps);
+        } else {
+          score = base_score + delta;
+        }
+        // Final states are only read when the tree is offered to the pool.
+        if (score <= base_score + eps) {
+          fitch_dirty_uppass(tree, ds, nz, nx, third);
+        }
+      }
+    } else {
+      score = full_rescore(tree, ds);
+    }
+    if (offer(score)) return true;
+    if (incremental) tree.restore_prealloc_undo();
+    restore_topology(tree, snap);
+    return false;
+  };
+
+  std::vector<std::pair<int,int>> sub_edges;
+  std::vector<char> in_sub(tree.n_node, 0);
+
+  for (int clip = 0; clip < tree.n_node; ++clip) {
+    if (check_interrupt()) return SweepOutcome::STOPPED;
+    if (check_timeout && check_timeout()) return SweepOutcome::STOPPED;
+    if (pool.size() >= pool.max_size) return SweepOutcome::STOPPED;
+
+    const int nx = clip == n_tip ? n_tip : tree.parent[clip];
+    if (nx == n_tip) continue;            // root edge: handled below
+    const int nz = tree.parent[nx];
+    const int nxi = nx - n_tip;
+    const int ns = tree.left[nxi] == clip ? tree.right[nxi] : tree.left[nxi];
+
+    collect_subtree_edges(tree, clip, sub_edges);
+    std::fill(in_sub.begin(), in_sub.end(), 0);
+    in_sub[clip] = 1;
+    for (const auto& e : sub_edges) in_sub[e.second] = 1;
+
+    // Move the clipped subtree to every edge of the remainder ...
+    for (int below = 0; below < tree.n_node; ++below) {
+      if (below == n_tip || below == nx || below == ns || in_sub[below]) continue;
+      const int above = tree.parent[below];
+      if (above == nx) continue;
+      if (try_move(clip, nz, nx, -1, -1, above, below)) {
+        return SweepOutcome::IMPROVED;
+      }
+    }
+    // ... and the remainder to every edge of the clipped subtree.
+    for (const auto& e : sub_edges) {
+      if (e.first == clip) continue;      // leaves the tree unchanged
+      if (try_move(clip, nz, nx, e.first, e.second, nz, ns)) {
+        return SweepOutcome::IMPROVED;
+      }
+    }
+  }
+
+  // The edge on which the root sits: move either half to each edge of the other.
+  const int halves[2] = {tree.left[0], tree.right[0]};
+  for (int h = 0; h < 2; ++h) {
+    const int half = halves[h];
+    collect_subtree_edges(tree, half, sub_edges);
+    for (const auto& e : sub_edges) {
+      if (e.first == half) continue;
+      const int top = reroot_fragment(tree, half, e.first, e.second);
+      if (top >= 0) {
+        (h == 0 ? tree.left[0] : tree.right[0]) = top;
+        tree.parent[top] = n_tip;
+        tree.build_postorder_prealloc(work_stack);
+        if (offer(full_rescore(tree, ds))) return SweepOutcome::IMPROVED;
+      }
+      restore_topology(tree, snap);
+    }
+  }
+  return SweepOutcome::DONE;
+}
+
+} // namespace
+
+void collect_equal_neighbours(TreePool& pool, const DataSet& ds,
+                              const TBRParams& params, ConstraintData* cd,
+                              const std::function<bool()>& check_timeout) {
+  if (ds.topology_independent()) return;
+
+  std::unordered_set<uint64_t> seen;
+  std::unordered_set<uint64_t> swept;
+  for (const auto& entry : pool.all()) {
+    seen.insert(hash_splits(compute_splits(entry.tree)));
+  }
+
+  const double eps = std::isfinite(ds.concavity) ? 1e-9 : 1e-10;
+  int idx = 0;
+  while (idx < pool.size() && pool.size() < pool.max_size) {
+    if (check_timeout && check_timeout()) return;
+    const PoolEntry& entry = pool.all()[idx];
+    ++idx;
+    if (entry.score > pool.best_score() + eps) continue;
+    if (!swept.insert(hash_tree(entry.tree)).second) continue;
+
+    TreeState tree = entry.tree;         // copy: the pool may reallocate
+    const SweepOutcome outcome =
+        sweep_equal_neighbours(tree, ds, pool, cd, seen, check_timeout);
+    if (outcome == SweepOutcome::STOPPED) return;
+    if (outcome == SweepOutcome::IMPROVED) {
+      // The pool has evicted its former contents.  Descend from the better
+      // tree, then sweep whatever the pool now holds.
+      tbr_search(tree, ds, params, cd, nullptr, &pool, check_timeout);
+      idx = 0;
+    }
+  }
+}
+
 // --- Edge length computation ---
 
 // --- Subtree size computation ---

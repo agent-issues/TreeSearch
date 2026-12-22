@@ -315,6 +315,13 @@ implemented in TNT [@Goloboff2016]:
 
 Post-search, a TBR plateau walk from all pool seeds enumerates
 equally-scoring topologies.
+The walk takes at most one move per clip and, with inapplicable data, selects
+that move using an approximate score, so it can pass over optimal neighbours.
+A final sweep therefore scores every SPR neighbour of each optimal tree exactly,
+adding any ties to the pool, until no optimal tree in the pool has an unexamined
+optimal neighbour, the pool is full, or time runs out.
+Trees that differ only in the resolution of zero-length branches are represented
+in the pool by a single tree, and only that tree's neighbours are examined.
 
 ### Outer cycle loop
 

@@ -1,5 +1,13 @@
 # To integrate into 2.0.0 notes
 
+- `MaximizeParsimony()` no longer overlooks optimal trees that are a single
+  rearrangement away from a tree it returns.  Once the search is complete, it
+  now scores exactly every subtree pruning and regrafting neighbour of each
+  optimal tree.  Previously some equally good neighbours could be missed,
+  particularly in datasets with inapplicable tokens.  Searches that find fewer
+  than `poolMaxSize` trees may take longer as a result; set `maxSeconds` to
+  limit the time available.
+
 - `WideSample(effort = 1)` on tree sets too large for a distance matrix
   converts the trees to splits once, rather than once per selected tree,
   when `dist` is a split-based TreeDist distance such as the default

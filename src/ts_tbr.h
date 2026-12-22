@@ -99,6 +99,23 @@ TBRResult tbr_search(TreeState& tree, const DataSet& ds,
                      TreePool* collect_pool = nullptr,
                      std::function<bool()> check_timeout = nullptr);
 
+// Complete a pool of optimal trees under subtree pruning and regrafting.
+//
+// The plateau walk that tbr_search() performs when given a `collect_pool`
+// follows one path: it takes at most one move per clip, and with inapplicable
+// data it chooses that move by an approximate score, so it can pass over
+// equal-score neighbours.  This function scores every unrooted SPR neighbour of
+// each best-score tree in `pool` exactly, adding ties, until no tree in the pool
+// has an unvisited optimal neighbour, the pool is full, or time runs out.
+//
+// Trees that collapse to a topology already held are not themselves expanded.
+// `params` is used to descend from any strictly better tree that is met.
+// Uses no random numbers.
+void collect_equal_neighbours(TreePool& pool, const DataSet& ds,
+                              const TBRParams& params,
+                              ConstraintData* cd = nullptr,
+                              const std::function<bool()>& check_timeout = nullptr);
+
 // Cache key used by exact_verify_sweep's optimum memoization (the NA
 // convergence certifier).  A FALSE ("genuine optimum") verdict for a topology
 // is valid only under the current (topology, dataset, weighting-regime) triple,

@@ -645,6 +645,10 @@ DrivenResult parallel_driven_search(
                  check_enum_timeout);
       ++seed_idx;
     }
+    if (params.enum_neighbours) {
+      collect_equal_neighbours(pool_out, ds_prototype, tp, cd_ptr,
+                               check_enum_timeout);
+    }
   }
 
   // result.replicates_completed and result.hits_to_best already set
