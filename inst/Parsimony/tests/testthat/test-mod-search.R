@@ -826,3 +826,46 @@ test_that("Default timeout depends on dataset", {
     }
   )
 })
+
+test_that("Ending the session signals the worker, which cleans up", {
+  r <- make_search_state()
+  signal <- tempfile("ts_cancel_", fileext = ".signal")
+
+  shiny::testServer(
+    search_server,
+    args = list(
+      r = r,
+      AnyTrees       = reactive(FALSE),
+      HaveData       = reactive(FALSE),
+      UpdateAllTrees = function(x) invisible(NULL),
+      log_fns        = stub_log_fns
+    ),
+    {
+      cancelFile(signal)
+      session$close()
+      expect_true(file.exists(signal))
+    }
+  )
+
+  shiny::testServer(
+    search_server,
+    args = list(
+      r = r,
+      AnyTrees       = reactive(FALSE),
+      HaveData       = reactive(FALSE),
+      UpdateAllTrees = function(x) invisible(NULL),
+      log_fns        = stub_log_fns
+    ),
+    {
+      searchTask$invoke(
+        search_data, TreeTools::PectinateTree(names(search_data)), Inf, FALSE,
+        0L, 2L, 1L, 10, 0, 1L, signal, "", NULL, "bgs", 1
+      )
+      deadline <- Sys.time() + 30
+      while (file.exists(signal) && Sys.time() < deadline) {
+        later::run_now(0.1)
+      }
+      expect_false(file.exists(signal))
+    }
+  )
+})

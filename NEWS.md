@@ -6,6 +6,9 @@
   effect; and the maximum search duration defaults to a value suited to the
   size of the dataset.
 
+- Closing an `EasyTrees()` browser tab reliably stops its search, which could
+  previously continue in the background.
+
 - `WideSample(effort = 1)` on tree sets too large for a distance matrix
   converts the trees to splits once, rather than once per selected tree,
   when `dist` is a split-based TreeDist distance such as the default

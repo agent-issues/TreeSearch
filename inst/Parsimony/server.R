@@ -213,12 +213,11 @@ server <- function(input, output, session) {
       ),
       full.names = TRUE
     ))
-    # T-312: also remove search/profile cancel + progress signal files; the
-    # pattern above does not match them, so they otherwise leak on error /
-    # interrupt / disconnect paths and accumulate across searches.
-    unlink(list.files(tempdir(),
-                      pattern = "^ts_(cancel|progress|profile_prog|profile_cancel)_",
-                      full.names = TRUE))
+    # Don't remove search / profile signal files (ts_cancel_*, etc.) here.
+    # mod_search.R has just created a cancel file to stop this session's worker,
+    # which must survive until the worker reads it; and other sessions share this
+    # tempdir(), so may be using files of their own. Workers remove their own
+    # files as they finish (T-312).
     if (logging) {
       LogMsg("Session has ended")
       on.exit(close(logMsgFile))

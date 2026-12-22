@@ -211,6 +211,8 @@ search_server <- function(id, r, AnyTrees, HaveData, UpdateAllTrees, log_fns) {
     profilePrepTask <- ExtendedTask$new(
       function(dataset, progressPath, cancelPath) {
         future::future({
+          # If the session has ended, nobody else will remove these files
+          on.exit(unlink(c(progressPath, cancelPath)))
           if ("info.amounts" %in% names(attributes(dataset))) {
             return(dataset)
           }
@@ -601,6 +603,7 @@ search_server <- function(id, r, AnyTrees, HaveData, UpdateAllTrees, log_fns) {
     # any in-flight search or profile-prep worker to stop by creating its
     # cancel-signal file. Without this the future::future() worker keeps running
     # (up to the full timeout) orphaned after the client is gone.
+    # The worker removes the file once it has stopped.
     session$onSessionEnded(function() {
       try({
         for (cf in c(isolate(cancelFile()), isolate(profileCancelFile()))) {
@@ -620,6 +623,8 @@ search_server <- function(id, r, AnyTrees, HaveData, UpdateAllTrees, log_fns) {
           on.exit({
             Sys.unsetenv("TREESEARCH_CANCEL_FILE")
             Sys.unsetenv("TREESEARCH_PROGRESS_FILE")
+            # If the session has ended, nobody else will remove these files
+            unlink(c(cancelPath, progressPath))
           })
           if (nzchar(cancelPath)) {
             Sys.setenv(TREESEARCH_CANCEL_FILE = cancelPath)
