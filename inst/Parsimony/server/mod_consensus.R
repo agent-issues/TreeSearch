@@ -1333,7 +1333,8 @@ consensus_server <- function(id, r,
         LogMsg("UpdateKeepNTipsRange(", currentInput, " -> ", nTip, ")")
         nKept <- nNonRogues()
         r$keepNTips <- nKept
-        if (nKept != currentInput) {
+        # isTRUE(): currentInput is NA if the box has been cleared
+        if (!isTRUE(nKept == currentInput)) {
           r$oldkeepNTips <- currentInput
         }
         updateNumericInput(session, inputId = "keepNTips",
@@ -1385,28 +1386,33 @@ consensus_server <- function(id, r,
     UpdateOutgroupInput <- reactive({
       if (AnyTrees() && "treePlotConfig" %in% r$visibleConfigs) {
         LogMsg("UpdateOutgroupInput()")
-        r$outgroup <- intersect(r$outgroup, KeptTips())
-        if (length(r$outgroup) == 0) {
-          r$outgroup <- if (HaveData()) {
+        # isolate(): respond to changes in the available tips, not to the user's
+        # edits, lest an emptied box be refilled before a new root is chosen.
+        currentInput <- isolate(input$outgroup)
+        newOutgroup <- intersect(isolate(r$outgroup), KeptTips())
+        if (length(newOutgroup) == 0) {
+          newOutgroup <- if (HaveData()) {
             intersect(names(r$dataset), KeptTips())[1]
           } else {
             KeptTips()[1]
           }
         }
 
-        if (!identical(sort(r$outgroup), sort(input$outgroup))) {
-          r$oldOutgroup <- if (is.null(input$outgroup)) {
+        r$outgroup <- newOutgroup
+        if (!identical(sort(newOutgroup), sort(currentInput))) {
+          r$oldOutgroup <- if (is.null(currentInput)) {
             NO_OUTGROUP
           } else {
-            input$outgroup
+            currentInput
           }
-          updateSelectizeInput(
-            session,
-            inputId = "outgroup",
-            selected = r$outgroup,
-            choices = KeptTips()
-          )
         }
+        # Always update: tips may have changed even if the outgroup has not
+        updateSelectizeInput(
+          session,
+          inputId = "outgroup",
+          selected = newOutgroup,
+          choices = KeptTips()
+        )
       }
     })
 
@@ -1463,8 +1469,9 @@ consensus_server <- function(id, r,
       UpdateKeepNTipsRange()
       UpdateOutgroupInput()
       UpdateDroppedTaxaDisplay()
-    }, ignoreInit = TRUE)
+    }, ignoreInit = TRUE, ignoreNULL = FALSE)
 
+    # An emptied box (NULL) leaves trees with the root they already have
     observeEvent(input$outgroup, {
       if (!is.null(r$oldOutgroup)) {
         if (!identical(input$outgroup, r$oldOutgroup)) {
@@ -1474,7 +1481,7 @@ consensus_server <- function(id, r,
         LogMsg("Observed input$outgroup -> ", EnC(input$outgroup))
         r$outgroup <- input$outgroup
       }
-    }, ignoreInit = TRUE)
+    }, ignoreInit = TRUE, ignoreNULL = FALSE)
 
     observeEvent(r$visibleConfigs, {
       UpdateDroppedTaxaDisplay()

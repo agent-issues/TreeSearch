@@ -184,6 +184,18 @@
   `PrepareData()` and others previously returned equal-weights results.
   Numbers given as text (`"10"`) and abbreviations of `"profile"` are accepted
   throughout.
+- In `EasyTrees()`, emptying the "Exclude taxa" box restores all taxa to the
+  next search; clearing a number box, such as "Keep if suboptimal by", no
+  longer ends the session; emptying the "Root on" and "Never drop" boxes takes
+  effect; and the maximum search duration defaults to a value suited to the
+  size of the dataset.
+
+- Repeating a search in `EasyTrees()` no longer adds second copies of trees
+  already in memory.
+
+- Closing an `EasyTrees()` browser tab reliably stops its search, which could
+  previously continue in the background.
+
 - `HierarchyFromNames()` recognizes character names in which underscores have
   been replaced with spaces, as in the output of `ReadCharacters()`.
 

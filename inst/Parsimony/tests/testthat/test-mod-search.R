@@ -892,3 +892,227 @@ test_that("Problems with hierarchical methods are explained", {
     expect_false(r$searchInProgress)
   }, chars = c("sup_tail", "a", "b", "c", "sub_tail", "d", "e"))
 })
+
+# ---------- Emptied / cleared inputs ----------
+
+search_data <- TreeTools::MatrixToPhyDat(matrix(
+  c(0, 0, 0, 0, 1, 1, 1, 1,
+    0, 0, 0, 1, 1, 1, 1, 1,
+    0, 0, 1, 1, 1, 1, 1, 1,
+    0, 0, 0, 0, 0, 1, 1, 1,
+    0, 0, 0, 0, 0, 0, 1, 1), nrow = 8L,
+  dimnames = list(paste0("t", 1:8), NULL)
+))
+
+# Run a search, allowing its result to arrive
+run_search <- function(session, r) {
+  before <- r$searchCount
+  session$setInputs(go = before + 1L)
+  deadline <- Sys.time() + 30
+  while (r$searchCount == before && Sys.time() < deadline) {
+    later::run_now(0.1)
+    session$flushReact()
+  }
+}
+
+test_that("Emptying 'Exclude taxa' restores all taxa", {
+  r <- make_search_state()
+  r$dataset <- search_data
+  r$dataHash <- "restore"
+
+  shiny::testServer(
+    search_server,
+    args = list(
+      r = r,
+      AnyTrees       = reactive(length(r$trees) > 0),
+      HaveData       = reactive(TRUE),
+      UpdateAllTrees = function(x) r$trees <- r$allTrees <- c(x),
+      log_fns        = stub_log_fns
+    ),
+    {
+      session$setInputs(implied.weights = "off", searchWithout = NULL,
+                        epsilon = 0, targetHits = 1, maxReplicates = 2,
+                        nThreads = 1)
+      # Uninformative taxa: same score with and without
+      session$setInputs(searchWithout = c("t1", "t8"))
+      expect_equal(r$searchWithout, c("t1", "t8"))
+      run_search(session, r)
+      expect_setequal(TipLabels(r$allTrees[[1]]), paste0("t", 2:7))
+
+      session$setInputs(searchWithout = NULL)
+      expect_null(r$searchWithout)
+      oldScore <- r$bestSearchScore
+      run_search(session, r)
+      expect_equal(r$bestSearchScore, oldScore)
+      # Trees with different leaves must be replaced, not merged
+      for (tree in r$allTrees) {
+        expect_setequal(TipLabels(tree), names(search_data))
+      }
+
+      # Signal files are removed by the worker / result observer
+      expect_null(cancelFile())
+    }
+  )
+})
+
+test_that("Cleared number boxes fall back to defaults", {
+  r <- make_search_state()
+  r$dataset <- search_data
+  r$dataHash <- "cleared"
+
+  shiny::testServer(
+    search_server,
+    args = list(
+      r = r,
+      AnyTrees       = reactive(length(r$trees) > 0),
+      HaveData       = reactive(TRUE),
+      UpdateAllTrees = function(x) r$trees <- r$allTrees <- c(x),
+      log_fns        = stub_log_fns
+    ),
+    {
+      # Before the config modal is opened
+      expect_equal(epsilon(), 0)
+
+      session$setInputs(implied.weights = "off", epsilon = 2,
+                        targetHits = 1, maxReplicates = 2, nThreads = 1)
+      expect_equal(tolerance(), 2)
+
+      session$setInputs(epsilon = NA_integer_)
+      expect_equal(tolerance(), sqrt(.Machine$double.eps))
+
+      run_search(session, r)
+      expect_equal(r$searchCount, 1L)
+      expect_gt(length(r$allTrees), 0)
+
+      # A negative tolerance would discard every tree
+      session$setInputs(epsilon = -1)
+      expect_equal(epsilon(), 0)
+    }
+  )
+})
+
+test_that("Default timeout depends on dataset", {
+  r <- make_search_state()
+
+  shiny::testServer(
+    search_server,
+    args = list(
+      r = r,
+      AnyTrees       = reactive(FALSE),
+      HaveData       = reactive(FALSE),
+      UpdateAllTrees = function(x) invisible(NULL),
+      log_fns        = stub_log_fns
+    ),
+    {
+      r$dataset <- search_data
+      session$flushReact()
+      expect_equal(timeout(), 1)
+
+      session$setInputs(timeout = 20)
+      expect_equal(timeout(), 20)
+
+      big <- search_data
+      attr(big, "weight") <- rep(5000L, length(attr(big, "weight")))
+      r$dataset <- big
+      session$flushReact()
+      expect_equal(timeout(), 10)
+    }
+  )
+})
+
+test_that("Ending the session signals the worker, which cleans up", {
+  r <- make_search_state()
+  signal <- tempfile("ts_cancel_", fileext = ".signal")
+
+  shiny::testServer(
+    search_server,
+    args = list(
+      r = r,
+      AnyTrees       = reactive(FALSE),
+      HaveData       = reactive(FALSE),
+      UpdateAllTrees = function(x) invisible(NULL),
+      log_fns        = stub_log_fns
+    ),
+    {
+      cancelFile(signal)
+      session$close()
+      expect_true(file.exists(signal))
+    }
+  )
+
+  shiny::testServer(
+    search_server,
+    args = list(
+      r = r,
+      AnyTrees       = reactive(FALSE),
+      HaveData       = reactive(FALSE),
+      UpdateAllTrees = function(x) invisible(NULL),
+      log_fns        = stub_log_fns
+    ),
+    {
+      searchTask$invoke(
+        search_data, TreeTools::PectinateTree(names(search_data)), Inf, FALSE,
+        0L, 2L, 1L, 10, 0, 1L, signal, "", NULL, "bgs", 1
+      )
+      deadline <- Sys.time() + 30
+      while (file.exists(signal) && Sys.time() < deadline) {
+        later::run_now(0.1)
+      }
+      expect_false(file.exists(signal))
+    }
+  )
+})
+
+# ---------- Duplicate trees ----------
+
+test_that("TopologyKeys() ignores rooting, rotation and numbering", {
+  leaves <- paste0("t", 1:7)
+  Reroot <- function(tree, tip) {
+    tree <- RootTree(tree, tip)
+    tree$edge.length <- seq_len(nrow(tree$edge)) # T-313
+    RenumberTips(ape::rotateConstr(tree, rev(leaves)), rev(leaves))
+  }
+  binary <- PectinateTree(leaves)
+  polytomy <- CollapseNode(binary, 10)
+  star <- StarTree(leaves)
+  other <- BalancedTree(leaves)
+
+  trees <- structure(
+    c(lapply(leaves, Reroot, tree = binary),
+      lapply(leaves, Reroot, tree = polytomy),
+      list(star, other)),
+    class = "multiPhylo"
+  )
+  expect_equal(match(TopologyKeys(trees), unique(TopologyKeys(trees))),
+               rep(1:4, c(7, 7, 1, 1)))
+})
+
+test_that("Repeating a search does not duplicate trees", {
+  r <- make_search_state()
+  # Several equally parsimonious trees
+  set.seed(3)
+  r$dataset <- MatrixToPhyDat(matrix(
+    sample(0:1, 64, TRUE), 8L, 8L, dimnames = list(paste0("t", 1:8), NULL)
+  ))
+  r$dataHash <- "repeat"
+
+  shiny::testServer(
+    search_server,
+    args = list(
+      r = r,
+      AnyTrees       = reactive(length(r$trees) > 0),
+      HaveData       = reactive(TRUE),
+      UpdateAllTrees = function(x) r$trees <- r$allTrees <- c(x),
+      log_fns        = stub_log_fns
+    ),
+    {
+      session$setInputs(implied.weights = "off", epsilon = 0, targetHits = 2,
+                        maxReplicates = 4, nThreads = 1)
+      for (i in 1:3) run_search(session, r)
+      expect_equal(r$searchCount, 3L)
+      expect_gt(length(r$allTrees), 1)
+      distances <- as.matrix(TreeDist::RobinsonFoulds(r$allTrees))
+      expect_true(all(distances[upper.tri(distances)] > 0))
+    }
+  )
+})
