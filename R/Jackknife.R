@@ -201,6 +201,7 @@ JackLabels <- function(tree, jackTrees, plot = TRUE, add = FALSE, adj = 0,
                        col = NULL, frame = "none", pos = 2L,
                        showFraction = FALSE, format = "character", ...) {
   
+  returnMode <- .JackFormat(format)
   if (inherits(jackTrees, "phylo")) {
     jackTrees <- list(jackTrees)
   }
@@ -244,12 +245,6 @@ JackLabels <- function(tree, jackTrees, plot = TRUE, add = FALSE, adj = 0,
                adj = adj, col = col, pos = pos, frame = frame, ...)
   }
 
-  numeric <- c("numeric", "number", "double")
-  character <- c("character", "text")
-  returnMode <- c(rep("numeric", length(numeric)),
-                  rep("character", length(character)))[
-    pmatch(tolower(format), c(numeric, character), duplicates.ok = TRUE)]
-  
   # Return:
   switch(
     returnMode,
@@ -265,4 +260,20 @@ JackLabels <- function(tree, jackTrees, plot = TRUE, add = FALSE, adj = 0,
       ret
     }, jackSupport
   )
+}
+
+# Interpret `format`, allowing synonyms, abbreviations and any case.
+# "num" abbreviates both "numeric" and "number", which mean the same thing, so
+# is not ambiguous; `pmatch()` would treat it as such.
+.JackFormat <- function(format) {
+  synonyms <- c(numeric = "numeric", number = "numeric", double = "numeric",
+                character = "character", text = "character")
+  mode <- if (is.character(format) && length(format) == 1L &&
+              !is.na(format) && nzchar(format)) {
+    unique(synonyms[startsWith(names(synonyms), tolower(format))])
+  }
+  if (length(mode) != 1L) {
+    stop("`format` must be \"numeric\" or \"character\".")
+  }
+  mode
 }

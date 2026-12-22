@@ -2,6 +2,7 @@
 
 - `JackLabels()` no longer fails when `tree` contains a single split and
   iterations contain multiple trees, or when `jackTrees` is a single tree.
+  An unrecognized `format` is now an error, rather than returning numbers.
 
 - `TaxonInfluence()` returns a distance-weighted mean, rather than `NaN`, when
   all trees in `tree` are identical.  Its documentation no longer states that

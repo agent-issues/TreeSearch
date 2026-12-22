@@ -120,3 +120,20 @@ test_that("JackLabels() accepts a single tree", {
   expect_setequal(JackLabels(tree, oneTree, plot = FALSE, format = "numeric"),
                   0:1)
 })
+
+test_that("JackLabels() rejects unrecognized formats", {
+  tree <- TreeTools::BalancedTree(5)
+  Labels <- function(format) {
+    JackLabels(tree, list(tree, tree), plot = FALSE, format = format)
+  }
+  for (bad in list("bogus", "", NA, NA_character_, NULL, 1,
+                   c("numeric", "character"))) {
+    expect_error(Labels(bad), "`format` must be \"numeric\" or \"character\"")
+  }
+  for (ok in c("n", "num", "NUMBER", "Double", "numeric")) {
+    expect_type(Labels(ok), "double")
+  }
+  for (ok in c("c", "char", "Text", "character")) {
+    expect_type(Labels(ok), "character")
+  }
+})
