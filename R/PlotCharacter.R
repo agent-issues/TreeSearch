@@ -13,6 +13,8 @@
 #' @param plot Logical specifying whether to plot the output.
 #' @param tokenCol Palette specifying colours to associate with each token in
 #' turn, in the sequence listed in `attr(dataset, "levels")`.
+#' If elements are named after tokens, colours are matched by name instead;
+#' tokens that are not named take their default colour.
 #' @param ambigCol,ambigLty,inappCol,inappLty,plainLty Colours and line types
 #' to apply to ambiguous, inapplicable and applicable tokens.  See the `lty` 
 #' [graphical parameter] for details of line styles.  Overrides `tokenCol`.
@@ -406,7 +408,9 @@ PlotCharacter.phylo <- function(tree, dataset, char = 1L,
   anywhere <- as.logical(colSums(state[hasToken, , drop = FALSE]))
   slimState <- state[, anywhere, drop = FALSE]
   
-  if (is.null(tokenCol)) {
+  userCol <- tokenCol
+  matchNames <- any(names(userCol) %in% tokens)
+  if (is.null(userCol) || matchNames) {
     tokenCol <- tokens
     tokenCol[tokens != "-"] <- c("#00bfc6",
                                  "#ffd46f",
@@ -423,6 +427,13 @@ PlotCharacter.phylo <- function(tree, dataset, char = 1L,
                                  "#60b17f")[seq_along(setdiff(tokens, "-"))]
     tokenCol[tokens == "-"] <- inappCol
   }
+  if (matchNames) {
+    # Tokens that are not named retain their default colour
+    named <- tokens %in% names(userCol)
+    tokenCol[named] <- userCol[tokens[named]]
+  }
+  # Names would propagate to the row names of nodeStyle
+  tokenCol <- unname(tokenCol)
   nodeStyle <- apply(state, 1, function (tkn) {
     if (length(tkn) == 0) {
       c(col = ambigCol, lty = ambigLty)

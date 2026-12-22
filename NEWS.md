@@ -237,6 +237,9 @@
   dataset, and can display clusters and tree space when the loaded trees include
   few distinct topologies, as posterior and bootstrap samples often do.
 
+- `PlotCharacter()` accepts a named `tokenCol`, matching colours to tokens by
+  name, instead of failing with an error.
+
 - `WideSample(effort = 1)` on tree sets too large for a distance matrix
   converts the trees to splits once, rather than once per selected tree,
   when `dist` is a split-based TreeDist distance such as the default
