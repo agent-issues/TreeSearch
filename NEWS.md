@@ -80,6 +80,13 @@
   32 tokens each occur more than once; steps were previously undercounted.
   The internal function `mc_fitch_scores()` now reports an error if given
   negative or missing counts, which could corrupt memory.
+- Interrupting a search or `Resample()` that uses several threads now stops the
+  threads before returning to the prompt. Previously they kept running on
+  freed memory, which could crash R.
+
+- `Resample()` with several threads now runs every replicate to completion.
+  Previously the last few searches, up to one per thread, were cut short, so
+  could return suboptimal trees and thus misstate support values.
 
 - `WideSample(effort = 1)` on tree sets too large for a distance matrix
   converts the trees to splits once, rather than once per selected tree,

@@ -7,6 +7,7 @@
 #include "ts_fuse.h"
 #include "ts_tbr.h"
 
+#include <Rcpp.h>
 #include <R.h>
 #include <Rmath.h>
 
@@ -37,8 +38,61 @@
 #include <limits>
 #include <memory>
 #include <string>
+#include <utility>
 
 namespace ts {
+
+namespace {
+
+// Stops and joins the workers on every exit from the enclosing scope,
+// exceptional or not.  Workers hold references to the spawning function's
+// locals, so none may outlive that frame.  Declare after everything the
+// workers refer to: destruction runs in reverse order.
+class WorkerGroup {
+public:
+  WorkerGroup(std::atomic<bool>& stop_flag, int n_threads)
+    : stop_flag_(stop_flag) {
+    workers_.reserve(n_threads);
+  }
+  ~WorkerGroup() { stop_and_join(); }
+  WorkerGroup(const WorkerGroup&) = delete;
+  WorkerGroup& operator=(const WorkerGroup&) = delete;
+
+  template <class... Args>
+  void spawn(Args&&... args) {
+    workers_.emplace_back(std::forward<Args>(args)...);
+  }
+
+  void stop_and_join() {
+    stop_flag_.store(true, std::memory_order_relaxed);
+    for (auto& w : workers_) {
+      if (w.joinable()) w.join();
+    }
+  }
+
+private:
+  std::atomic<bool>& stop_flag_;
+  std::vector<std::thread> workers_;
+};
+
+// Call the R API from the main thread while workers are running.
+//
+// R signals interrupts and errors by longjmp, which skips C++ destructors and
+// is not caught by `catch (...)`: a bare call would abandon this frame with the
+// workers still using it.  unwindProtect() turns the jump into a C++ exception,
+// so WorkerGroup joins first; Rcpp's generated wrapper then resumes R's jump.
+//
+// This applies to printing too: Rprintf() polls for interrupts itself (every
+// 100th call), and can raise an error from a sink connection.
+template <class F>
+void r_call_with_workers(F&& f) {
+  Rcpp::unwindProtect([&]() -> SEXP {
+    f();
+    return R_NilValue;
+  });
+}
+
+} // anonymous namespace
 
 // --- ThreadSafePool ---
 
@@ -374,14 +428,13 @@ DrivenResult parallel_driven_search(
   std::vector<int> thread_constraint_discards(n_threads, 0);
 
   // Spawn worker threads
-  std::vector<std::thread> workers;
-  workers.reserve(n_threads);
+  WorkerGroup workers(stop_flag, n_threads);
   for (int t = 0; t < n_threads; ++t) {
     ctx.thread_timings = thread_timings.data();
     ctx.thread_scores = thread_scores.data();
     ctx.thread_constraint_discards = thread_constraint_discards.data();
     ctx.thread_id = t;
-    workers.emplace_back(worker_thread, ctx);
+    workers.spawn(worker_thread, ctx);
   }
 
   // Main thread: poll for interrupt and timeout
@@ -416,12 +469,7 @@ DrivenResult parallel_driven_search(
     }
 
     // Check user interrupt (R API — main thread only)
-    try {
-      R_CheckUserInterrupt();
-    } catch (...) {
-      stop_flag.store(true, std::memory_order_relaxed);
-      break;
-    }
+    r_call_with_workers([] { R_CheckUserInterrupt(); });
 
     // Check timeout (main loop deadline, reserving time for MPT enum)
     if (use_timeout) {
@@ -459,10 +507,12 @@ DrivenResult parallel_driven_search(
           stop_flag.store(true, std::memory_order_relaxed);
           result.consensus_stable = true;
           if (params.verbosity >= 1) {
-            if (progress_on_line) { Rprintf("\n"); progress_on_line = false; }
-            Rprintf("Consensus stable for %d replicates (score %.5g, "
-                    "pool %d trees)\n",
-                    unchanged, st.best_score, st.pool_size);
+            r_call_with_workers([&] {
+              if (progress_on_line) { Rprintf("\n"); progress_on_line = false; }
+              Rprintf("Consensus stable for %d replicates (score %.5g, "
+                      "pool %d trees)\n",
+                      unchanged, st.best_score, st.pool_size);
+            });
           }
           break;
         }
@@ -491,9 +541,11 @@ DrivenResult parallel_driven_search(
         stop_flag.store(true, std::memory_order_relaxed);
         result.perturb_stop = true;
         if (params.verbosity >= 1) {
-          if (progress_on_line) { Rprintf("\n"); progress_on_line = false; }
-          Rprintf("Stopped: %d consecutive unsuccessful replicates "
-                  "(stopPatience %d)\n", dry_spell, params.stop_patience);
+          r_call_with_workers([&] {
+            if (progress_on_line) { Rprintf("\n"); progress_on_line = false; }
+            Rprintf("Stopped: %d consecutive unsuccessful replicates "
+                    "(stopPatience %d)\n", dry_spell, params.stop_patience);
+          });
         }
         break;
       }
@@ -516,12 +568,14 @@ DrivenResult parallel_driven_search(
             stop_flag.store(true, std::memory_order_relaxed);
             result.perturb_stop = true;
             if (params.verbosity >= 1) {
-              if (progress_on_line) { Rprintf("\n"); progress_on_line = false; }
-              Rprintf("Stopped: %d consecutive unsuccessful replicates "
-                      "(perturbStopFactor %d, limit %d = %d tips x %d x %d/%d hits)\n",
-                      dry_spell, params.perturb_stop_factor, limit,
-                      ds_prototype.n_tips, params.perturb_stop_factor,
-                      params.target_hits, hits);
+              r_call_with_workers([&] {
+                if (progress_on_line) { Rprintf("\n"); progress_on_line = false; }
+                Rprintf("Stopped: %d consecutive unsuccessful replicates "
+                        "(perturbStopFactor %d, limit %d = %d tips x %d x %d/%d hits)\n",
+                        dry_spell, params.perturb_stop_factor, limit,
+                        ds_prototype.n_tips, params.perturb_stop_factor,
+                        params.target_hits, hits);
+              });
             }
             break;
           }
@@ -556,17 +610,21 @@ DrivenResult parallel_driven_search(
         const double elapsedS =
             std::chrono::duration<double>(pollNow - start_time).count();
         if (isTty) {
-          Rprintf("\r[%d threads] Replicates: %d/%d | Best: %.5g | Pool: %d | Hits: %d | %.0fs   ",
-                  n_threads, done, params.max_replicates,
-                  st.best_score, st.pool_size, st.hits_to_best, elapsedS);
-          R_FlushConsole();
+          r_call_with_workers([&] {
+            Rprintf("\r[%d threads] Replicates: %d/%d | Best: %.5g | Pool: %d | Hits: %d | %.0fs   ",
+                    n_threads, done, params.max_replicates,
+                    st.best_score, st.pool_size, st.hits_to_best, elapsedS);
+            R_FlushConsole();
+          });
           progress_on_line = true;
         } else if (params.verbosity >= 2 || dueByTime) {
           // At verbosity 1 a non-tty run prints only the time-driven heartbeat,
           // keeping the previous per-replicate quiet default for batch logs.
-          Rprintf("[%d threads] Replicates: %d/%d | Best: %.5g | Pool: %d | Hits: %d | %.0fs\n",
-                  n_threads, done, params.max_replicates,
-                  st.best_score, st.pool_size, st.hits_to_best, elapsedS);
+          r_call_with_workers([&] {
+            Rprintf("[%d threads] Replicates: %d/%d | Best: %.5g | Pool: %d | Hits: %d | %.0fs\n",
+                    n_threads, done, params.max_replicates,
+                    st.best_score, st.pool_size, st.hits_to_best, elapsedS);
+          });
         }
         last_progress_done = done;
         last_progress_time = pollNow;
@@ -574,18 +632,12 @@ DrivenResult parallel_driven_search(
     }
   }
 
+  workers.stop_and_join();
+
   // Close the overwrite progress line before any subsequent output
   if (params.verbosity >= 1 && progress_on_line) {
     Rprintf("\n");
     progress_on_line = false;
-  }
-
-  // Signal stop to all workers
-  stop_flag.store(true, std::memory_order_relaxed);
-
-  // Join all worker threads
-  for (auto& w : workers) {
-    if (w.joinable()) w.join();
   }
 
   // Sum per-thread timings; merge per-thread replicate scores
@@ -709,6 +761,7 @@ std::vector<ResampleResult> parallel_resample(
 
   std::vector<ResampleResult> results(n_replicates);
   std::atomic<int> next_rep(0);
+  std::atomic<int> reps_done(0);
   std::atomic<bool> stop_flag(false);
 
   auto worker = [&](int /*thread_id*/) {
@@ -746,6 +799,7 @@ std::vector<ResampleResult> parallel_resample(
           concavity, params,
           info_amounts_r, info_max_steps, cd_ptr,
           xpiwe, xpiwe_r, xpiwe_max_f, obs_count_r);
+      reps_done.fetch_add(1, std::memory_order_relaxed);
     }
 
     ts::thread_rng = nullptr;
@@ -753,30 +807,22 @@ std::vector<ResampleResult> parallel_resample(
   };
 
   // Spawn workers
-  std::vector<std::thread> workers;
-  workers.reserve(n_threads);
+  WorkerGroup workers(stop_flag, n_threads);
   for (int t = 0; t < n_threads; ++t) {
-    workers.emplace_back(worker, t);
+    workers.spawn(worker, t);
   }
 
-  // Main thread polls for interrupt
+  // Main thread polls for interrupt.  Wait until every replicate is finished,
+  // not merely claimed: joining sets stop_flag, which would cut short any
+  // search still in progress.
   while (true) {
     std::this_thread::sleep_for(std::chrono::milliseconds(200));
-    if (next_rep.load(std::memory_order_relaxed) >= n_replicates) break;
-    if (stop_flag.load(std::memory_order_relaxed)) break;
+    if (reps_done.load(std::memory_order_relaxed) >= n_replicates) break;
 
-    try {
-      R_CheckUserInterrupt();
-    } catch (...) {
-      stop_flag.store(true, std::memory_order_relaxed);
-      break;
-    }
+    r_call_with_workers([] { R_CheckUserInterrupt(); });
   }
 
-  stop_flag.store(true, std::memory_order_relaxed);
-  for (auto& w : workers) {
-    if (w.joinable()) w.join();
-  }
+  workers.stop_and_join();
 
   return results;
 }
