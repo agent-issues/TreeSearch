@@ -29,6 +29,8 @@
   former number of moves. Lower values of `whichMove` give the same tree as
   before.
 
+- `SPRMoves()` and `TBRMoves()` are many times faster on large trees.
+
 - `SuccessiveApproximations(outgroup = )` now accepts an outgroup that is not
   monophyletic, rooting on the smallest clade that contains it.
 

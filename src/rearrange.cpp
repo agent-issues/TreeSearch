@@ -549,7 +549,7 @@ static std::vector<IntegerMatrix> reroot_fragment(
 // choice gives the tree in which tip 1 attaches there.  SPR and TBR therefore
 // coincide on this one edge, and all_spr() and all_tbr() share this code so
 // that they cannot silently diverge again (agent-issues/TreeSearch#147).
-inline void push_root_edge_moves(List &ret,
+inline void push_root_edge_moves(std::vector<IntegerMatrix> &ret,
                                  const IntegerMatrix &two_bits,
                                  const int fragment_root,
                                  const int fragment_max_edge,
@@ -631,7 +631,8 @@ List all_spr (const IntegerMatrix edge,
   }
   
   
-  List ret = List::create();
+  // Rcpp's List::push_back() copies the whole list, so collect trees in a vector
+  std::vector<IntegerMatrix> ret;
   
   // Let's go.
   for (int i = break_seq.length(); i--; ) {
@@ -702,7 +703,7 @@ List all_spr (const IntegerMatrix edge,
       }
     }
   }
-  return ret;
+  return wrap(ret);
 }
 
 // Assumptions: 
@@ -763,7 +764,7 @@ List all_tbr (const IntegerMatrix edge,
   }
   
   
-  List ret = List::create();
+  std::vector<IntegerMatrix> ret; // Not a List: see all_spr()
   
   // Let's go.
   for (int i = break_seq.length(); i--; ) {
@@ -846,5 +847,5 @@ List all_tbr (const IntegerMatrix edge,
     
     
   }
-  return ret;
+  return wrap(ret);
 }
