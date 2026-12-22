@@ -114,6 +114,9 @@ This averages the fit of the best-matching split for each character.
 This is included for completeness, though it is not clear that this is a useful
 or meaningful measure.
 
+\code{ClusteringConcordance()} and \code{MutualClusteringConcordance()} return \code{NULL},
+with a warning, if \code{tree} contains no resolved splits.
+
 \code{MutualClusteringConcordance()} returns a numeric vector giving the
 mutual clustering concordance of each split in \code{tree} with the characters in
 \code{dataset}, in the sequence of \code{as.Splits(tree)}.

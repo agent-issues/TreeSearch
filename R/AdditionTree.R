@@ -112,6 +112,11 @@ AdditionTree <- function(dataset, concavity = Inf, constraint, sequence) {
     concavity <- Inf
   }
 
+  if (is.null(attr(dataset, "levels")) ||
+      ncol(attr(dataset, "contrast")) == 0L) {
+    stop("Dataset contains no informative character states.")
+  }
+
   # Extract data matrices
   at <- attributes(dataset)
   contrast <- at$contrast

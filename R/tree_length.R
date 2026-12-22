@@ -18,7 +18,7 @@
 #' @inheritParams MaximizeParsimony
 #' 
 #' @return `TreeLength()` returns a numeric vector containing the score for
-#' each tree in `tree`.
+#' each tree in `tree`; if `tree` contains no trees, this vector is empty.
 #' 
 #' @examples
 #' data("inapplicable.datasets")
@@ -239,6 +239,10 @@ TreeLength.numeric <- function(tree, dataset, concavity = Inf,
                                xpiwe_max_f = 5,
                                hierarchy = NULL, inapplicable = "bgs",
                                hsj_alpha = 1.0) {
+  if (length(tree) != 1L || !is.finite(tree) || tree < 0) {
+    stop("If numeric, `tree` must be a single non-negative integer, ",
+         "specifying the number of random trees to score.")
+  }
   TreeLength(lapply(!logical(tree), RandomTree, tips = dataset), 
              dataset = dataset, concavity = concavity,
              extended_iw = extended_iw,
@@ -256,6 +260,10 @@ TreeLength.list <- function(tree, dataset, concavity = Inf,
                             hierarchy = NULL, inapplicable = "bgs",
                             hsj_alpha = 1.0) {
   concavity <- .NormalizeConcavity(concavity)
+  if (length(tree) == 0L) {
+    return(numeric(0))
+  }
+
   iw <- is.finite(concavity)
   useProfile <- .UseProfile(concavity)
 
