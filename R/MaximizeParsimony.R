@@ -1951,12 +1951,32 @@ MaximizeParsimony <- function(
     # tree the constraint gate accepted -- or, benignly, that the time limit
     # expired before the first one finished.  Check rather than assume, so a
     # short budget still returns a tree when the fallback happens to comply.
-    if (!is.null(constraintConfig) &&
+    # A purely negative constraint has no `consSplitMatrix` to check.
+    if (!is.null(constraintConfig[["consSplitMatrix"]]) &&
         .ConstraintViolated(treeTpl, constraintConfig[["consSplitMatrix"]],
                             constraintConfig[["consZero"]])) {
       stop("The search returned no tree satisfying `constraint`. Check that ",
            "the constraint is compatible with the data, and allow more search ",
            "with `maxReplicates` or `maxSeconds`.")
+    }
+    # `result$best_score` is still the engine's -1 "no tree" sentinel, which is
+    # not the score of any tree.  Score the tree that is actually returned, and
+    # say that it is not the product of a search.
+    # A converse search keeps the sentinel: Bremer() reads it as "no tree lacking
+    # the clade was found", and nothing here checks that `treeTpl` lacks it.
+    if (is.null(.negativeConstraint)) {
+      result$best_score <- TreeLength(
+        treeTpl, dataset,
+        concavity = if (useProfile) "profile" else concavity,
+        extended_iw = extended_iw, xpiwe_r = xpiwe_r,
+        xpiwe_max_f = xpiwe_max_f, hierarchy = hierarchy,
+        inapplicable = inapplicable, hsj_alpha = hsj_alpha
+      )
+      warning("The search ",
+              if (isTRUE(result$timed_out)) "timed out before it " else "never ",
+              "found a tree, so the starting tree is returned ",
+              "without being optimized. Allow more search with `maxSeconds` or ",
+              "`maxReplicates`.", call. = FALSE)
     }
     outTrees <- list(treeTpl)
     if (!isTRUE(collapse)) {
@@ -2015,6 +2035,7 @@ MaximizeParsimony <- function(
     stop_reason <- if (isTRUE(result$timed_out)) "timeout"
                    else if (isTRUE(result$consensus_stable)) "consensus stable"
                    else if (isTRUE(result$perturb_stop)) "perturbation limit"
+                   else if (result$hits_to_best >= targetHits) "target hits"
                    else "replicate limit"
     cli_alert_success(paste0(
       "Search complete: score {.strong {signif(bestScore, 7)}}, ",
