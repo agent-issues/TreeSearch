@@ -11,26 +11,14 @@
   # Prepare full HSJ args (before resampling)
   hsjBase <- list()
   if (identical(inapplicable, "hsj")) {
-    # Get flat blocks grouped by top-level block
-    .FlattenOneTop <- function(node) {
-      block <- list(
-        primary = node$controlling - 1L,
-        secondaries = node$dependents - 1L
-      )
-      child_blocks <- lapply(node$children, .FlattenOneTop)
-      c(list(block), unlist(child_blocks, recursive = FALSE))
-    }
-    hsjBase$blocks_per_top <- lapply(hierarchy, .FlattenOneTop)
     hsjBase$hsjTipLabels <- .BuildTipLabels(dataset)
     hsjBase$hsjAlpha <- as.double(hsj_alpha)
     hsjBase$hsjAbsentState <- .HSJAbsentState(dataset)
   }
 
   # Prepare full xform args (before resampling)
-  xformBase <- list()
   if (identical(inapplicable, "xform")) {
     recoded <- RecodeHierarchy(dataset, hierarchy)
-    xformBase$all_chars <- recoded$sankoff_chars
   }
 
   # Driven search params for resampling context (light search per replicate)
@@ -70,37 +58,22 @@
       dataset, hierarchy, bootstrap, proportion
     )
 
-    # Build per-replicate hierarchy args based on retained blocks
+    # Build per-replicate hierarchy args based on retained blocks.  A block
+    # sampled more than once (bootstrap) has its weight multiplied accordingly.
+    blockWeights <- resamp$blockCounts * resamp$blockWeights
     repHsj <- list()
     repXform <- list()
 
     if (identical(inapplicable, "hsj")) {
-      # Expand retained flat blocks (supports bootstrap: block sampled >1 time)
-      rep_blocks <- list()
-      for (bi in seq_along(resamp$blockCounts)) {
-        if (resamp$blockCounts[bi] > 0L) {
-          top_blocks <- hsjBase$blocks_per_top[[bi]]
-          for (k in seq_len(resamp$blockCounts[bi])) {
-            rep_blocks <- c(rep_blocks, top_blocks)
-          }
-        }
-      }
-      repHsj$hierarchyBlocks <- rep_blocks
+      repHsj$hierarchyBlocks <- .HierarchyToBlocks(hierarchy, blockWeights)
       repHsj$hsjTipLabels <- hsjBase$hsjTipLabels
       repHsj$hsjAlpha <- hsjBase$hsjAlpha
       repHsj$hsjAbsentState <- hsjBase$hsjAbsentState
     }
 
     if (identical(inapplicable, "xform")) {
-      rep_xf <- list()
-      for (bi in seq_along(resamp$blockCounts)) {
-        if (resamp$blockCounts[bi] > 0L) {
-          for (k in seq_len(resamp$blockCounts[bi])) {
-            rep_xf <- c(rep_xf, list(xformBase$all_chars[[bi]]))
-          }
-        }
-      }
-      repXform$xformChars <- rep_xf
+      repXform$xformChars <- .WeightSankoffChars(recoded$sankoff_chars,
+                                                 blockWeights)
     }
 
     # Call ts_driven_search with resampled weights

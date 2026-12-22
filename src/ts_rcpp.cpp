@@ -1901,6 +1901,9 @@ static void unpack_hsj(Nullable<List> hsjConfig, ts::DataSet& ds) {
       block.secondary_chars = as<std::vector<int>>(rb["secondaries"]);
       block.n_secondaries = static_cast<int>(block.secondary_chars.size());
       block.absent_state = hsjAbsentState;
+      if (rb.containsElementNamed("weight")) {
+        block.weight = as<double>(rb["weight"]);
+      }
       ds.hierarchy_blocks.push_back(block);
     }
     ds.hsj_alpha = as<double>(hc["hsjAlpha"]);
@@ -3401,6 +3404,9 @@ double ts_hsj_score(
     block.secondary_chars = as<std::vector<int>>(rb["secondaries"]); // 0-based
     block.n_secondaries = static_cast<int>(block.secondary_chars.size());
     block.absent_state = absent_state;
+    if (rb.containsElementNamed("weight")) {
+      block.weight = as<double>(rb["weight"]);
+    }
     blocks.push_back(block);
   }
 

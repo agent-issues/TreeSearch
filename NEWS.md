@@ -1,5 +1,16 @@
 # To integrate into 2.0.0 notes
 
+- Character weights are now respected when a `hierarchy` is used
+  (`inapplicable = "hsj"` or `"xform"`) in `TreeLength()`,
+  `MaximizeParsimony()` and `Resample()`.  Previously, ordinary characters with
+  fractional weights were dropped from the score; characters in a hierarchy
+  block with weights above one were counted again as ordinary characters; and
+  blocks were scored as though they had unit weight, even where their weight was
+  zero.  A block now takes the weight shared by its characters; it is an error
+  for characters within a block to differ in weight.  As elsewhere, scores are in
+  units of `steps * scale` when weights are fractional.  Results are unchanged
+  where every character has a weight of one.
+
 - `WideSample(effort = 1)` on tree sets too large for a distance matrix
   converts the trees to splits once, rather than once per selected tree,
   when `dist` is a split-based TreeDist distance such as the default
