@@ -123,12 +123,21 @@ SPRMoves <- function (tree, edgeToBreak = integer(0)) UseMethod("SPRMoves")
 #' @importFrom TreeTools Preorder RootTree
 #' @export
 SPRMoves.phylo <- function (tree, edgeToBreak = integer(0)) {
+  .CheckStartTree(tree, NA)
   tree <- Preorder(RootTree(tree, tree[["tip.label"]][1]))
   edges <- unique(.all_spr(tree[["edge"]], edgeToBreak))
   structure(lapply(edges, function (edg) {
     tree[["edge"]] <- edg
     tree
   }), class = "multiPhylo", tip.label = tree[["tip.label"]])
+}
+
+# TreeTools <= 2.5.0's RootTree() may loop forever, ignoring interrupts, if edges
+# do not form a tree, so check before calling it.
+# Leaves are numbered below any internal node.
+.CheckEdgeMatrix <- function (edge) {
+  nTip <- max(0, min(edge[, 1], na.rm = TRUE) - 1)
+  .CheckStartTree(list(edge = edge, tip.label = character(nTip)), NA)
 }
 
 # error checking for all_spr
@@ -155,6 +164,7 @@ SPRMoves.phylo <- function (tree, edgeToBreak = integer(0)) {
 #' @rdname SPR
 #' @export
 SPRMoves.matrix <- function (tree, edgeToBreak = integer(0)) {
+  .CheckEdgeMatrix(tree)
   tree <- Preorder(RootTree(tree, 1))
   unique(.all_spr(tree, edgeToBreak))
 }

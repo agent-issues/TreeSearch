@@ -85,6 +85,7 @@ TBRMoves <- function (tree, edgeToBreak = integer(0)) UseMethod("TBRMoves")
 #' @importFrom TreeTools Preorder RootTree
 #' @export
 TBRMoves.phylo <- function (tree, edgeToBreak = integer(0)) {
+  .CheckStartTree(tree, NA)
   tree <- Preorder(RootTree(tree, 1))
   edges <- unique(all_tbr(tree[["edge"]], edgeToBreak))
   structure(lapply(edges, function (edg) {
@@ -96,6 +97,7 @@ TBRMoves.phylo <- function (tree, edgeToBreak = integer(0)) {
 #' @rdname TBR
 #' @export
 TBRMoves.matrix <- function (tree, edgeToBreak = integer(0)) {
+  .CheckEdgeMatrix(tree)
   tree <- Preorder(RootTree(tree, 1))
   allMoves <- all_tbr(tree, edgeToBreak)
   unique(allMoves)
