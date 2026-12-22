@@ -239,6 +239,10 @@
 
 - `PlotCharacter()` accepts a named `tokenCol`, matching colours to tokens by
   name, instead of failing with an error.
+- `WideSample()` no longer selects similar trees when `dist` is a measure of
+  similarity.  `TreeDist::NyeSimilarity()` is now used as a distance; other
+  similarity functions, such as `TreeDist::MASTSize()`, and matrices whose
+  diagonal is not zero, now produce an error.
 
 - `WideSample(effort = 1)` on tree sets too large for a distance matrix
   converts the trees to splits once, rather than once per selected tree,
