@@ -1,5 +1,29 @@
 # To integrate into 2.0.0 notes
 
+- Invalid input is now reported clearly, rather than being ignored or causing
+  an obscure error:
+
+  - `MaximizeParsimony()` checks that `dataset` is a `phyDat` object in which
+    each taxon name is unique.
+
+  - `Resample()` rejects `proportion` values above one, and warns of
+    unrecognized arguments.
+
+  - `Bremer()` rejects unrecognized values of `format`.
+
+  - `Jackknife()` advises using `PrepareData()` when `dataset` has not been
+    prepared.
+
+  - `AdditionTree()` reports that a dataset contains no informative characters.
+
+  - `ClusteringConcordance()` and `MutualClusteringConcordance()` return `NULL`,
+    with a warning, if `tree` contains no resolved splits.
+
+- `TreeLength()` returns an empty vector when given no trees.
+
+- `SuccessiveWeights()` now accepts `phyDat` objects; previously, it always
+  returned an error.
+
 - `WideSample(effort = 1)` on tree sets too large for a distance matrix
   converts the trees to splits once, rather than once per selected tree,
   when `dist` is a split-based TreeDist distance such as the default

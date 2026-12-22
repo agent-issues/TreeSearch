@@ -97,6 +97,7 @@ Bremer <- function(tree, dataset,
                    hsj_alpha = 1.0,
                    ...) {
   method <- match.arg(method)
+  .BremerFormatMode(format) # Fail before searching, not after
 
   # `optimalScore = NULL` is "not supplied" sentinel.
   # A non-NULL value must be a single finite number.
@@ -215,15 +216,24 @@ Bremer <- function(tree, dataset,
   invisible(NULL)
 }
 
+# Resolve `format`, which may be abbreviated, to "numeric" or "character".
+.BremerFormatMode <- function(format) {
+  synonyms <- c(numeric = "numeric", number = "numeric", double = "numeric",
+                character = "character", text = "character")
+  mode <- if (is.character(format) && length(format) == 1L &&
+              !is.na(format) && nzchar(format)) {
+    unique(synonyms[startsWith(names(synonyms), tolower(format))])
+  }
+  if (length(mode) != 1L) {
+    stop("`format` must be \"numeric\" or \"character\".")
+  }
+  mode
+}
+
 # Format a node-indexed numeric result, mirroring JackLabels().
 #' @importFrom TreeTools NTip
 .BremerFormat <- function(values, censored, reference, format) {
-  numericFmt <- c("numeric", "number", "double")
-  characterFmt <- c("character", "text")
-  returnMode <- c(rep("numeric", length(numericFmt)),
-                  rep("character", length(characterFmt)))[
-                    pmatch(tolower(format), c(numericFmt, characterFmt))]
-  if (is.na(returnMode)) returnMode <- "numeric"
+  returnMode <- .BremerFormatMode(format)
 
   switch(returnMode,
     "character" = {

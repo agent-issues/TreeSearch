@@ -172,7 +172,8 @@ Characters with very few observed entries are clamped so that the
 extrapolation factor does not exceed this value.  Default 5 (following
 TNT).  Only used when \code{extended_iw = TRUE}.}
 
-\item{...}{Unused; retained for backward compatibility.}
+\item{...}{Unused; retained for backward compatibility.  Any argument that
+is not recognized is ignored, with a warning.}
 }
 \value{
 \code{Resample()} returns a \code{multiPhylo} object containing one best tree

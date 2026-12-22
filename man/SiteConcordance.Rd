@@ -112,6 +112,9 @@ information content of each character.
 \code{NaN} is returned for a character that no split in \code{tree} is informative
 about (zero possible information, a 0 / 0 division).
 
+\code{ClusteringConcordance()} and \code{MutualClusteringConcordance()} return \code{NULL},
+with a warning, if \code{tree} contains no resolved splits.
+
 \code{QuartetConcordance(return = "edge")} returns a numeric vector giving the
 concordance index at each split across all sites; names specify the number of
 each corresponding split in \code{tree}.

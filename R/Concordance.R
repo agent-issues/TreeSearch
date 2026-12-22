@@ -164,7 +164,12 @@ ClusteringConcordance <- function(
   # Prepare data
   # `tree` may carry tips absent from `dataset`; Subsplit restricts `splits` to the
   # shared taxa without renumbering nodes.
-  splits <- as.logical(Subsplit(as.Splits(tree), keep))
+  splits <- Subsplit(as.Splits(tree), keep)
+  if (length(splits) == 0L) {
+    warning("Cannot calculate concordance: `tree` contains no resolved splits.")
+    return(NULL)
+  }
+  splits <- as.logical(splits)
   # Recover each surviving split's original node number
   if (is.null(rownames(splits))) {
     fullRestricted <- as.logical(as.Splits(tree))[, TipLabels(tree) %in% keep,
@@ -703,6 +708,9 @@ ConcordanceTable <- function(tree, dataset, Col = QACol, largeClade = 0,
 #' information content of each character.
 #' `NaN` is returned for a character that no split in `tree` is informative
 #' about (zero possible information, a 0 / 0 division).
+#'
+#' `ClusteringConcordance()` and `MutualClusteringConcordance()` return `NULL`,
+#' with a warning, if `tree` contains no resolved splits.
 #' @importFrom TreeTools MatchStrings
 #' @importFrom TreeDist ClusteringEntropy MutualClusteringInfo
 #' @export
@@ -714,6 +722,10 @@ MutualClusteringConcordance <- function(tree, dataset) {
 
   dataset <- dataset[MatchStrings(TipLabels(tree), names(dataset))]
   splits <- as.multiPhylo(as.Splits(tree))
+  if (length(splits) == 0L) {
+    warning("Cannot calculate concordance: `tree` contains no resolved splits.")
+    return(NULL)
+  }
   characters <- as.multiPhylo(dataset)
   
   support <- rowSums(vapply(characters, function (char) {

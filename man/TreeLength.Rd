@@ -165,7 +165,7 @@ block.  Only used when \code{inapplicable = "hsj"}.}
 }
 \value{
 \code{TreeLength()} returns a numeric vector containing the score for
-each tree in \code{tree}.
+each tree in \code{tree}; if \code{tree} contains no trees, this vector is empty.
 }
 \description{
 \code{TreeLength()} calculates a parsimony score for a tree.

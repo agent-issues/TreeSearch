@@ -1196,6 +1196,14 @@ MaximizeParsimony <- function(
   if (is.null(dataset)) {
     stop("`dataset` cannot be NULL.")
   }
+  if (!inherits(dataset, "phyDat")) {
+    stop("`dataset` must be a phyDat object.")
+  }
+  if (anyDuplicated(names(dataset))) {
+    stop("Taxon names in `dataset` must be unique; duplicated: ",
+         paste0(unique(names(dataset)[duplicated(names(dataset))]),
+                collapse = ", "))
+  }
 
   # Record whether the user explicitly supplied `maxReplicates` BEFORE any
   # reassignment: assigning to the formal (e.g. the strategy-scaled default
@@ -1527,10 +1535,6 @@ MaximizeParsimony <- function(
   }
 
   # --- Input validation ---
-  if (!inherits(dataset, "phyDat")) {
-    stop("`dataset` must be a phyDat object.")
-  }
-
   nTip <- length(dataset)
   if (nTip < 4L) {
     stop("Need at least 4 taxa for tree search.")

@@ -189,7 +189,8 @@
 #' @param nReplicates Integer specifying how many resample replicates to run.
 #' Default `1L` runs a single replicate (original behaviour).
 #' When `> 1`, all replicates are run in a single call, optionally in parallel.
-#' @param ... Unused; retained for backward compatibility.
+#' @param ... Unused; retained for backward compatibility.  Any argument that
+#' is not recognized is ignored, with a warning.
 #'
 #' @return `Resample()` returns a `multiPhylo` object containing one best tree
 #' per resample replicate.
@@ -229,6 +230,15 @@ Resample <- function(dataset, tree, method = "jack", proportion = 2 / 3,
     ))
   }
 
+  dots <- list(...)
+  if (length(dots)) {
+    dotNames <- names(dots)
+    if (is.null(dotNames)) dotNames <- character(length(dots))
+    warning("Unknown arguments ignored: ",
+            paste0(ifelse(nzchar(dotNames), sQuote(dotNames), "<unnamed>"),
+                   collapse = ", "))
+  }
+
   if (!inherits(dataset, "phyDat")) {
     stop("`dataset` must be of class `phyDat`.")
   }
@@ -244,11 +254,15 @@ Resample <- function(dataset, tree, method = "jack", proportion = 2 / 3,
   # Validate proportion for jackknife
   index <- attr(dataset, "index")
   if (method_idx == 1L) {
+    if (!is.numeric(proportion) || length(proportion) != 1L ||
+        is.na(proportion)) {
+      stop("`proportion` must be a single number between 0 and 1.")
+    }
     nKept <- ceiling(proportion * length(index))
     if (nKept < 1L) {
       stop("No characters retained. `proportion` must be positive.")
     }
-    if (nKept == length(index)) {
+    if (nKept >= length(index)) {
       stop("`proportion` too high; no characters deleted.")
     }
   }
