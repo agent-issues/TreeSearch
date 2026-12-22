@@ -10,6 +10,9 @@
   It also no longer misses some agreement where more than eight leaves are
   unambiguous.
 
+- `MutualClusteringConcordance()` and `SharedPhylogeneticConcordance()` now
+  ignore characters that are ambiguous in every leaf, instead of failing.
+
 - The documentation of `MutualClusteringConcordance()` and
   `SharedPhylogeneticConcordance()` now states that they return a value for each
   split in `tree`, not for each character.

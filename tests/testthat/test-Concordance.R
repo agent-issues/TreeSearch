@@ -859,3 +859,22 @@ test_that("PhylogeneticConcordance() is independent of leaf order", {
     }
   }
 })
+
+test_that("Wholly ambiguous characters do not influence concordance", {
+  tree <- BalancedTree(8)
+  informative <- cbind(rep(c("0", "1"), each = 4), rep(c("0", "1"), 4))
+  AsChar <- function(x) {
+    MatrixToPhyDat(matrix(x, 8, dimnames = list(tree$tip.label, NULL)))
+  }
+  without <- AsChar(informative)
+  with <- AsChar(cbind("?", informative, "?"))
+  onlyAmbiguous <- AsChar(rep("?", 8))
+  for (Concordance in list(MutualClusteringConcordance,
+                           SharedPhylogeneticConcordance,
+                           PhylogeneticConcordance)) {
+    expect_equal(Concordance(tree, with), Concordance(tree, without))
+    allNaN <- Concordance(tree, onlyAmbiguous)
+    expect_length(allNaN, 5)
+    expect_true(all(is.nan(allNaN)))
+  }
+})

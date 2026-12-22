@@ -699,6 +699,12 @@ ConcordanceTable <- function(tree, dataset, Col = QACol, largeClade = 0,
     tcrossprod(!a, b) == 0 | tcrossprod(!a, !b) == 0
 }
 
+# A character that is ambiguous in every leaf has no labelled leaves when
+# converted to a tree by `as.multiPhylo()`: its sole tip label is empty.
+.NoLeaves <- function(char) {
+  !any(nzchar(TipLabels(char)))
+}
+
 #' @rdname SiteConcordance
 #' @details
 #' `MutualClusteringConcordance()` treats each character as a simple tree, in
@@ -732,8 +738,13 @@ MutualClusteringConcordance <- function(tree, dataset) {
   dataset <- dataset[MatchStrings(TipLabels(tree), names(dataset))]
   splits <- as.multiPhylo(as.Splits(tree))
   characters <- as.multiPhylo(dataset)
+  blankRet <- matrix(0, length(splits), 2,
+                     dimnames = list(names(splits), c("mi", "possible")))
   
   support <- rowSums(vapply(characters, function (char) {
+    if (.NoLeaves(char)) {
+      return(blankRet)
+    }
     trimmed <- KeepTip(splits, TipLabels(char))
     cbind(mi = MutualClusteringInfo(char, trimmed),
           possible = ClusteringEntropy(trimmed))
@@ -1435,8 +1446,13 @@ SharedPhylogeneticConcordance <- function(tree, dataset) {
   dataset <- dataset[MatchStrings(TipLabels(tree), names(dataset))]
   splits <- as.multiPhylo(as.Splits(tree))
   characters <- as.multiPhylo(dataset)
+  blankRet <- matrix(0, length(splits), 2,
+                     dimnames = list(names(splits), c("mi", "possible")))
   
   support <- rowSums(vapply(characters, function (char) {
+    if (.NoLeaves(char)) {
+      return(blankRet)
+    }
     trimmed <- lapply(splits, keep.tip, TipLabels(char))
     cbind(mi = SharedPhylogeneticInfo(char, trimmed),
           possible = ClusteringInfo(trimmed))
