@@ -704,8 +704,7 @@ test_that("Concordance functions document NaN for uninformative pairs (#110)", {
   tools::Rd2txt(rd, out = rdConn)
   close(rdConn)
   rdText <- gsub("\\s+", " ", paste(rdLines, collapse = " "))
-  expect_match(rdText, "NaN.*is returned for a character")
-  expect_match(rdText, "NaN.*is returned for a split")
+  expect_match(rdText, "NaN.{0,3} is returned for a split")
   # One mention for each of MutualClusteringConcordance, PhylogeneticConcordance
   # and SharedPhylogeneticConcordance.
   expect_length(regmatches(rdText, gregexpr("NaN", rdText))[[1]], 3L)
@@ -779,4 +778,44 @@ test_that("QACol() handles input", {
                  FALSE, # No data = black, quality NA by definition
                  TRUE))
   expect_equal(is.na(QCol(c(0, 1, NA, NA), NA)), c(FALSE, FALSE, TRUE, TRUE))
+})
+
+test_that("PhylogeneticConcordance() handles a single surviving split", {
+  # Tree contains one split
+  leaves <- letters[1:8]
+  AsChar <- function(x) {
+    MatrixToPhyDat(matrix(x, 8, dimnames = list(leaves, NULL)))
+  }
+  oneSplit <- ape::read.tree(text = "((a, b, c, d), (e, f, g, h));")
+  splitName <- names(as.Splits(oneSplit))
+  match <- rep(0:1, each = 4)
+  clash <- rep(0:1, 4)
+  expect_equal(PhylogeneticConcordance(oneSplit, AsChar(match)),
+               setNames(1, splitName))
+  expect_equal(PhylogeneticConcordance(oneSplit, AsChar(clash)),
+               setNames(0, splitName))
+  expect_equal(PhylogeneticConcordance(oneSplit, AsChar(cbind(match, clash))),
+               setNames(0.5, splitName))
+  # Character comprises multiple splits, one of which conflicts
+  expect_equal(
+    PhylogeneticConcordance(oneSplit, AsChar(c(0, 0, 1, 1, 1, 1, 2, 2))),
+    setNames(0, splitName)
+  )
+
+  # Missing data leaves one split
+  tree <- BalancedTree(leaves)
+  sparse <- PhylogeneticConcordance(
+    tree, AsChar(c("0", "?", "?", "0", "1", "?", "?", "1")))
+  expect_equal(names(sparse), names(as.Splits(tree)))
+  expect_equal(sum(!is.nan(sparse)), 1)
+  expect_equal(unname(sparse[!is.nan(sparse)]), 1)
+})
+
+test_that("Tree-character concordances return one value per split", {
+  data("congreveLamsdellMatrices", package = "TreeSearch")
+  dataset <- congreveLamsdellMatrices[[1]][, 1:5]
+  tree <- TreeSearch::referenceTree
+  nSplits <- length(as.Splits(tree))
+  expect_length(MutualClusteringConcordance(tree, dataset), nSplits)
+  expect_length(SharedPhylogeneticConcordance(tree, dataset), nSplits)
 })

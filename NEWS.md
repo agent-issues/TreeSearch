@@ -1,5 +1,13 @@
 # To integrate into 2.0.0 notes
 
+- `PhylogeneticConcordance()` no longer fails where only one split of `tree`
+  is relevant to a character, whether because the tree contains a single split
+  or because leaves are coded as ambiguous.
+
+- The documentation of `MutualClusteringConcordance()` and
+  `SharedPhylogeneticConcordance()` now states that they return a value for each
+  split in `tree`, not for each character.
+
 - `WideSample(effort = 1)` on tree sets too large for a distance matrix
   converts the trees to splits once, rather than once per selected tree,
   when `dist` is a split-based TreeDist distance such as the default
