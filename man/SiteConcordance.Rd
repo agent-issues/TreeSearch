@@ -47,15 +47,21 @@ split–character pair.
 \item If \code{FALSE}, zero corresponds to zero MI.
 \item If \code{TRUE}, zero is the value expected when each character's tokens are
 reassigned at random across the leaves, holding its state frequencies and the
-split sizes fixed: \code{QuartetConcordance()} computes this expectation exactly,
-whereas \code{ClusteringConcordance()} approximates it, accurately for large trees
-(~200+ taxa) but neglecting correlation between splits.
-\item If a positive integer \code{n}, the expectation is sampled over \code{n} random
-reassignments of each character's tokens (\code{QuartetConcordance()}), or against
-\code{n} uniformly random trees (\code{ClusteringConcordance()}).
+split sizes fixed. This expectation is computed exactly for each
+split–character pair.
+\item If a positive integer \code{n}, the same expectation is instead estimated by
+sampling \code{n} random reassignments of each character's tokens, so results
+approach those of \code{TRUE} as \code{n} increases.
+}
+
+\code{ClusteringConcordance(return = "char")} differs, because it compares each
+character with the whole tree rather than with individual splits, and no exact
+expectation is available. Here, \code{TRUE} has no effect: results are identical to
+those of \code{FALSE}. To correct for chance, specify a positive integer \code{n},
+which sets zero to the mean value obtained from \code{n} uniformly random trees.
+
 \emph{Hint: Clamp chance-corrected values to \eqn{[-1, 1]} before plotting with \code{\link[=QCol]{QCol()}} /
-\code{\link[=QACol]{QACol()}}}.
-}}
+\code{\link[=QACol]{QACol()}}}.}
 
 \item{weight}{Logical specifying whether to weight sites according to the
 quartet content that they share with each split.}
@@ -89,15 +95,18 @@ expectation. \code{NA} is returned when \code{hBest = 0} (no information potenti
 corresponds to a split (an edge of the tree) and gives the normalized mutual
 information between that split and the character data, averaged across all
 characters.
-When \code{chanceCorrect = TRUE} (default), values are scaled relative to random
-expectation; when \code{FALSE}, raw mutual information normalized by \code{hBest} is
-returned.
+When \code{chanceCorrect} is \code{TRUE} (default) or a positive integer, values are
+scaled relative to random expectation; when \code{FALSE}, raw mutual information
+normalized by \code{hBest} is returned.
+\code{NA} is returned for a split about which no character is informative.
 
 \code{ClusteringConcordance(return = "char")} returns a vector where each element
 corresponds to a character (site) and gives the entropy-weighted average
 normalized mutual information between that character and all tree splits.
 Characters with higher information content receive proportionally more weight
 from splits that can potentially convey more information about them.
+Values are corrected for chance only if \code{chanceCorrect} is a positive integer;
+the default, \code{TRUE}, returns uncorrected values.
 
 \code{ClusteringConcordance(return = "tree")} returns a single value representing
 the overall concordance between the tree topology and the character data.
