@@ -41,6 +41,7 @@ SuccessiveApproximations <- function (tree, dataset, outgroup = NULL, k = 3,
                                       xpiwe_max_f = 5) {
 
   if (k < 1) stop("k should be at least 1, see Farris 1969 p.379")
+  .CheckXpiwe(xpiwe_r, xpiwe_max_f)
 
   if (!inherits(dataset, "phyDat")) {
     stop("`dataset` must be of class `phyDat`.")

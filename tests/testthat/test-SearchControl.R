@@ -273,3 +273,114 @@ test_that("stallEscalateFactor escalates on stall and still scores correctly", {
   expect_true(is.finite(score) && score > 0)
   expect_equal(score, TreeLength(result[[1]], ds), tolerance = 0.01)
 })
+
+test_that("SearchControl() fields passed via `...` are validated", {
+  Search <- function(...) {
+    MaximizeParsimony(ds, maxReplicates = 1L, targetHits = 1L, verbosity = 0L,
+                      ...)
+  }
+  expect_error(Search(poolMaxSize = 0), "poolMaxSize.*positive")
+  expect_error(Search(poolMaxSize = NA), "poolMaxSize.*positive")
+  expect_error(Search(xssPartitions = 0), "xssPartitions.*positive")
+  expect_error(Search(ratchetPerturbProb = 7), "ratchetPerturbProb.*0 and 1")
+  expect_error(Search(sectorMinSize = 100, sectorMaxSize = 5),
+               "sectorMinSize.*sectorMaxSize")
+  # Checked whether or not a preset applies, or a `control` is also given
+  expect_error(Search(poolMaxSize = 0, .rung = "none"), "poolMaxSize.*positive")
+  expect_error(Search(poolMaxSize = 0,
+                      control = SearchControl(ratchetCycles = 1L)),
+               "poolMaxSize.*positive")
+})
+
+test_that("`...` fields are checked against the preset that applies", {
+  # 60 exceeds the default `sectorMaxSize` (50), but not that of `thorough` (80)
+  expect_error(SearchControl(sectorMinSize = 60), "sectorMinSize")
+  expect_error(
+    MaximizeParsimony(ds, maxReplicates = 1L, targetHits = 1L, verbosity = 0L,
+                      sectorMinSize = 60, .rung = "default"),
+    "sectorMinSize.*sectorMaxSize"
+  )
+  expect_s3_class(
+    MaximizeParsimony(ds, maxReplicates = 1L, targetHits = 1L, verbosity = 0L,
+                      sectorMinSize = 60, .rung = "thorough"),
+    "multiPhylo"
+  )
+})
+
+test_that("Validating `...` does not alter the resolved settings", {
+  Resolved <- function(...) {
+    seen <- NULL
+    local_mocked_bindings(
+      ts_driven_search = function(contrast, tip_data, weight, levels,
+                                  searchControl, ...) {
+        seen <<- searchControl
+        stop("intercepted")
+      }
+    )
+    expect_error(
+      MaximizeParsimony(ds, maxReplicates = 1L, verbosity = 0L, ...),
+      "intercepted"
+    )
+    seen
+  }
+  viaDots <- Resolved(ratchetCycles = 2, .rung = "thorough",
+                      control = SearchControl(driftCycles = 1L))
+  viaControl <- Resolved(.rung = "thorough",
+                         control = SearchControl(driftCycles = 1L,
+                                                 ratchetCycles = 2L))
+  expect_identical(viaDots[names(viaControl)], viaControl[names(viaControl)])
+  expect_identical(viaDots$ratchetCycles, 2L)
+  expect_identical(viaDots$sectorMaxSize, 80L) # From preset
+  expect_identical(attr(viaDots, "explicit"), "driftCycles")
+
+  # Highest rung must not overflow a large pool's enumeration ceiling
+  expect_identical(Resolved(poolMaxSize = 2000L, effort = 25L)$enumMaxTrees,
+                   .Machine$integer.max)
+})
+
+test_that("Session-level search settings are validated", {
+  Search <- function(...) {
+    MaximizeParsimony(ds, maxReplicates = 1L, verbosity = 0L, ...)
+  }
+  for (bad in list(NA, -1, "many", c(1, 2), integer(0))) {
+    expect_error(Search(nThreads = bad), "nThreads.*integer of at least 0")
+    expect_error(Search(targetHits = bad), "targetHits.*integer of at least 0")
+    expect_error(Search(maxSeconds = bad), "maxSeconds.*non-negative number")
+  }
+  for (bad in list(NA, 0, "a", Inf, c(1, 2))) {
+    expect_error(
+      MaximizeParsimony(ds, maxReplicates = bad, verbosity = 0L),
+      "maxReplicates.*integer of at least 1"
+    )
+  }
+  expect_error(Search(targetHits = Inf), "targetHits.*integer of at least 0")
+  expect_error(Search(nThreads = NULL), "nThreads.*integer of at least 0")
+  expect_error(Resample(ds, nThreads = NA), "nThreads.*integer of at least 0")
+
+  # An infinite limit is no limit
+  expect_equal(.CheckMaxSeconds(Inf), 0)
+  expect_equal(.CheckMaxSeconds(2L), 2)
+  expect_s3_class(Search(targetHits = 1, maxSeconds = Inf), "multiPhylo")
+})
+
+test_that("Extended implied weighting settings are validated", {
+  tree <- TreeTools::PectinateTree(ds)
+  Scorers <- list(
+    function(...) MaximizeParsimony(ds, concavity = 10, maxReplicates = 1L,
+                                    targetHits = 1L, verbosity = 0L, ...),
+    function(...) TreeLength(tree, ds, concavity = 10, ...),
+    function(...) TreeLength(c(tree, tree), ds, concavity = 10, ...),
+    function(...) Resample(ds, concavity = 10, ...),
+    function(...) SuccessiveApproximations(tree, ds, concavity = 10, ...)
+  )
+  for (Scorer in Scorers) {
+    for (bad in list(-3, 0, 1.1, NA_real_, "0.5", c(0.2, 0.3))) {
+      expect_error(Scorer(xpiwe_r = bad), "xpiwe_r.*greater than 0")
+    }
+    for (bad in list(0.9, NA_real_, "5", c(2, 3))) {
+      expect_error(Scorer(xpiwe_max_f = bad), "xpiwe_max_f.*at least 1")
+    }
+  }
+  expect_true(is.finite(TreeLength(tree, ds, concavity = 10, xpiwe_r = 1,
+                                   xpiwe_max_f = 1)))
+})

@@ -124,6 +124,7 @@ TreeLength.phylo <- function(tree, dataset, concavity = Inf,
       hsj_alpha < 0 || hsj_alpha > 1) {
     stop("`hsj_alpha` must be a single number in [0, 1].")
   }
+  .CheckXpiwe(xpiwe_r, xpiwe_max_f)
 
   if (is.finite(concavity)) {
     if (concavity <= 0) {
@@ -288,6 +289,7 @@ TreeLength.list <- function(tree, dataset, concavity = Inf,
       hsj_alpha < 0 || hsj_alpha > 1) {
     stop("`hsj_alpha` must be a single number in [0, 1].")
   }
+  .CheckXpiwe(xpiwe_r, xpiwe_max_f)
   if (iw && concavity <= 0) {
     stop("`concavity` must be positive (or Inf for equal weights, ",
          "or \"profile\" for profile parsimony).")
