@@ -105,7 +105,9 @@ to apply to ambiguous, inapplicable and applicable tokens.  See the \code{lty}
 \item{unitEdge}{Logical: Should all edges be plotted with a unit length?}
 
 \item{Display}{Function that takes argument \code{tree} and returns a tree
-of class \code{phylo}, formatted as it will be plotted.}
+of class \code{phylo}, formatted as it will be plotted.
+If this changes the position of the root, characters are reconstructed on the
+tree with its new root.}
 
 \item{\dots}{Further arguments to pass to \code{plot.phylo()}.}
 }

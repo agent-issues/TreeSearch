@@ -1,5 +1,10 @@
 # To integrate into 2.0.0 notes
 
+- `PlotCharacter()` no longer shows reconstructions at the wrong nodes when
+  given multiple trees whose nodes are not numbered in preorder, or that are
+  given a new root by `Display`.  Characters are now reconstructed on each tree as
+  rooted for display, matching the behaviour for a single tree.
+
 - `WideSample(effort = 1)` on tree sets too large for a distance matrix
   converts the trees to splits once, rather than once per selected tree,
   when `dist` is a split-based TreeDist distance such as the default
