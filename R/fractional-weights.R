@@ -14,6 +14,10 @@
 # (steps * scale), so users comparing across runs with fractional weights
 # should divide by `getOption("TreeSearch.fractional.scale", 1260L)`
 # (or rely on within-run ranking, which is unaffected).
+#
+# The engine sums scores as `int`.  Whether a total could overflow depends on the
+# characters as well as their weights, so `validate_weight_total()` in
+# src/ts_rcpp.cpp checks this wherever a dataset enters the engine.
 
 #' @keywords internal
 .ScaleWeight <- function(weight) {
@@ -27,6 +31,10 @@
   # "missing value where TRUE/FALSE needed" from the overflow guard below.
   if (any(!is.finite(weight)) || any(weight < 0)) {
     stop("`weight` must contain only finite, non-negative values.",
+         call. = FALSE)
+  }
+  if (any(weight > .Machine$integer.max)) {
+    stop("`weight` must not contain values above .Machine$integer.max.",
          call. = FALSE)
   }
   if (is.integer(weight)) {

@@ -136,7 +136,9 @@ TreeLength.phylo <- function(tree, dataset, concavity = Inf,
     at <- attributes(dataset)
     nChar  <- at[["nr"]] # strictly, transformation series patterns
                     # these'll be upweighted later
-    weight <- at[["weight"]]
+    # Report on the same scale as the C++ scorer, which `TreeLength.list()` and
+    # `MaximizeParsimony()` use: see R/fractional-weights.R.
+    weight <- .ScaleWeight(at[["weight"]])
     steps <- CharacterLength(tree, dataset, compress = TRUE)
     minLength <- at[["min.length"]]
     homoplasies <- steps - minLength
@@ -547,8 +549,10 @@ FastCharacterLength <- function(tree, dataset) {
   }
   tip_data <- matrix(unlist(dataset, use.names = FALSE),
                      nrow = length(dataset), byrow = TRUE)
+  # A character's length does not depend on its weight.  Use unit weights, as the
+  # C++ engine discards zero-weight patterns, and would report their length as 0.
   ts_char_steps(tree[["edge"]], at$contrast, tip_data,
-                .ScaleWeight(at$weight), at$levels)
+                rep.int(1L, ncol(tip_data)), at$levels)
 }
 
 #' Score a tree from prepared data
