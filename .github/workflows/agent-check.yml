@@ -81,11 +81,16 @@ jobs:
 
       - name: Run filtered tests
         if: inputs.test_filter != ''
+        # Nothing installs TreeSearch into the main library; use the copy that
+        # R CMD check installed.
+        env:
+          R_LIBS: ${{ github.workspace }}/check/TreeSearch.Rcheck
         run: |
           Rscript -e "
             library(testthat)
             library(TreeSearch)
             test_dir('tests/testthat',
+                     package = 'TreeSearch', load_package = 'installed',
                      filter = '${{ inputs.test_filter }}',
                      reporter = 'progress',
                      stop_on_failure = TRUE)
@@ -220,11 +225,15 @@ jobs:
 
       - name: Run filtered tests
         if: inputs.test_filter != ''
+        # As in the ubuntu job, use the copy that R CMD check installed.
+        env:
+          R_LIBS: ${{ github.workspace }}/check/TreeSearch.Rcheck
         run: |
           Rscript -e "
             library(testthat)
             library(TreeSearch)
             test_dir('tests/testthat',
+                     package = 'TreeSearch', load_package = 'installed',
                      filter = '${{ inputs.test_filter }}',
                      reporter = 'progress',
                      stop_on_failure = TRUE)
