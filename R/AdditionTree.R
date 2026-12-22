@@ -59,6 +59,7 @@ AdditionTree <- function(dataset, concavity = Inf, constraint, sequence) {
   if (!inherits(dataset, "phyDat")) {
     stop("`dataset` must be a `phyDat` object")
   }
+  concavity <- .NormalizeConcavity(concavity)
   taxa <- names(dataset)
   nTaxa <- length(taxa)
 
@@ -100,7 +101,7 @@ AdditionTree <- function(dataset, concavity = Inf, constraint, sequence) {
   addition_order <- match(sequence, taxa)
 
   # Profile parsimony: simplify data and extract info_amounts
-  useProfile <- !missing(concavity) && identical(concavity, "profile")
+  useProfile <- identical(concavity, "profile")
   profileArgs <- list()
   if (useProfile) {
     dataset <- PrepareDataProfile(dataset)
@@ -109,16 +110,6 @@ AdditionTree <- function(dataset, concavity = Inf, constraint, sequence) {
       profileArgs$infoAmounts <- infoAmounts
     }
     concavity <- Inf
-  }
-  # NaN/NA slip past `is.finite() && <= 0` and would reach the kernel as a
-  # non-finite double, silently selecting equal weights; reject them explicitly.
-  if (!is.numeric(concavity) || length(concavity) != 1L || is.na(concavity)) {
-    stop("`concavity` must be a single number (or Inf for equal weights, ",
-         "or \"profile\" for profile parsimony).")
-  }
-  if (is.finite(concavity) && concavity <= 0) {
-    stop("`concavity` must be positive (or Inf for equal weights, ",
-         "or \"profile\" for profile parsimony).")
   }
 
   # Extract data matrices

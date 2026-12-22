@@ -1197,6 +1197,10 @@ MaximizeParsimony <- function(
     stop("`dataset` cannot be NULL.")
   }
 
+  # Before anything reads `concavity`: the scoring signature and the automatic
+  # strategy choice below must see 10, not "10", and "profile", not "prof".
+  concavity <- .NormalizeConcavity(concavity)
+
   # Record whether the user explicitly supplied `maxReplicates` BEFORE any
   # reassignment: assigning to the formal (e.g. the strategy-scaled default
   # below) would immediately flip `missing()`, so this top-of-body capture is
@@ -1494,28 +1498,8 @@ MaximizeParsimony <- function(
     }
   }
 
-  # --- Normalize `concavity` ---
-  # Route the profile-mode test through the same lenient matcher used at the
-  # scoring entry points (`.UseProfile()`, called from tree_length.R and
-  # PolEscapa.R) so concavity = "Profile" or "prof" search in profile mode
-  # exactly as later re-scoring the result would.  Everything else must
-  # resolve to a valid positive number (or Inf) *here*: letting a bad string
-  # such as "10" reach as.double() unchecked would silently coerce to 10 while
-  # leaving IW's min_steps unpopulated downstream, so the C++ engine would run
-  # IW uncorrected for homoplasy with no error or warning (see min_steps in
-  # ts_data.cpp / ts_fitch.cpp).
-  useProfile <- !missing(concavity) && .UseProfile(concavity)
-  if (!useProfile) {
-    rawConcavity <- concavity
-    concavity <- suppressWarnings(as.numeric(concavity))
-    if (length(concavity) != 1L || is.na(concavity)) {
-      stop("`concavity` must be a single positive number, Inf (for equal ",
-           "weights), or \"profile\" (for profile parsimony); got ",
-           deparse(rawConcavity), ".")
-    }
-  }
-
   # --- Profile parsimony: prepare data ---
+  useProfile <- identical(concavity, "profile")
   if (useProfile) {
     profileApprox <- if (!is.null(dots[["profile_approx"]])) {
       dots[["profile_approx"]]
@@ -1572,10 +1556,6 @@ MaximizeParsimony <- function(
   if (!is.numeric(hsj_alpha) || length(hsj_alpha) != 1L ||
       hsj_alpha < 0 || hsj_alpha > 1) {
     stop("`hsj_alpha` must be a single number in [0, 1].")
-  }
-  if (is.finite(concavity) && concavity <= 0) {
-    stop("`concavity` must be positive (or Inf for equal weights, ",
-         "or \"profile\" for profile parsimony).")
   }
 
   # --- Starting tree(s) ---
@@ -2130,4 +2110,29 @@ EasyTreesy <- EasyTrees
 
 .UseProfile <- function (concavity) {
   pmatch(tolower(concavity), "profile", -1L) == 1L
+}
+
+# Validate a user-supplied `concavity`, returning either the string "profile"
+# or a positive double (perhaps `Inf`).  Every exported function that takes
+# `concavity` must call this before testing `is.finite(concavity)`, which is
+# FALSE for "10", "profle" and NA, and so would silently select equal weights.
+.NormalizeConcavity <- function(concavity) {
+  k <- NA_real_
+  if (length(concavity) == 1L &&
+      (is.numeric(concavity) || is.character(concavity))) {
+    if (.UseProfile(concavity)) {
+      return("profile")
+    }
+    k <- suppressWarnings(as.double(concavity))
+  }
+  if (is.na(k)) {
+    stop("`concavity` must be a single positive number, Inf (for equal ",
+         "weights), or \"profile\" (for profile parsimony); got ",
+         deparse(concavity)[[1]], ".", call. = FALSE)
+  }
+  if (k <= 0) {
+    stop("`concavity` must be positive (or Inf for equal weights, ",
+         "or \"profile\" for profile parsimony).", call. = FALSE)
+  }
+  k
 }
