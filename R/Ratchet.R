@@ -96,7 +96,7 @@ Ratchet <- function(tree, dataset,
   if (dim(tree[["edge"]])[1] != 2 * tree[["Nnode"]]) {
     stop("tree must be bifurcating; try rooting with ape::root")
   }
-  tree <- RenumberTips(tree, .SearchTipLabels(dataset))
+  tree <- .RenumberSearchTips(tree, dataset)
   edgeList <- tree[["edge"]]
   edgeList <- RenumberEdges(edgeList[, 1], edgeList[, 2])
 

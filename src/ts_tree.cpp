@@ -2,6 +2,7 @@
 #include <algorithm>
 #include <cstring>
 #include <stdexcept>
+#include <string>
 
 namespace ts {
 
@@ -49,6 +50,15 @@ void TreeState::init_from_edge(
   }
 
   n_tip = (n_edge / 2) + 1;
+  // Tip i is scored as row i of the dataset, so load_tip_states reads past the
+  // end of tip_states if the tree has more tips than the dataset has rows, and
+  // the tips of a smaller tree are not known to correspond to the first rows.
+  if (n_tip != ds.n_tips) {
+    throw std::invalid_argument(
+        "Number of tips in tree (" + std::to_string(n_tip) +
+        ") not equal to number of taxa in dataset (" +
+        std::to_string(ds.n_tips) + ")");
+  }
   n_internal = n_tip - 1;
   n_node = n_tip + n_internal;
   total_words = ds.total_words;

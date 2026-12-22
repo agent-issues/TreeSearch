@@ -1712,7 +1712,7 @@ static void unpack_search_control(List ctrl, ts::DrivenParams& params) {
 
 // Unpack a runtimeConfig list into DrivenParams fields + return nThreads.
 // startEdge and progressCallback are handled separately (need special types).
-static int unpack_runtime(List rt, ts::DrivenParams& params) {
+static int unpack_runtime(List rt, ts::DrivenParams& params, int n_tips) {
   params.max_replicates = as<int>(rt["maxReplicates"]);
   params.target_hits    = as<int>(rt["targetHits"]);
   params.max_seconds    = as<double>(rt["maxSeconds"]);
@@ -1778,12 +1778,17 @@ static int unpack_runtime(List rt, ts::DrivenParams& params) {
           flat[i] = se(i, 0);
           flat[n_edge + i] = se(i, 1);
         }
-        // init_from_edge refuses a non-binary tree by throwing, but under
-        // nThreads > 1 it runs on a worker thread, where an uncaught throw
-        // terminates the session.  Reject here, on the main thread.
+        // init_from_edge refuses a non-binary tree, or one whose tips do not
+        // match the dataset, by throwing; but under nThreads > 1 it runs on a
+        // worker thread, where an uncaught throw terminates the session.
+        // Reject here, on the main thread.
         if (!ts::edge_list_is_binary(flat.data(), flat.data() + n_edge,
                                      n_edge)) {
           stop("Each `startEdge` matrix must describe a binary tree.");
+        }
+        if (n_edge / 2 + 1 != n_tips) {
+          stop("Each `startEdge` matrix must have as many tips (%d) as the "
+               "dataset has taxa (%d).", n_edge / 2 + 1, n_tips);
         }
         params.start_edges.push_back(std::move(flat));
       }
@@ -2110,7 +2115,7 @@ List ts_driven_search(
   // Populate DrivenParams from searchControl + runtimeConfig
   ts::DrivenParams params;
   unpack_search_control(searchControl, params);
-  int nThreads = unpack_runtime(runtimeConfig, params);
+  int nThreads = unpack_runtime(runtimeConfig, params, n_tips);
 
   // T-373: total_words == 0 with HSJ/XFORM active (hierarchy_blocks /
   // sankoff_n_chars non-empty) means the Fitch blocks carried no signal but

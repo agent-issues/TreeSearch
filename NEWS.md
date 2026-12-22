@@ -63,6 +63,11 @@
   than reading or writing outside allocated memory or crashing R, when a tree
   is not bifurcating, `cSPR()` is given a tree with fewer than four leaves, or
   `edgeToBreak`, `whichSwitch` or `whichMove` is negative or `NA`.
+- `TreeSearch()`, `Ratchet()` and `Jackknife()` now stop with an error if the
+  starting tree lacks some of the taxa in `dataset`.  Leaves were previously
+  scored against the wrong rows of the dataset, giving incorrect scores.
+  `EdgeListScore()` likewise requires a tree with as many leaves as `dataset`
+  has taxa; larger trees caused it to read beyond the end of the data.
 
 - `WideSample(effort = 1)` on tree sets too large for a distance matrix
   converts the trees to splits once, rather than once per selected tree,
