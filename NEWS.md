@@ -14,7 +14,7 @@
   ignore characters that are ambiguous in every leaf, instead of failing.
 
 - `PhylogeneticConcordance()` and `SharedPhylogeneticConcordance()` now return
-  `NULL`, with a warning, if `tree` contains no splits.
+  `NULL`, with a warning, if `tree` contains no resolved splits.
 
 - The documentation of `MutualClusteringConcordance()` and
   `SharedPhylogeneticConcordance()` now states that they return a value for each

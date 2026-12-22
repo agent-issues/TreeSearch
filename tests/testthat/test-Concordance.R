@@ -884,7 +884,7 @@ test_that("Phylogenetic concordances handle trees without splits", {
   dataset <- MatrixToPhyDat(matrix(rep(0:1, each = 4),
                                    dimnames = list(tree$tip.label, NULL)))
   expect_warning(expect_null(PhylogeneticConcordance(tree, dataset)),
-                 "no splits")
+                 "no resolved splits")
   expect_warning(expect_null(SharedPhylogeneticConcordance(tree, dataset)),
-                 "no splits")
+                 "no resolved splits")
 })
