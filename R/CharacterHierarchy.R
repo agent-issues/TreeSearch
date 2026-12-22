@@ -258,6 +258,11 @@ ValidateHierarchy <- function(hierarchy, dataset) {
 #' character and its dependents.  Nested hierarchies are detected when a
 #' `sub_` character is also a `sup_` for further characters.
 #'
+#' [`ReadCharacters()`][TreeTools::ReadCharacters] replaces underscores in
+#' character names with spaces, so spaces are treated as underscores in any name
+#' that contains no underscore: `sub tail colour` is equivalent to
+#' `sub_tail_colour`.
+#'
 #' @param charNames Character vector of names, one per original character.
 #'
 #' @return A [`CharacterHierarchy`] object, or `NULL` if no hierarchy is
@@ -275,6 +280,10 @@ HierarchyFromNames <- function(charNames) {
   if (!is.character(charNames) || length(charNames) == 0L) {
     stop("`charNames` must be a non-empty character vector.")
   }
+
+  # TreeTools::ReadCharacters() replaces "_" with " "
+  spaced <- !grepl("_", charNames, fixed = TRUE)
+  charNames[spaced] <- gsub(" ", "_", charNames[spaced], fixed = TRUE)
 
   # Find sup_ and sub_ characters
   supIdx <- grep("^sup_", charNames)

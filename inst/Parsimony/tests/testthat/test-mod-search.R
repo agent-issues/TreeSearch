@@ -3,6 +3,7 @@ library(shiny)
 # referenced (unqualified) by the sourced module + the SearchConfidenceText
 # stub below; attach the package so they resolve in this test scope.
 library(TreeSearch)
+library(TreeTools, quietly = TRUE) # RootTree()
 
 # Source the module under test (relative to tests/testthat/)
 # local = TRUE so the module captures the test environment (for stub lookups)
@@ -694,4 +695,166 @@ test_that("changing weighting mode resets run stats but keeps trees (T-165)", {
       expect_length(r$allTrees, 1L)  # trees preserved
     }
   )
+})
+
+# ---------- Hierarchical methods for inapplicable characters ----------
+
+# A matrix in which HSJ, x-transformation and Brazeau et al. scores differ
+hierarchyTokens <- matrix(
+  c("0", "-", "-", "-", "0", "0", "0",
+    "0", "-", "-", "-", "0", "0", "1",
+    "1", "0", "0", "0", "0", "1", "1",
+    "1", "0", "1", "0", "1", "1", "0",
+    "0", "-", "-", "-", "1", "0", "1",
+    "1", "1", "1", "1", "1", "0", "0",
+    "1", "1", "0", "1", "0", "1", "1",
+    "0", "-", "-", "-", "1", "1", "0"),
+  nrow = 8, byrow = TRUE,
+  dimnames = list(letters[1:8],
+                  c("sup_tail", "sub_tail_colour", "sub_tail_shape",
+                    "sub_tail_size", "eyes", "ears", "nose"))
+)
+hierarchyData <- TreeTools::MatrixToPhyDat(hierarchyTokens)
+hierarchyTrees <- structure(
+  lapply(c(1, 42, 1234), ape::as.phylo, nTip = 8, tipLabels = letters[1:8]),
+  class = "multiPhylo"
+)
+tailHierarchy <- TreeSearch::CharacterHierarchy("1" = 2:4)
+
+test_hierarchy_server <- function(expr, chars = hierarchyTokens,
+                                  dataset = hierarchyData, ...) {
+  r <- make_search_state(chars = chars, ...)
+  isolate({
+    r$dataset <- dataset
+    r$trees <- r$allTrees <- hierarchyTrees
+  })
+  shiny::testServer(
+    search_server,
+    args = list(
+      r = r,
+      AnyTrees       = reactive(TRUE),
+      HaveData       = reactive(TRUE),
+      UpdateAllTrees = function(x) invisible(NULL),
+      log_fns        = stub_log_fns
+    ),
+    expr = {{ expr }}
+  )
+}
+
+test_that("Hierarchies are detected however character names are supplied", {
+  spaced <- hierarchyTokens # As returned by ReadCharacters()
+  colnames(spaced) <- gsub("_", " ", colnames(spaced), fixed = TRUE)
+
+  for (chars in list(hierarchyTokens, spaced, colnames(hierarchyTokens))) {
+    detected <- DetectHierarchy(CharacterNames(chars))
+    expect_equal(detected$hierarchy, tailHierarchy)
+    expect_null(detected$problem)
+  }
+
+  expect_match(DetectHierarchy(CharacterNames(NULL))$problem,
+               "No character names")
+  expect_match(DetectHierarchy(c("eyes", "ears"))$problem,
+               "No hierarchy detected")
+  expect_match(DetectHierarchy(c("sup_a", "sub_a", "sub_b"))$warning,
+               "no corresponding sup_")
+})
+
+test_that("HierarchyCode() reproduces a hierarchy", {
+  hierarchies <- list(
+    CharacterHierarchy("1" = 2:5),
+    CharacterHierarchy("1" = c(2, 4), "6" = 7),
+    CharacterHierarchy("1" = list(2, 4, "3" = 9:10), "6" = 7:8)
+  )
+  for (h in hierarchies) {
+    expect_equal(eval(parse(text = HierarchyCode(h))), h)
+  }
+})
+
+test_that("Trees are scored using the selected inapplicable method", {
+  test_hierarchy_server({
+    returned <- session$getReturned()
+    session$setInputs(implied.weights = "off")
+    Expected <- function(...) {
+      signif(TreeLength(hierarchyTrees, hierarchyData, ...))
+    }
+    brazeau <- Expected()
+    expect_equal(returned$scores(), brazeau)
+    expect_null(returned$hierarchyCode())
+
+    session$setInputs(inapplicable = "hsj", hsjAlpha = 0.5)
+    hsj <- Expected(hierarchy = tailHierarchy, inapplicable = "hsj",
+                    hsj_alpha = 0.5)
+    expect_false(isTRUE(all.equal(hsj, brazeau)))
+    expect_equal(returned$scores(), hsj)
+    expect_match(output$results$html, "EW, HSJ", fixed = TRUE)
+
+    # Logged arguments reproduce the displayed scores
+    logged <- parse(text = paste0(
+      "TreeLength(hierarchyTrees, hierarchyData, ",
+      paste(returned$hierarchyCode(), collapse = ", "), ")"
+    ))
+    expect_equal(signif(eval(logged)), hsj)
+
+    session$setInputs(inapplicable = "xform")
+    xform <- Expected(hierarchy = tailHierarchy, inapplicable = "xform")
+    expect_false(isTRUE(all.equal(xform, brazeau)))
+    expect_equal(returned$scores(), xform)
+  })
+})
+
+test_that("Changing inapplicable method resets run stats", {
+  test_hierarchy_server({
+    session$setInputs(implied.weights = "off")
+    r$bestSearchScore <- 12
+    r$searchTotalHits <- 3L
+
+    # Opening the configuration dialogue creates the inputs
+    session$setInputs(inapplicable = "bgs", hsjAlpha = 1)
+    expect_equal(r$bestSearchScore, 12)
+    session$setInputs(hsjAlpha = 0.5) # Not relevant to this method
+    expect_equal(r$bestSearchScore, 12)
+
+    session$setInputs(inapplicable = "hsj")
+    expect_null(r$bestSearchScore)
+    expect_equal(r$searchTotalHits, 0L)
+
+    r$bestSearchScore <- 12
+    session$setInputs(hsjAlpha = 0.25)
+    expect_null(r$bestSearchScore)
+  })
+})
+
+test_that("Problems with hierarchical methods are explained", {
+  test_hierarchy_server({
+    returned <- session$getReturned()
+    ExpectProblem <- function(pattern) {
+      expect_match(methodProblem(), pattern)
+      expect_match(output$hierarchyInfo$html, pattern)
+      expect_match(output$results$html, "not scored")
+      expect_null(returned$scores())
+      session$setInputs(go = if (is.null(input$go)) 1 else input$go + 1)
+      expect_false(r$searchInProgress)
+    }
+    session$setInputs(implied.weights = "on", concavity = 1)
+    session$setInputs(inapplicable = "hsj", hsjAlpha = 1)
+    ExpectProblem("equal weighting")
+
+    session$setInputs(implied.weights = "off")
+    expect_null(methodProblem())
+    session$setInputs(hsjAlpha = NA)
+    ExpectProblem("between 0 and 1")
+  })
+
+  test_hierarchy_server({
+    session$setInputs(implied.weights = "off", inapplicable = "xform")
+    expect_match(methodProblem(), "No hierarchy detected")
+  }, chars = c("eyes", "ears"))
+
+  # Character 5 is not inapplicable where character 1 is absent
+  test_hierarchy_server({
+    session$setInputs(implied.weights = "off", inapplicable = "hsj")
+    expect_match(methodProblem(), "non-inapplicable values")
+    session$setInputs(go = 1)
+    expect_false(r$searchInProgress)
+  }, chars = c("sup_tail", "a", "b", "c", "sub_tail", "d", "e"))
 })
