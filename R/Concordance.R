@@ -1481,10 +1481,14 @@ SharedPhylogeneticConcordance <- function(tree, dataset) {
 #' @export
 ConcordantInformation <- function(tree, dataset) {
   dataset <- dataset[MatchStrings(TipLabels(tree), names(dataset))]
-  originalInfo <- sum(apply(PhyDatToMatrix(dataset), 2, CharacterInformation))
+  originalInfo <- .UnpreparedInfo(dataset)
   dataset <- PrepareDataProfile(dataset)
 
-  extraSteps <- CharacterLength(tree, dataset, compress = TRUE) -
+  # `CharacterLength()` reports zero steps for characters with zero weight
+  weight <- attr(dataset, "weight")
+  unweighted <- dataset
+  attr(unweighted, "weight") <- rep(1L, length(weight))
+  extraSteps <- CharacterLength(tree, unweighted, compress = TRUE) -
     MinimumLength(dataset, compress = TRUE)
   chars <- matrix(unlist(dataset), attr(dataset, "nr"))
   ambiguousToken <- which(attr(dataset, "allLevels") == "?")
@@ -1521,14 +1525,14 @@ ConcordantInformation <- function(tree, dataset) {
     na <- is.na(signal)
     icA <- ic
     icA[na] <- 0
-    totalInfo <- sum(ic[index])
-    kept <- sum(icA[index])
+    totalInfo <- sum(ic * weight)
+    kept <- sum(icA * weight)
     discarded <- totalInfo - kept
     warning("Could not calculate signal for characters ",
             paste0(which(index %in% which(na)), collapse = ", "),
             "; discarded ", signif(discarded), " bits from totals.")
-    totalNoise <- sum(noise[index], na.rm = TRUE)
-    totalSignal <- sum(signal[index], na.rm = TRUE)
+    totalNoise <- sum(noise * weight, na.rm = TRUE)
+    totalSignal <- sum(signal * weight, na.rm = TRUE)
     signalNoise <- totalSignal / totalNoise
 
     infoNeeded <- Log2Unrooted(length(dataset))
@@ -1543,9 +1547,9 @@ ConcordantInformation <- function(tree, dataset) {
             "S:N = ", signif(signalNoise), "\n")
     
   } else {
-    totalInfo <- sum(ic[index])
-    totalNoise <- sum(noise[index])
-    totalSignal <- sum(signal[index])
+    totalInfo <- sum(ic * weight)
+    totalNoise <- sum(noise * weight)
+    totalSignal <- sum(signal * weight)
     signalNoise <- totalSignal / totalNoise
 
     infoNeeded <- Log2Unrooted(length(dataset))
@@ -1576,6 +1580,20 @@ ConcordantInformation <- function(tree, dataset) {
     matrixToTree = infoOverkill,
     ignored = discarded
   )
+}
+
+# Total information content of characters, before simplification by
+# `PrepareDataProfile()`.  Tokens are interpreted using the contrast matrix, as
+# `CharacterInformation()` recognizes only `?` and `-` as uninformative: it
+# would count an ambiguous token such as `{01}` as an additional state.
+.UnpreparedInfo <- function(dataset) {
+  cont <- attr(dataset, "contrast")
+  state <- colnames(cont)[max.col(cont, "first")]
+  state[rowSums(cont) != 1] <- "?"
+  tokens <- matrix(state[unlist(dataset, use.names = FALSE)],
+                   ncol = length(dataset))
+  # Return:
+  sum(apply(tokens, 1, CharacterInformation) * attr(dataset, "weight"))
 }
 
 #' @rdname ConcordantInformation

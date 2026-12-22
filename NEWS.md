@@ -25,6 +25,18 @@
   polymorphisms.  Missing data was counted as inapplicable, inflating the
   maximum, and thus the retention index reported by `Consistency()`.
   Calculation is also faster, particularly for characters with many states.
+- Profile parsimony treats every fully ambiguous token as missing data. Where a
+  dataset contained more than one such token (e.g. `?` and `{01}` in binary
+  data), all but the first were counted as an additional character state,
+  inflating scores.
+
+- Profile parsimony respects character weights (`attr(dataset, "weight")`),
+  including zero and fractional weights, which `PrepareDataProfile()` previously
+  discarded.
+
+- `ConcordantInformation()` respects character weights, and no longer counts
+  ambiguous tokens such as `{01}` as character states when calculating the
+  amount of information `ignored`.
 
 - `WideSample(effort = 1)` on tree sets too large for a distance matrix
   converts the trees to splits once, rather than once per selected tree,
