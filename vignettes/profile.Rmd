@@ -90,7 +90,7 @@ betterTrees <- MaximizeParsimony(myMatrix, concavity = "profile")
 Let's see the resultant tree, and its score:
 
 ```{r ratchet-search-results}
-TreeLength(betterTrees[[1]], myMatrix, "profile")
+attr(betterTrees, "score")
 par(mar = rep(0.25, 4), cex = 0.75) # make plot easier to read
 plot(TreeTools::Consensus(betterTrees))
 ```
@@ -106,11 +106,15 @@ Here, we'll take a consensus that includes all trees that are suboptimal by up
 to 3 bits.
 `MaximizeParsimony()` can retain suboptimal trees using the `poolSuboptimal`
 parameter, which specifies how many score units below the best to retain.
+Suboptimal trees are only returned when `collapse = FALSE`.
+This setting resolves unsupported branches arbitrarily, so check any clade that
+is absent from the consensus of the optimal trees above: it may not be supported
+by the data.
 In a serious study, you would want to use more replicates and a larger pool.
 
 ```{R suboptimal-sampling, message = FALSE}
 suboptimals <- MaximizeParsimony(myMatrix, concavity = "profile",
-                                 poolSuboptimal = 3)
+                                 poolSuboptimal = 3, collapse = FALSE)
 ```
 
 The consensus of these slightly suboptimal trees provides a less resolved, but

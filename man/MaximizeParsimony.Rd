@@ -363,7 +363,7 @@ zero-length branch asserts a grouping the data do not support, and a single
 soft polytomy can otherwise inflate the apparent number of optimal trees by
 orders of magnitude.  Set \code{FALSE} to return fully-resolved trees instead
 (one arbitrary resolution per distinct collapsed topology), e.g. when a
-downstream step requires binary trees.
+downstream step requires binary trees, as \code{\link[=TreeLength]{TreeLength()}} does.
 Do not build consensus trees from such a set: because the other
 resolutions are omitted, even its strict consensus can contain clades that
 some optimal trees contradict.  Summarize the trees returned with
@@ -467,9 +467,10 @@ The search stops when the best score has been independently discovered
 }
 \section{Completeness of the returned tree set}{
 
-\code{MaximizeParsimony()} returns the distinct, fully-resolved optimal
-topologies held in its tree pool; it does not guarantee that every
-most-parsimonious tree (\acronym{MPT}) is recovered.
+\code{MaximizeParsimony()} returns the distinct optimal topologies held in its
+tree pool, by default with unsupported branches collapsed (see below);
+it does not guarantee that every most-parsimonious tree (\acronym{MPT}) is
+recovered.
 The size of the returned set is bounded by, in order:
 \enumerate{
 \item \strong{\code{enumMaxTrees}}, falling back to \strong{\code{poolMaxSize}} (default \code{100})
@@ -503,6 +504,10 @@ inflate the apparent number of optimal trees by orders of magnitude without
 adding any biological information.  Set \code{collapse = FALSE} to return
 fully-resolved trees instead (one arbitrary resolution per distinct collapsed
 topology).
+Functions that score trees, such as \code{\link[=TreeLength]{TreeLength()}}, \code{\link[=CharacterLength]{CharacterLength()}}
+and \code{\link[=Consistency]{Consistency()}}, require fully-resolved trees.
+The score of the trees returned is recorded in the \code{score} attribute of the
+result.
 
 Implied weighting is supported natively: set \code{concavity} to a numeric
 value (e.g.\sspace{}10).

@@ -73,6 +73,41 @@ test_that("CharacterLength() rejects a multifurcating tree", {
   expect_error(CharacterLength(.EvenPolytomy(), dat), "must be binary")
 })
 
+test_that("Trees with differing numbers of edges are reported as non-binary", {
+  dat <- .EightTaxonData()
+  expect_error(TreeLength(list(.OddPolytomy(), .EvenPolytomy()), dat),
+               "must be binary")
+  expect_error(TreeLength(list(BalancedTree(letters[1:8]), .OddPolytomy()), dat),
+               "must be binary")
+})
+
+test_that("Error on scoring a collapsed search result suggests a solution", {
+  # Two characters cannot resolve eight leaves
+  dat <- MatrixToPhyDat(matrix(
+    c("0", "0", "0", "0", "1", "1", "1", "1",
+      "0", "0", "1", "1", "1", "1", "1", "1"),
+    nrow = 8, dimnames = list(letters[1:8], NULL)))
+  Search <- function(...) {
+    MaximizeParsimony(dat, maxReplicates = 2L, targetHits = 1L, verbosity = 0L,
+                      ...)
+  }
+  collapsed <- Search()
+  expect_false(ape::is.binary(collapsed[[1]]))
+  expect_equal(attr(collapsed, "score"), 2)
+
+  hint <- "collapse = FALSE"
+  expect_error(TreeLength(collapsed[[1]], dat), hint, fixed = TRUE)
+  expect_error(TreeLength(collapsed, dat), hint, fixed = TRUE)
+  expect_error(CharacterLength(collapsed[[1]], dat), hint, fixed = TRUE)
+  expect_error(Consistency(dat, collapsed[[1]]), hint, fixed = TRUE)
+  expect_error(TreeScore(collapsed[[1]], PrepareData(dat)), hint, fixed = TRUE)
+
+  # Following the suggestion works
+  resolved <- Search(collapse = FALSE)
+  expect_equal(unname(TreeLength(resolved[[1]], dat)), attr(collapsed, "score"))
+  expect_equal(sum(CharacterLength(resolved[[1]], dat)), 2)
+})
+
 test_that("TreeScore() and EdgeListScore() reject a multifurcating tree", {
   dat <- PrepareData(.EightTaxonData())
   tr <- .OddPolytomy()
