@@ -12,9 +12,9 @@
 #' compared between datasets \insertCite{Speed2017}{TreeSearch}.
 #' 
 #' The **consistency "index"** \insertCite{Kluge1969}{TreeSearch} is defined as the
-#' number of steps observed in the most parsimonious mapping of a character
-#' to a tree, divided by the number of steps observed on the shortest possible
-#' tree for that character. A value of one indicates that a character's fit to
+#' number of steps observed on the shortest possible tree for a character,
+#' divided by the number of steps observed in the most parsimonious mapping of
+#' that character to a given tree. A value of one indicates that a character's fit to
 #' the tree is optimal.
 #' Note that as the possible values of the consistency index do not range from
 #' zero to one, it is not an index in the mathematical sense of the term.
@@ -146,9 +146,11 @@ ExpectedLength <- function(dataset, tree, nRelabel = 1000, compress = FALSE) {
   at <- attributes(dataset)
   contrast <- at[["contrast"]]
   
+  # .SortTokens() identifies tokens by their binary code, not their column
+  inappCode <- 2 ^ (match("-", at[["levels"]], nomatch = NA_integer_) - 1)
   rewritten <- apply(mat, 2, .SortTokens,
                      contr = apply(contrast, 1, .Bin),
-                     inapp = match("-", at[["levels"]], nomatch = NA_integer_))
+                     inapp = inappCode)
   rwMax <- max(rewritten)
   rwLevels <- c("-", seq_len(log2(rwMax)))
   nLevels <- length(rwLevels)
@@ -184,7 +186,8 @@ ExpectedLength <- function(dataset, tree, nRelabel = 1000, compress = FALSE) {
         type = "USER",
         contrast = rwContrast,
         class = "phyDat")
-      ret <- median(FastCharacterLength(tree, phy))
+      # median() of an odd number of integers is an integer; keep type constant
+      ret <- as.double(median(FastCharacterLength(tree, phy)))
       treeCache[[key]] <- ret
       ret
     }
@@ -241,7 +244,8 @@ ExpectedLength <- function(dataset, tree, nRelabel = 1000, compress = FALSE) {
 # Relabel a character such that 1 is the most common; then 2, etc.
 # @param char integer vector: row of contrast matrix that applies to each taxon
 # @param contr binary representation of contrast matrix
-# @param inapp which level corresponds to the inapplicable state?
+# @param inapp binary code of the inapplicable state, i.e. 2 ^ (column - 1),
+# where `column` is its column in the contrast matrix; `NA` if there is none
 # @value `char` relabelled according to a binary contrast matrix in which the 
 # first state corresponds to the inapplicable token
 #' @importFrom fastmatch %fin% fmatch
