@@ -37,6 +37,7 @@ PrepareData <- function(dataset, concavity = Inf) {
     stop("`dataset` must be a phyDat object.")
   }
 
+  concavity <- .NormalizeConcavity(concavity)
   useProfile <- identical(concavity, "profile")
   if (useProfile) {
     dataset <- PrepareDataProfile(dataset)
@@ -47,10 +48,6 @@ PrepareData <- function(dataset, concavity = Inf) {
 
   iw <- !useProfile && is.finite(concavity)
   if (iw) {
-    if (concavity <= 0) {
-      stop("`concavity` must be positive, `Inf` for equal weights, ",
-           "or \"profile\" for profile parsimony.")
-    }
     if (!("min.length" %in% names(attributes(dataset)))) {
       dataset <- PrepareDataIW(dataset)
     }
@@ -75,7 +72,7 @@ PrepareData <- function(dataset, concavity = Inf) {
       weight = scaledWeight,
       levels = at[["levels"]],
       min_steps = minSteps,
-      concavity = if (iw) as.double(concavity) else Inf,
+      concavity = if (iw) concavity else Inf,
       info_amounts = infoAmounts,
       original_weight = scaledWeight,
       resample_units = .ResampleUnits(at[["weight"]], at[["index"]]),

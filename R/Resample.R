@@ -270,6 +270,7 @@ Resample <- function(dataset, tree, method = "jack", proportion = 2 / 3,
   .CheckXpiwe(xpiwe_r, xpiwe_max_f)
 
   # Profile parsimony: prepare data
+  concavity <- .NormalizeConcavity(concavity)
   useProfile <- identical(concavity, "profile")
   if (useProfile) {
     if (inapplicable != "bgs") {
@@ -282,10 +283,6 @@ Resample <- function(dataset, tree, method = "jack", proportion = 2 / 3,
   if (is.finite(concavity) && inapplicable != "bgs") {
     stop("Implied weighting is not currently supported with inapplicable = \"",
          inapplicable, "\".")
-  }
-  if (is.finite(concavity) && concavity <= 0) {
-    stop("`concavity` must be positive (or Inf for equal weights, ",
-         "or \"profile\" for profile parsimony).")
   }
 
   # C++ engine path

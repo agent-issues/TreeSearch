@@ -179,6 +179,11 @@
 - Missing or negative values of `nThreads`, `targetHits` and `maxSeconds`, and
   values of `xpiwe_r` and `xpiwe_max_f` outside their documented ranges, now
   give an error instead of being silently accepted.
+- All functions that take `concavity` now check it in the same way.  Invalid
+  values such as `NA` or a misspelt `"profle"` produce an error; `TreeLength()`,
+  `PrepareData()` and others previously returned equal-weights results.
+  Numbers given as text (`"10"`) and abbreviations of `"profile"` are accepted
+  throughout.
 
 - `WideSample(effort = 1)` on tree sets too large for a distance matrix
   converts the trees to splits once, rather than once per selected tree,
