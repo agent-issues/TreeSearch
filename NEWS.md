@@ -1,5 +1,10 @@
 # To integrate into 2.0.0 notes
 
+- `StepInformation()` returns correct values for characters in which more than
+  32 tokens each occur more than once; steps were previously undercounted.
+  The internal function `mc_fitch_scores()` now reports an error if given
+  negative or missing counts, which could corrupt memory.
+
 - `WideSample(effort = 1)` on tree sets too large for a distance matrix
   converts the trees to splits once, rather than once per selected tree,
   when `dist` is a split-based TreeDist distance such as the default

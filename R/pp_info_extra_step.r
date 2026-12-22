@@ -94,7 +94,7 @@ StepInformation <- function(char, ambiguousTokens = c("-", "?"),
   }
 
   # Exact MaddisonSlatkin is only instantiated for k <= 5; larger k always
-  # uses MC (bitmask Fitch in mc_fitch_scores supports up to 32 states).
+  # uses MC (mc_fitch_scores() supports any number of states).
   # For k <= 5, use partition-aware split_count to decide feasibility.
   infeasible <- k > 5L || (k >= 3L &&
     .MSSplitCount(split) > .MS_SC_THRESHOLD[k])

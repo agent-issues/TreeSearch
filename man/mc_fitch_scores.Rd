@@ -10,9 +10,11 @@ mc_fitch_scores(state_counts, mcSamples)
 \item{state_counts}{Integer vector giving the number of tips in each
 state.  Length determines the number of states (k); sum determines
 the number of tips (n).  For example, \code{c(13, 13, 12)} defines a
-3-state character with 38 tips.}
+3-state character with 38 tips.  Counts must not be negative or \code{NA}.
+There is no limit on the number of states.}
 
-\item{mcSamples}{Number of random trees to generate and score.}
+\item{mcSamples}{Non-negative integer: number of random trees to generate
+and score.}
 }
 \value{
 Integer vector of length \code{mcSamples} containing the Fitch parsimony
