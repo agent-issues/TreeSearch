@@ -165,3 +165,66 @@ test_that("Optimal trees are complete with hierarchical characters", {
                         hierarchy = CharacterHierarchy("1" = 2:3),
                         inapplicable = "hsj"), 0)
 })
+
+TreeIsBinary <- function(tree) {
+  nrow(tree[["edge"]]) == 2 * NTip(tree) - 2
+}
+
+# Expect each returned tree to have the reported score
+ExpectScoresMatch <- function(dataset, searchArgs = list(), ...) {
+  for (collapse in c(FALSE, TRUE)) {
+    set.seed(1)
+    result <- do.call(MaximizeParsimony, c(
+      list(dataset, ..., maxReplicates = 4L, poolMaxSize = 1000L,
+           collapse = collapse, verbosity = 0L),
+      searchArgs
+    ))
+    score <- attr(result, "score")
+    if (inherits(result, "phylo")) {
+      result <- c(result)
+    }
+    # Trees with collapsed branches cannot be scored directly
+    result <- result[vapply(result, TreeIsBinary, logical(1))]
+    scores <- vapply(result, TreeLength, double(1), dataset, ...)
+    expect_equal(unname(scores), rep(score, length(result)))
+  }
+}
+
+test_that("Every returned tree has the reported score", {
+  constraint <- MatrixToPhyDat(matrix(
+    c(0, 0, 0, 0, 0, 1, 1), dimnames = list(tips, NULL)
+  ))
+  for (seed in 1:3) {
+    gappy <- RandomMatrix(seed, 0.25)
+    ExpectScoresMatch(RandomMatrix(seed, 0))
+    ExpectScoresMatch(gappy)
+    ExpectScoresMatch(gappy, searchArgs = list(constraint = constraint))
+    ExpectScoresMatch(gappy, concavity = 10)
+    ExpectScoresMatch(gappy, concavity = 10, extended_iw = FALSE)
+    ExpectScoresMatch(PrepareDataProfile(RandomMatrix(seed, 0)),
+                      concavity = "profile")
+  }
+})
+
+test_that("Every returned tree has the reported score under a hierarchy", {
+  # The score under "xform" depends on the root.  Neighbours scored at another
+  # root than TreeLength() uses would add trees that are not optimal.
+  states <- cbind(
+    c(0, 0, 0, 1, 1, 1, 1, 1),
+    c("-", "-", "-", 0, 1, 0, 1, 0),
+    c("-", "-", "-", 0, 0, 1, 1, 1),
+    c(0, 1, 0, 1, 1, 0, 1, 0),
+    c(0, 0, 1, 1, 0, 1, 1, 0)
+  )
+  rownames(states) <- paste0("t", 1:8)
+  constraint <- MatrixToPhyDat(matrix(
+    c(0, 0, 0, 0, 0, 0, 1, 1), dimnames = list(rownames(states), NULL)
+  ))
+  dataset <- MatrixToPhyDat(states)
+  hierarchy <- CharacterHierarchy("1" = 2:3)
+  for (method in c("hsj", "xform")) {
+    ExpectScoresMatch(dataset, hierarchy = hierarchy, inapplicable = method)
+    ExpectScoresMatch(dataset, hierarchy = hierarchy, inapplicable = method,
+                      searchArgs = list(constraint = constraint))
+  }
+})
