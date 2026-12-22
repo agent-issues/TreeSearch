@@ -19,8 +19,11 @@
 #'    a pool of suboptimal trees with [`SuboptimalTrees()`], then for each
 #'    clade, take the best score found in a tree that lacks that clade.
 #'    Provides an upper bound on the support: better trees that lack the clade
-#'    may exist outside the sampled trees. Useful for exploration, but not
-#'    recommended for publication values.}
+#'    may exist outside the sampled trees. The search does not seek out
+#'    suboptimal trees, so the pool may contain few or none; a clade that is
+#'    present in every pooled tree has no estimate, and is reported as `Inf`
+#'    with a warning, however low its true support. Useful for exploration, but
+#'    not recommended for publication values.}
 #' }
 #'
 #' Ensure that search options (`concavity`, `inapplicable`, ...) match those
@@ -31,8 +34,11 @@
 #' `multiPhylo` object is provided, its strict consensus will be evaluated.
 #' @param method Character: `"constraint"` for negative-constraint searches,
 #' or `"pool"` for approximation via the suboptimal pool.
-#' @param maxBremer Numeric specifying the largest decay value to resolve when
-#' `method = "pool"`. Ignored under `method = "constraint"`.
+#' @param maxBremer Numeric: under `method = "pool"`, trees more than
+#' `maxBremer` steps longer than the best tree found are excluded from the pool.
+#' This caps the values that can be reported; it does not guarantee that support
+#' values up to `maxBremer` will be resolved.
+#' Ignored under `method = "constraint"`.
 #' @param optimalScore Optional numeric: the score of the optimal tree,
 #' \eqn{L^*}{L*}. If `NULL`, it is read from `attr(tree, "score")`, or computed
 #' by search.
@@ -50,8 +56,11 @@
 #' [`TreeTools::as.Splits()`]).
 #' Annotate a plot with [`TreeTools::LabelSplits()`], or assign to
 #' `tree$node.label`.
-#' Under `method = "pool"` the numeric result carries a logical `censored`
-#' attribute marking clades whose support exceeds `maxBremer`.
+#' The result carries a logical `censored` attribute.  Under `method = "pool"`,
+#' this marks clades that were present in every pooled tree, whose value is given
+#' as `Inf`.  This denotes that the pool contains no evidence with which to
+#' estimate support, **not** that support is high, or exceeds `maxBremer`: use
+#' `method = "constraint"` to evaluate such clades.
 #'
 #' @examples
 #' data("inapplicable.phyData", package = "TreeSearch")
@@ -232,12 +241,13 @@ Bremer <- function(tree, dataset,
         idx <- as.integer(names(values)) - NTip(reference)
         ret[idx] <- as.character(values)
         # Inf renders as the literal "Inf"; preserve the censoring flag as an
-        # attribute so pool-method callers can still distinguish "> maxBremer"
-        # (censored) from a genuine value.  Attach it whenever there ARE entries
-        # (not only when something is censored), so the character format carries
-        # the same fixed-length `censored` attribute the numeric format does --
-        # otherwise downstream code assuming its presence breaks on the character
-        # path whenever no clade happens to be censored.
+        # attribute so pool-method callers can still distinguish "no pooled tree
+        # lacks this clade" (censored) from a genuine value.
+        # Attach it whenever there ARE entries (not only when something is
+        # censored), so the character format carries the same fixed-length
+        # `censored` attribute the numeric format does -- otherwise downstream
+        # code assuming its presence breaks on the character path whenever no
+        # clade happens to be censored.
         if (length(censored)) {
           censVec <- logical(reference[["Nnode"]])
           censVec[idx] <- as.logical(censored)
@@ -253,6 +263,12 @@ Bremer <- function(tree, dataset,
 }
 
 # Approximate Bremer from a pool of suboptimal trees.
+#
+# The pool is an incidental sample: the engine offers it the tree on which each
+# replicate finishes, fused trees, and trees that tie with (or improve on) these
+# during the closing plateau walk.  `maxBremer` filters that sample but does not
+# deepen it, so a clade that no pooled tree lacks has NO estimate; it must not be
+# described as having support > maxBremer.
 # Returns list(bremer = named numeric, censored = logical).
 #' @importFrom TreeTools SplitFrequency
 .BremerPool <- function(ref, dataset, scoringArgs, maxBremer, dots) {
@@ -305,6 +321,16 @@ Bremer <- function(tree, dataset,
   }
   names(bremer) <- names(refFreq)
   names(censored) <- names(refFreq)
+
+  if (any(censored)) {
+    warning(sum(censored), " of ", nSplits, " clades occur in every tree in ",
+            "the pool (", length(pool), if (length(pool) == 1L) " tree" else
+              " trees", ", at most ", signif(max(poolScores) - poolBest, 4),
+            " steps longer than the best), so their support could not be ",
+            "estimated.  They are reported as `Inf`, but their true support ",
+            "may be low.  Use `method = \"constraint\"` to evaluate them.")
+  }
+
   list(bremer = bremer, censored = censored)
 }
 

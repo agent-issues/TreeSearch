@@ -8,11 +8,20 @@
 #' size is bounded by `maxPool`. Once the pool is filled, trees are chosen for
 #' eviction so as to preserve topological diversity.
 #'
+#' The search looks for optimal trees; it does not seek out suboptimal ones.
+#' The pool receives the tree on which each search replicate finishes, any trees
+#' produced by fusing, and trees with equal scores found by rearranging these.
+#' It is thus an incomplete, and often small, sample of the trees within
+#' `maxSuboptimal` of the optimum: where every replicate finds an optimal tree,
+#' it may contain no suboptimal trees at all.
+#' Increasing `maxSuboptimal` does not cause the search to look further afield.
+#'
 #' @inheritParams MaximizeParsimony
 #' @param tree Optional starting tree (of class `phylo`) or `multiPhylo`; if
 #' `NULL`, the search begins from random addition sequence trees.
 #' @param maxSuboptimal Numeric: only trees whose score is within
-#' `maxSuboptimal` of the best score found will be retained.
+#' `maxSuboptimal` of the best score found will be retained.  This is an upper
+#' limit on the trees kept, not a target for the search.
 #' Corresponds to `poolSuboptimal` in [`SearchControl()`].
 #' @param maxPool Integer: maximum number of trees to retain in the pool.
 #' Corresponds to `poolMaxSize` in [`SearchControl()`].
