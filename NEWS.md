@@ -1,5 +1,10 @@
 # To integrate into 2.0.0 notes
 
+- `WideSample()` no longer selects similar trees when `dist` is a measure of
+  similarity.  `TreeDist::NyeSimilarity()` is now used as a distance; other
+  similarity functions, such as `TreeDist::MASTSize()`, and matrices whose
+  diagonal is not zero, now produce an error.
+
 - `WideSample(effort = 1)` on tree sets too large for a distance matrix
   converts the trees to splits once, rather than once per selected tree,
   when `dist` is a split-based TreeDist distance such as the default

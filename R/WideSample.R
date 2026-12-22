@@ -77,6 +77,14 @@
 #'     \item A pre-computed `dist` object or square numeric matrix whose size
 #'       matches `length(trees)`.
 #'   }
+#'   Values must be *distances*: zero for identical trees, and larger for less
+#'   similar trees.  A similarity would cause `WideSample()` to select trees
+#'   that resemble one another.  [TreeDist::NyeSimilarity()] is therefore
+#'   called with `similarity = FALSE`; any other function that does not return
+#'   zero when comparing a tree with itself (such as [TreeDist::MASTSize()]),
+#'   or matrix whose diagonal is not zero, produces an error.
+#'   A `dist` object has no diagonal, so similarities supplied in this form
+#'   cannot be detected.
 #' @param effort Integer solver tier, or `NULL` (default) to choose
 #'   automatically by `length(trees)`.  `1` = `FarFirst()` (fast, matrix-free),
 #'   `2` = `DropAdd()` (~99%-optimal, deterministic), `3` = `Grasp()`
@@ -198,6 +206,10 @@ WideSample <- function(
     stop("`dist` must be a function, a `dist` object, or a numeric matrix")
   }
 
+  if (distIsFun) {
+    dist <- .WideSampleDistance(dist, trees)
+  }
+
   dmat <- NULL
   if (distIsMatrix) {
     dmat <- as.matrix(dist)
@@ -207,6 +219,10 @@ WideSample <- function(
     if (nrow(dmat) != nTrees) {
       stop("`dist` has ", nrow(dmat), " rows but `trees` has ", nTrees,
            " trees")
+    }
+    if (any(diag(dmat) > .wideSampleZero, na.rm = TRUE)) {
+      stop("`dist` must contain distances, not similarities: ",
+           "its diagonal must be zero")
     }
   }
   matrixAvailable <- !is.null(dmat)
@@ -286,6 +302,55 @@ WideSample <- function(
   # order so the subset preserves the input ordering. A no-op for tiers 2-4,
   # which already return ascending indices.
   .SubsetMultiPhylo(trees, sort(as.integer(idx)))
+}
+
+# Largest value treated as zero, allowing for rounding error, when checking that
+# a tree's distance from itself is zero
+.wideSampleZero <- 1e-6
+
+# `NyeSimilarity()`, expressed as a distance
+.NyeDistance <- function(tree1, tree2 = NULL) {
+  TreeDist::NyeSimilarity(tree1, tree2, similarity = FALSE)
+}
+
+#' Ensure that a `dist` function returns distances
+#'
+#' [TreeDist::NyeSimilarity()] returns similarities by default, but can return
+#' distances, so is replaced with a version that does.  Any other function is
+#' checked by comparing a tree with itself, which must give zero.  The most
+#' resolved tree is used, as an unresolved tree contains no splits, so may have
+#' zero similarity to itself.
+#'
+#' The check is skipped if `dist` cannot be evaluated on so small a set of
+#' trees; any genuine problem is reported when `dist` is applied to `trees`.
+#' @return A function that returns distances; errors if `dist` returns
+#'   similarities.
+#' @keywords internal
+.WideSampleDistance <- function(dist, trees) {
+  if (identical(dist, TreeDist::NyeSimilarity)) {
+    # Return:
+    return(.NyeDistance)
+  }
+  i <- which.max(vapply(trees, function(tr) as.integer(tr[["Nnode"]]),
+                        integer(1)))
+  self <- tryCatch({
+    pair <- as.matrix(dist(trees[c(i, i)]))
+    if (identical(dim(pair), c(2L, 2L))) pair[1, 2] else NA
+  }, error = function(e) {
+    # `dist` may only support the two-argument form
+    tryCatch({
+      single <- dist(trees[[i]], trees[i])
+      if (length(single) == 1L) single[[1]] else NA
+    }, error = function(e) NA)
+  })
+  if (is.numeric(self) && !is.na(self) && self > .wideSampleZero) {
+    stop("`dist` must return distances, not similarities: ",
+         "comparing a tree with itself gave ", signif(self, 4),
+         ", not zero.  Use a distance such as ",
+         "`TreeDist::ClusteringInfoDistance`", call. = FALSE)
+  }
+  # Return:
+  dist
 }
 
 #' Choose the `WideSample()` solver tier
@@ -408,7 +473,7 @@ WideSample <- function(
     TreeDist::MatchingSplitDistance,
     TreeDist::RobinsonFoulds,
     TreeDist::InfoRobinsonFoulds,
-    TreeDist::NyeSimilarity,
+    .NyeDistance,
     TreeDist::JaccardRobinsonFoulds
   )
   # Return:
