@@ -1,5 +1,13 @@
 # To integrate into 2.0.0 notes
 
+- `JackLabels()` no longer fails when `tree` contains a single split and
+  iterations contain multiple trees, or when `jackTrees` is a single tree.
+
+- `TaxonInfluence()` returns a distance-weighted mean, rather than `NaN`, when
+  all trees in `tree` are identical.  Its documentation no longer states that
+  `tree` is used as a starting tree; this has not been the case since searches
+  moved from `Morphy()` to `MaximizeParsimony()`.
+
 - `WideSample(effort = 1)` on tree sets too large for a distance matrix
   converts the trees to splits once, rather than once per selected tree,
   when `dist` is a split-based TreeDist distance such as the default

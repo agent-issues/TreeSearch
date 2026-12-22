@@ -148,7 +148,8 @@ JackknifeTree <- function (edgeList, dataset, resampleFreq = 2 / 3,
 #' 
 #' @inheritParams TreeTools::Renumber
 #' @param jackTrees A list or `multiPhylo` object containing trees generated
-#' by [`Resample()`] or [`Jackknife()`].
+#' by [`Resample()`] or [`Jackknife()`].  A single tree of class `phylo` is
+#' treated as a single iteration.
 #' @param add Logical specifying whether to add the labels to an existing
 #' plot.
 #' @param adj,col,frame,pos,\dots Parameters to pass to `nodelabels()`.
@@ -190,7 +191,7 @@ JackknifeTree <- function (edgeList, dataset, resampleFreq = 2 / 3,
 #' # write.nexus(tree, file = filename)
 #' @template MRS
 #' @importFrom ape nodelabels
-#' @importFrom TreeTools NSplits SplitFrequency SupportColour
+#' @importFrom TreeTools SplitFrequency SupportColour
 #' @seealso
 #' Generate trees by jackknife resampling using [`Resample()`] for standard
 #' parsimony searches, or [`Jackknife()`] for custom search criteria.
@@ -200,15 +201,20 @@ JackLabels <- function(tree, jackTrees, plot = TRUE, add = FALSE, adj = 0,
                        col = NULL, frame = "none", pos = 2L,
                        showFraction = FALSE, format = "character", ...) {
   
+  if (inherits(jackTrees, "phylo")) {
+    jackTrees <- list(jackTrees)
+  }
   nJack <- length(jackTrees)
   multi <- vapply(jackTrees, inherits, TRUE, "multiPhylo")
   
   if (any(multi)) {
     jackTrees[!multi] <- lapply(jackTrees[!multi], c)
-    supports <- vapply(jackTrees, function(trees) {
+    # `cbind()`, unlike `vapply()`, returns a matrix (with its row names) even
+    # if `tree` contains a single split
+    supports <- do.call(cbind, lapply(unname(jackTrees), function(trees) {
       freq <- SplitFrequency(tree, trees)
       ifelse(freq == 0, FALSE, ifelse(freq == length(trees), TRUE, NA))
-      }, logical(NSplits(tree)))
+    }))
     numerator <- rowSums(supports, na.rm = TRUE)
     denominator <- rowSums(!is.na(supports))
     jackSupport <- structure(numerator / denominator, decisive = denominator)
