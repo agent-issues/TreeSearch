@@ -227,6 +227,7 @@ Resample <- function(dataset, tree, method = "jack", proportion = 2 / 3,
   }
 
   nReplicates <- as.integer(max(nReplicates, 1L))
+  .CheckCount(nThreads, "nThreads", note = " (0 detects the number of cores)")
   nThreads <- as.integer(nThreads)
 
   # Validate proportion for jackknife
@@ -266,6 +267,7 @@ Resample <- function(dataset, tree, method = "jack", proportion = 2 / 3,
       hsj_alpha < 0 || hsj_alpha > 1) {
     stop("`hsj_alpha` must be a single number in [0, 1].")
   }
+  .CheckXpiwe(xpiwe_r, xpiwe_max_f)
 
   # Profile parsimony: prepare data
   useProfile <- identical(concavity, "profile")

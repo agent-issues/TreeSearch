@@ -172,6 +172,13 @@
   character weights (e.g. set using `TreeTools::Reweight()`) when taxa are
   dropped from `dataset` to match a tree.  Previously, every character's weight
   was silently reset to 1.
+- `SearchControl()` fields passed directly to `MaximizeParsimony()`, for example
+  `MaximizeParsimony(dataset, poolMaxSize = 0)`, are now checked as they are in
+  `SearchControl()`, instead of reaching the search engine unchecked.
+
+- Missing or negative values of `nThreads`, `targetHits` and `maxSeconds`, and
+  values of `xpiwe_r` and `xpiwe_max_f` outside their documented ranges, now
+  give an error instead of being silently accepted.
 
 - `WideSample(effort = 1)` on tree sets too large for a distance matrix
   converts the trees to splits once, rather than once per selected tree,

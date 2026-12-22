@@ -574,3 +574,50 @@ print.SearchControl <- function(x, ...) {
   }
   invisible(x)
 }
+
+# Validators for search settings that are not `SearchControl()` fields.
+# Each throws an error attributed to the calling function's argument.
+# @param x Value to check
+# @param name Character: name of argument, for error message
+# @param min Integer: lowest permissible value
+# @param note Character: further information to append to error message
+.CheckCount <- function(x, name, min = 0L, note = "") {
+  value <- if (length(x) == 1L) {
+    suppressWarnings(as.integer(x))
+  } else {
+    NA_integer_
+  }
+  if (is.na(value) || value < min) {
+    stop("`", name, "` must be a single integer of at least ", min, note, ".",
+         call. = FALSE)
+  }
+  invisible(x)
+}
+
+# @return `x` as a double, with `Inf` replaced by `0`, the kernel's value for
+# "no limit": an infinite deadline cannot be represented as a clock duration.
+.CheckMaxSeconds <- function(x) {
+  value <- if (length(x) == 1L) {
+    suppressWarnings(as.double(x))
+  } else {
+    NA_real_
+  }
+  if (is.na(value) || value < 0) {
+    stop("`maxSeconds` must be a single non-negative number ",
+         "(0 imposes no time limit).", call. = FALSE)
+  }
+  if (is.finite(value)) value else 0
+}
+
+.CheckXpiwe <- function(xpiwe_r, xpiwe_max_f) {
+  if (!is.numeric(xpiwe_r) || length(xpiwe_r) != 1L || is.na(xpiwe_r) ||
+      xpiwe_r <= 0 || xpiwe_r > 1) {
+    stop("`xpiwe_r` must be a single number greater than 0 and at most 1.",
+         call. = FALSE)
+  }
+  if (!is.numeric(xpiwe_max_f) || length(xpiwe_max_f) != 1L ||
+      is.na(xpiwe_max_f) || xpiwe_max_f < 1) {
+    stop("`xpiwe_max_f` must be a single number of at least 1.",
+         call. = FALSE)
+  }
+}
