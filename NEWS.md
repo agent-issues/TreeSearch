@@ -9,6 +9,9 @@
   if the edges of `tree` do not form a tree. `ape::unroot()` returns such trees
   when its input is in preorder; use `TreeTools::UnrootTree()` instead.
 
+- `SuccessiveApproximations(outgroup = )` now accepts an outgroup that is not
+  monophyletic, rooting on the smallest clade that contains it.
+
 - `EasyTrees()` no longer freezes for minutes, with no message, when loading
   thousands of trees: trees are sampled from at most 512 evenly spaced trees
   in the selected range, with a notification saying so, and errors that arise
