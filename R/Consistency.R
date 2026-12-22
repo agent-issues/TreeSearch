@@ -186,7 +186,8 @@ ExpectedLength <- function(dataset, tree, nRelabel = 1000, compress = FALSE) {
         type = "USER",
         contrast = rwContrast,
         class = "phyDat")
-      ret <- median(FastCharacterLength(tree, phy))
+      # median() of an odd number of integers is an integer; keep type constant
+      ret <- as.double(median(FastCharacterLength(tree, phy)))
       treeCache[[key]] <- ret
       ret
     }

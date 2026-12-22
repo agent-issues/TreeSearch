@@ -105,6 +105,8 @@ test_that("ExpectedLength() handles a state only seen within a polymorphism", {
   expect_silent(el <- ExpectedLength(dat, tree, nRelabel = 20))
   expect_type(el, "double")
   expect_length(el, 1)
+  # An odd number of distinct relabellings must not yield an integer median
+  expect_type(ExpectedLength(dat, tree, nRelabel = 1), "double")
 })
 
 test_that("ExpectedLength() is independent of the position of `-`", {

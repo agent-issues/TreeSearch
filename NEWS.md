@@ -641,6 +641,9 @@
   later level of a `phyDat` object.  Datasets that list `-` first, such as those
   produced by `MatrixToPhyDat()`, were unaffected.
 
+- `ExpectedLength()` now always returns a double; it previously returned an
+  integer or a double at random.
+
 - `Consistency()`'s documentation now defines the consistency index the right
   way up, as minimum steps divided by observed steps; values are unchanged.
 
