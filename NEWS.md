@@ -5,6 +5,10 @@
   occur with high values of `k` (e.g. `k = 6` with 100 leaves), or with the
   default `k = 3` and several hundred leaves.
 
+- `SuccessiveApproximations(concavity = "profile")` now reports the profile
+  parsimony score of its tree, matching `TreeLength()`. It previously reported
+  an equal weights length that omitted some uninformative steps.
+
 - `WideSample(effort = 1)` on tree sets too large for a distance matrix
   converts the trees to splits once, rather than once per selected tree,
   when `dist` is a split-based TreeDist distance such as the default

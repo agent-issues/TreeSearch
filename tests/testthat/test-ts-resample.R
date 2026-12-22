@@ -307,3 +307,18 @@ test_that("SuccessiveApproximations() warns that `suboptimal` has no effect", {
   expect_length(result, 1)
   expect_no_warning(Search())
 })
+
+test_that("SuccessiveApproximations() reports profile parsimony score", {
+  tree <- TreeTools::BalancedTree(12)
+  set.seed(4806)
+  # Includes singletons and ambiguous tokens, which profile preparation removes
+  tokens <- matrix(sample(c(0:2, "?"), 12 * 15, TRUE, c(4, 4, 1, 1)), 12,
+                   dimnames = list(TreeTools::TipLabels(tree), NULL))
+  dataset <- TreeTools::MatrixToPhyDat(tokens)
+  result <- SuccessiveApproximations(
+    tree, dataset, concavity = "profile", maxSuccIter = 3, ratchetHits = 2,
+    searchHits = 1, ratchetIter = 500, outgroup = "t3")
+  expected <- TreeLength(result[[1]], dataset, concavity = "profile")
+  expect_equal(attr(result, "score"), expected)
+  expect_equal(attr(result[[1]], "score"), expected)
+})
