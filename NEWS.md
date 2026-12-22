@@ -10,6 +10,13 @@
   in the selected range, with a notification saying so, and errors that arise
   while processing loaded trees are now shown instead of ending the session.
 
+- `EasyTrees()` saves the tree shown on screen. "Save plot" as Newick or Nexus
+  could write a previously viewed tree instead, when returning to a plot that
+  had already been drawn.
+
+- "Never drop" in `EasyTrees()` no longer removes additional taxa from the
+  consensus: protected taxa were left out of the number of taxa to show.
+
 - C++ code no longer executes the x86 POPCNT instruction on CPUs that lack
   it, which crashed R with "illegal operation" on some virtual machines
   (ms609/TreeTools#287). Requires TreeTools > 2.4.1.

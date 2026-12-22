@@ -38,7 +38,7 @@
 #
 # Returns:
 #   MainPlot, RCode, UpdateKeepNTipsRange,
-#   UpdateDroppedTaxaDisplay, UpdateOutgroupInput
+#   UpdateDroppedTaxaDisplay, UpdateOutgroupInput, DisplayedTree
 
 # ---------------------------------------------------------------------------
 # UI — returns named list for scattered placement in ui.R
@@ -303,10 +303,14 @@ consensus_server <- function(id, r,
       Rogues()$taxon[-1]
     })
 
+    # Number of tips to retain, including those that must never be dropped.
+    # Rogues() omits `neverDrop` tips, so these must be added to its count.
     nNonRogues <- reactive({
       LogMsg("nNonRogues()")
-      on.exit(LogMsg("nNonRogues: ", nrow(Rogues()) - which.max(Rogues()$IC)))
-      nrow(Rogues()) - which.max(Rogues()$IC)
+      nKept <- nrow(Rogues()) - which.max(Rogues()$IC) +
+        length(input$neverDrop)
+      LogMsg("nNonRogues: ", nKept)
+      nKept
     })
 
     TipCols <- reactive(stableCol())
@@ -363,27 +367,27 @@ consensus_server <- function(id, r,
     concordance <- bindCache(reactive({
       LogMsg("concordance()")
       if (input$concordance %in% c("qc", "mcc", "spc", "clc", "phc") &&
-          !setequal(TipLabels(r$plottedTree), names(r$dataset))) {
+          !setequal(TipLabels(DisplayedTree()), names(r$dataset))) {
         return(NULL)
       }
       switch(input$concordance,
-             "p"   = SplitFrequency(r$plottedTree, r$trees) / length(r$trees),
-             "qc"  = QuartetConcordance(r$plottedTree, r$dataset),
-             "mcc" = MutualClusteringConcordance(r$plottedTree, r$dataset),
-             "spc" = SharedPhylogeneticConcordance(r$plottedTree, r$dataset),
-             "clc" = ClusteringConcordance(r$plottedTree, r$dataset),
-             "phc" = PhylogeneticConcordance(r$plottedTree, r$dataset),
+             "p"   = SplitFrequency(DisplayedTree(), r$trees) / length(r$trees),
+             "qc"  = QuartetConcordance(DisplayedTree(), r$dataset),
+             "mcc" = MutualClusteringConcordance(DisplayedTree(), r$dataset),
+             "spc" = SharedPhylogeneticConcordance(DisplayedTree(), r$dataset),
+             "clc" = ClusteringConcordance(DisplayedTree(), r$dataset),
+             "phc" = PhylogeneticConcordance(DisplayedTree(), r$dataset),
              NULL
       )
-    }), r$plottedTree, r$treeHash, r$dataHash, input$concordance)
+    }), DisplayedTree(), r$treeHash, r$dataHash, input$concordance)
 
     LabelConcordance <- \() {
       LogMsg("LabelConcordance()")
       if (input$concordance != "none" &&
-          inherits(r$plottedTree, "phylo")) {
+          inherits(DisplayedTree(), "phylo")) {
         conc <- concordance()
         if (is.null(conc)) return(invisible())
-        LabelSplits(r$plottedTree, signif(conc, 3),
+        LabelSplits(DisplayedTree(), signif(conc, 3),
                     col = SupportColor(conc),
                     frame = "none", pos = 3L)
       }
@@ -454,6 +458,81 @@ consensus_server <- function(id, r,
       LogSortEdges("plottedTree")
     }
 
+    # Position of this tip is marked on the consensus tree; NULL if none
+    MarkedTip <- reactive({
+      if (length(DroppedTips()) &&
+          length(input$excludedTip) &&
+          nchar(input$excludedTip) &&
+          input$excludedTip %in% tipLabels()) {
+        input$excludedTip
+      }
+    })
+
+    ReducedConsensus <- function(trees) {
+      cons <- ConsensusWithout(trees, DroppedTips(), p = consP())
+      cons <- UserRoot(cons)
+      if (unitEdge()) {
+        cons$edge.length <- rep.int(1, dim(cons$edge)[1])
+      }
+      SortEdges(cons)
+    }
+
+    MarkedConsensus <- function(plot) {
+      exclude <- setdiff(DroppedTips(), MarkedTip())
+      consTrees <- if (length(exclude)) {
+        lapply(r$trees, DropTip, exclude)
+      } else {
+        r$trees
+      }
+      TreeTools::RoguePlot(
+        consTrees,
+        MarkedTip(),
+        p = consP(),
+        plot = plot,
+        edgeLength = 1,
+        outgroupTips = r$outgroup,
+        tip.color = TipCols()[intersect(consTrees[[1]]$tip.label, KeptTips())]
+      )$cons
+    }
+
+    ConsensusTree <- reactive({
+      if (is.null(MarkedTip())) {
+        ReducedConsensus(r$trees)
+      } else {
+        MarkedConsensus(plot = FALSE)
+      }
+    })
+
+    # One tree per cluster, or a single tree if there is no cluster structure
+    ClusterConsensus <- reactive({
+      cl <- clusterings()
+      if (cl$sil > silThreshold()) {
+        structure(
+          lapply(seq_len(cl$n), function(i) {
+            ReducedConsensus(r$trees[cl$cluster == i])
+          }),
+          class = "multiPhylo"
+        )
+      } else {
+        ReducedConsensus(r$trees)
+      }
+    })
+
+    # Tree(s) depicted in the current plot.
+    # Must not be recorded as a side effect of plotting: renderCachedPlot()
+    # does not run the plotting code when it finds the plot in its cache.
+    DisplayedTree <- reactive({
+      if (AnyTrees()) {
+        switch(
+          plotFormat(),
+          "cons" = ConsensusTree(),
+          "clus" = ClusterConsensus(),
+          "ind"  = PlottedTree(),
+          NULL
+        )
+      }
+    })
+
     ############################################################################
     # Consensus plot
     ############################################################################
@@ -463,47 +542,14 @@ consensus_server <- function(id, r,
       on.exit(LogMsg("/ConsensusPlot()"))
 
       par(mar = rep(0, 4), cex = 0.9)
-      kept <- KeptTips()
-      dropped <- DroppedTips()
-
-      if (length(dropped) &&
-          length(input$excludedTip) &&
-          nchar(input$excludedTip) &&
-          input$excludedTip %in% tipLabels()) {
-
-        if (length(setdiff(dropped, input$excludedTip))) {
-          consTrees <- lapply(r$trees, DropTip,
-                              setdiff(dropped, input$excludedTip))
-        } else {
-          consTrees <- r$trees
-        }
-
-        plotted <- TreeTools::RoguePlot(
-          consTrees,
-          input$excludedTip,
-          p = consP(),
-          edgeLength = 1,
-          outgroupTips = r$outgroup,
-          tip.color = TipCols()[intersect(consTrees[[1]]$tip.label, kept)]
-        )
-        r$plottedTree <- plotted$cons
-
-        LabelConcordance()
+      if (is.null(MarkedTip())) {
+        cons <- ConsensusTree()
+        plot(cons,
+             tip.color = TipCols()[intersect(cons$tip.label, KeptTips())])
       } else {
-        without <- intersect(dropped, tipLabels())
-        cons <- ConsensusWithout(r$trees, without, p = consP())
-        cons <- UserRoot(cons)
-
-        if (unitEdge()) {
-          cons$edge.length <- rep.int(1, dim(cons$edge)[1])
-        }
-        cons <- SortEdges(cons)
-
-        r$plottedTree <- cons
-        plot(r$plottedTree,
-             tip.color = TipCols()[intersect(cons$tip.label, kept)])
-        LabelConcordance()
+        MarkedConsensus(plot = TRUE)
       }
+      LabelConcordance()
     }
 
     LogConsensusPlot <- function() {
@@ -607,7 +653,7 @@ consensus_server <- function(id, r,
       if (whichTree() > 0) {
         LogMsg("Plotting PlottedTree(", whichTree(), ", ", n, ")")
       }
-      r$plottedTree <- PlottedTree()
+      plottedTree <- PlottedTree()
       if (length(n) && n > 0L) {
         pc <- tryCatch({
           extraLen <- PolEscVal()
@@ -619,12 +665,12 @@ consensus_server <- function(id, r,
             "black"
           } else {
             hcl.colors(256, "inferno")[
-              (192 * extraLenPos[r$plottedTree$tip.label] / max(extraLenPos)) + 1
+              (192 * extraLenPos[plottedTree$tip.label] / max(extraLenPos)) + 1
             ]
           }
           PlotCharacter(
             if (whichTree() > 0) {
-              MakeTreeBinary(r$plottedTree)
+              MakeTreeBinary(plottedTree)
             } else {
               lapply(r$trees, function(t) MakeTreeBinary(UserRoot(t)))
             },
@@ -667,7 +713,7 @@ consensus_server <- function(id, r,
 
         LabelConcordance()
       } else {
-        plot(r$plottedTree, tip.color = TipCols()[r$plottedTree$tip.label])
+        plot(plottedTree, tip.color = TipCols()[plottedTree$tip.label])
         TipColLegend()
       }
     }
@@ -761,39 +807,21 @@ consensus_server <- function(id, r,
 
       cl <- clusterings()
 
-      kept <- KeptTips()
-      dropped <- if (length(kept) > 1) {
-        setdiff(TipLabels(r$trees[[1]]), kept)
-      } else {
-        character(0)
-      }
       par(mar = c(0.2, 0, 0.2, 0), xpd = NA)
       if (cl$sil > silThreshold()) {
         nRow <- ceiling(cl$n / 3)
-        r$plottedTree <- vector("list", cl$n)
         par(mfrow = c(nRow, ceiling(cl$n / nRow)))
 
-        # Phase 1: compute all cluster consensus trees
-        all_cons <- vector("list", cl$n)
-        for (i in seq_len(cl$n)) {
-          cons <- ConsensusWithout(r$trees[cl$cluster == i], dropped,
-                                   p = consP())
-          cons <- UserRoot(cons)
-          if (unitEdge()) {
-            cons$edge.length <- rep.int(1, dim(cons$edge)[1])
-          }
-          all_cons[[i]] <- SortEdges(cons)
-        }
+        all_cons <- ClusterConsensus()
         all_splits <- lapply(all_cons, as.Splits)
 
-        # Phase 2: plot with uniqueness-based edge coloring
+        # Plot with uniqueness-based edge coloring
         for (i in seq_len(cl$n)) {
           col <- palettes[[min(length(palettes), cl$n)]][i]
           PutTree(r$trees)
           PutData(cl$cluster)
 
           cons <- all_cons[[i]]
-          r$plottedTree[[i]] <- cons
           edge_col <- ClusterEdgeCols(cons, col, all_splits, i)
           plot(cons, edge.width = 2, font = 3, cex = 0.83,
                edge.color = edge_col, tip.color = TipCols()[cons$tip.label])
@@ -803,13 +831,7 @@ consensus_server <- function(id, r,
         }
       } else {
         PutTree(r$trees)
-        cons <- ConsensusWithout(r$trees, dropped, p = consP())
-        cons <- UserRoot(cons)
-        if (unitEdge()) {
-          cons$edge.length <- rep.int(1, dim(cons$edge)[1])
-        }
-        cons <- SortEdges(cons)
-        r$plottedTree <- cons
+        cons <- ClusterConsensus()
         plot(cons, edge.width = 2, font = 3, cex = 0.83,
              edge.color = palettes[[1]],
              tip.color = TipCols()[cons$tip.label])
@@ -1443,7 +1465,8 @@ consensus_server <- function(id, r,
       RCode                    = RCode,
       UpdateKeepNTipsRange     = UpdateKeepNTipsRange,
       UpdateDroppedTaxaDisplay = UpdateDroppedTaxaDisplay,
-      UpdateOutgroupInput      = UpdateOutgroupInput
+      UpdateOutgroupInput      = UpdateOutgroupInput,
+      DisplayedTree            = DisplayedTree
     )
   })
 }
