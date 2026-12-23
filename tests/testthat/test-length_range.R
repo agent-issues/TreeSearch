@@ -183,3 +183,88 @@ test_that("MaximumLength() works with Vinther2008 dataset", {
   expect_true(is.numeric(result))
   expect_true(all(result >= 0))
 })
+
+# Shortest and longest length of each character on any rooted binary tree
+.LengthRange <- function(dataset) {
+  nTip <- length(dataset)
+  # Rooted trees on n leaves correspond to unrooted trees on n + 1 leaves
+  lengths <- vapply(seq_len(TreeTools::NRooted(nTip)) - 1, function(i) {
+    tree <- ape::as.phylo(i, nTip + 1, c("root", names(dataset)))
+    CharacterLength(TreeTools::DropTip(tree, "root"), dataset, compress = TRUE)
+  }, double(attr(dataset, "nr")))
+  dim(lengths) <- c(attr(dataset, "nr"), length(lengths) / attr(dataset, "nr"))
+  list(min = apply(lengths, 1, min), max = apply(lengths, 1, max))
+}
+
+# Every combination of `nTip` of the specified tokens
+.AllCharacters <- function(tokens, nTip) {
+  i <- combn(length(tokens) + nTip - 1, nTip) - (seq_len(nTip) - 1)
+  TreeTools::MatrixToPhyDat(matrix(
+    tokens[i], nTip, dimnames = list(paste0("t", seq_len(nTip)), NULL)))
+}
+
+test_that("Lengths match exhaustive search with ambiguous applicability", {
+  dataset <- .AllCharacters(c("0", "1", "2", "-", "?", "{-0}", "{-1}", "{01}",
+                              "{-01}"), 5)
+  range <- .LengthRange(dataset)
+  expect_equal(MinimumLength(dataset, compress = TRUE), range[["min"]])
+  expect_equal(MaximumLength(dataset, compress = TRUE), range[["max"]])
+})
+
+test_that("Lengths match exhaustive search with overlapping polymorphisms", {
+  dataset <- .AllCharacters(c("0", "3", "{01}", "{12}", "{02}", "{13}", "{012}",
+                              "?"), 5)
+  range <- .LengthRange(dataset)
+  expect_equal(MinimumLength(dataset, compress = TRUE), range[["min"]])
+  expect_equal(MaximumLength(dataset, compress = TRUE), range[["max"]])
+})
+
+test_that("MinimumLength() finds smallest set of states", {
+  # Every token contains state 0 or state 3
+  expect_equal(MinimumLength("{23}{012}{23}{04}{13}{134}"), 1)
+  # e.g. states 1 and 2
+  expect_equal(MinimumLength("{014}{234}{0235}{15}"), 1)
+  
+  # Compare with exhaustive search of all sets of six states
+  sets <- 1:63
+  setSize <- vapply(sets, function(s) sum(intToBits(s) != 00), 1)
+  set.seed(1)
+  for (i in 1:100) {
+    tokens <- sample(sets[setSize < 4], 8, replace = TRUE)
+    hitsAll <- colSums(outer(tokens, sets, bitwAnd) == 0) == 0
+    expect_equal(MinimumLength(tokens), min(setSize[hitsAll]) - 1)
+  }
+  
+  # Search is abandoned when it cannot improve on the best set known
+  manyStates <- vapply(1:60, function(i) sum(2 ^ sample(0:15, 3)), 1)
+  expect_lte(MinimumLength(manyStates), 15)
+})
+
+test_that("MaximumLength() is an upper bound where not exact", {
+  # Two regions, or one region with a step, but not both
+  dataset <- TreeTools::StringToPhyDat("{01}{12}{02}---", paste0("t", 1:6))
+  expect_equal(.LengthRange(dataset)[["max"]], 1)
+  expect_equal(MaximumLength(dataset), 2)
+})
+
+test_that("MaximumLength() does not treat missing data as inapplicable", {
+  expect_equal(MaximumLength("?00---00"), MaximumLength("00---00"))
+  expect_equal(MaximumLength("?00---00"), 1)
+  expect_equal(MaximumLength("-????"), 0)
+  expect_equal(MaximumLength("-{-0}{-1}{-1}"), 0)
+})
+
+test_that("Implied weights and consistency handle ambiguous minima", {
+  tree <- TreeTools::PectinateTree(paste0("t", 1:5))
+  dataset <- TreeTools::StringToPhyDat("{-0}{-0}{-1}{-1}-", TipLabels(tree))
+  expect_equal(MinimumLength(dataset), 0)
+  expect_equal(TreeLength(tree, dataset, concavity = 10), 0)
+  expect_equal(TreeLength(list(tree), dataset, concavity = 10), 0)
+  
+  tree <- ape::read.tree(text = "((t1, (t3, (t5, t6))), (t2, t4));")
+  dataset <- TreeTools::StringToPhyDat("{23}{012}{23}{04}{13}{134}",
+                                       paste0("t", 1:6))
+  expect_equal(CharacterLength(tree, dataset), 1)
+  expect_equal(TreeLength(tree, dataset, concavity = 10), 0)
+  expect_equal(Consistency(dataset, tree)[, "ci"], c(ci = 1))
+})
