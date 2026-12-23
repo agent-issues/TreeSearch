@@ -80,6 +80,11 @@ The HSJ and x-transformation methods require a character hierarchy
 specification via the `CharacterHierarchy` class;
 see `vignette("inapplicable")` for details.
 
+Each hierarchy block is scored as a unit, and its score is multiplied by the
+weight that its characters share; weights may not differ within a block.
+When resampling, a block or an ordinary character that is sampled retains its
+weight.
+
 HSJ scoring correctly identifies the controlling primary's absence,
 presence, and any partial ambiguity (e.g. `?`), regardless of the arbitrary
 internal order in which a dataset's observed character-state tokens happen

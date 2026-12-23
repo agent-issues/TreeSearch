@@ -1754,29 +1754,30 @@ MaximizeParsimony <- function(
   hsjArgs <- list()
   useHSJ <- !is.null(hierarchy) && identical(inapplicable, "hsj")
   if (useHSJ) {
-    hsjArgs$hierarchyBlocks <- .HierarchyToBlocks(hierarchy)
+    # Weight for Fitch scoring excludes hierarchy characters, whose weight is
+    # instead applied to their block
+    hierarchyWeights <- .HierarchyWeights(dataset, hierarchy)
+    weight <- hierarchyWeights[["free"]]
+    hsjArgs$hierarchyBlocks <- .HierarchyToBlocks(hierarchy,
+                                                  hierarchyWeights[["block"]])
     hsjArgs$hsjTipLabels <- .BuildTipLabels(dataset)
     hsjArgs$hsjAlpha <- as.double(hsj_alpha)
     # 0-based STATE (levels) index of the primary's "absent" state (depends on
     # level ordering, so computed from the data rather than hard-coded; the
     # C++ kernel translates tip token labels into this same index space).
     hsjArgs$hsjAbsentState <- .HSJAbsentState(dataset)
-
-    # Adjust weights: subtract hierarchy characters so Fitch scores non-hierarchy
-    adj_weight <- .NonHierarchyWeights(dataset, hierarchy)
-    weight <- as.integer(adj_weight)
   }
 
   # --- Xform: recode hierarchy into step-matrix characters ---
   xformArgs <- list()
   useXform <- !is.null(hierarchy) && identical(inapplicable, "xform")
   if (useXform) {
+    # As for HSJ, hierarchy characters' weight is applied to their block
+    hierarchyWeights <- .HierarchyWeights(dataset, hierarchy)
+    weight <- hierarchyWeights[["free"]]
     recoded <- RecodeHierarchy(dataset, hierarchy)
-    xformArgs$xformChars <- recoded$sankoff_chars
-
-    # Adjust weights: subtract hierarchy characters so Fitch scores non-hierarchy
-    adj_weight <- .NonHierarchyWeights(dataset, hierarchy)
-    weight <- as.integer(adj_weight)
+    xformArgs$xformChars <- .WeightSankoffChars(recoded$sankoff_chars,
+                                                hierarchyWeights[["block"]])
   }
 
   # --- IW: compute minimum step counts per character ---
@@ -1966,8 +1967,12 @@ MaximizeParsimony <- function(
   # Doing it affordably needs an all-rootings up-down DP, which is its own piece
   # of work (Option 4), not a line in a reporting fix.
   # See dev/plans/2026-07-29-t374b-xform-rooting-policy.md (Option 3).
+  #
+  # Where every block has zero weight, no step matrix contributes to the score,
+  # so `best_score` does not depend on the rooting.  Nor can the trees be
+  # rescored, as the collapse above may then have contracted some of their edges.
   bestScore <- result$best_score
-  if (useXform && length(outTrees) > 0L) {
+  if (length(xformArgs$xformChars) > 0L && length(outTrees) > 0L) {
     canonicalScores <- TreeLength(
       structure(outTrees, class = "multiPhylo"),
       dataset, inapplicable = "xform", hierarchy = hierarchy

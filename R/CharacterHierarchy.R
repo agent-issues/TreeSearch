@@ -12,10 +12,19 @@
 #' characters, and is passed to [`MaximizeParsimony()`] via the `hierarchy`
 #' argument.
 #'
+#' @section Character weights:
+#' A controlling character and all the characters that depend on it (directly or
+#' indirectly) are scored as a single block, whose score is multiplied by the
+#' weight of its characters.  All characters in a block must therefore have the
+#' same weight in `attr(dataset, "weight")`; a weight of zero excludes the block.
+#' Where several characters share a pattern, the weight of that pattern is
+#' divided equally between them.
+#'
 #' @param ... Named arguments where each name is the index of a controlling
 #'   character (coerced to integer) and each value is an integer vector of
 #'   the character indices it controls.  Use nested [`list()`]s for deeper
-#'   hierarchies (see Examples).
+#'   hierarchies (see Examples).  Nested hierarchies can be constructed, but are
+#'   not yet supported by scoring and search functions, which will give an error.
 #'
 #' @return An object of class `"CharacterHierarchy"`.
 #'
@@ -52,16 +61,40 @@ CharacterHierarchy <- function(...) {
     stop("Every element of `...` must be named with the controlling ",
          "character index.")
   }
-  controllingIndices <- suppressWarnings(as.integer(names(args)))
-  if (anyNA(controllingIndices)) {
-    stop("Controlling character names must be integer indices.")
-  }
+  controllingIndices <- .CharacterIndex(
+    names(args), "Controlling character names must be integer indices"
+  )
 
   lapply(seq_along(args), function(i) {
     ctrl <- controllingIndices[i]
     val <- args[[i]]
     .ParseOneBlock(ctrl, val)
   })
+}
+
+# Convert `x` to integer character indices, with an error (rather than silent
+# truncation) if any entry is not a whole number.
+.CharacterIndex <- function(
+    x, message = "Dependent characters must be specified by integer indices") {
+  index <- suppressWarnings(as.numeric(x))
+  bad <- is.na(index) | index != trunc(index) |
+    abs(index) > .Machine[["integer.max"]]
+  if (any(bad)) {
+    stop(message, "; got ", paste0("'", x[bad], "'", collapse = ", "), ".",
+         call. = FALSE)
+  }
+  as.integer(index)
+}
+
+# Error if any character occurs more than once within a block.
+.CheckBlockRepeats <- function(ctrl, dependents) {
+  indices <- c(ctrl, dependents)
+  if (anyDuplicated(indices)) {
+    stop("Character(s) ",
+         paste(unique(indices[duplicated(indices)]), collapse = ", "),
+         " repeated within the block controlled by character ", ctrl, ".",
+         call. = FALSE)
+  }
 }
 
 # Parse a single controlling-character block.
@@ -72,9 +105,11 @@ CharacterHierarchy <- function(...) {
 .ParseOneBlock <- function(ctrl, val) {
   if (is.numeric(val) && is.null(names(val))) {
     # Simple case: vector of dependent indices
+    dependents <- .CharacterIndex(val)
+    .CheckBlockRepeats(ctrl, dependents)
     return(list(
       controlling = as.integer(ctrl),
-      dependents = as.integer(val),
+      dependents = dependents,
       children = list()
     ))
   }
@@ -82,36 +117,41 @@ CharacterHierarchy <- function(...) {
     nms <- names(val)
     if (is.null(nms)) nms <- rep("", length(val))
     dependents <- integer(0)
+    subControllers <- integer(0)
     children <- list()
     for (j in seq_along(val)) {
       if (nms[j] == "") {
         # Unnamed: a dependent character index
-        dependents <- c(dependents, as.integer(val[[j]]))
+        dependents <- c(dependents, .CharacterIndex(val[[j]]))
       } else {
         # Named: a sub-hierarchy
-        subCtrl <- suppressWarnings(as.integer(nms[j]))
-        if (is.na(subCtrl)) {
-          stop("Sub-hierarchy names must be integer character indices, got '",
-               nms[j], "'.")
-        }
-        # The sub-controlling character is also a dependent of this block
-        dependents <- c(dependents, subCtrl)
+        subCtrl <- .CharacterIndex(
+          nms[j], "Sub-hierarchy names must be integer character indices"
+        )
+        subControllers <- c(subControllers, subCtrl)
         children <- c(children, list(.ParseOneBlock(subCtrl, val[[j]])))
       }
     }
+    # Check explicit dependents and sub-controllers separately, as a character
+    # may legitimately be listed once as each
+    .CheckBlockRepeats(ctrl, dependents)
+    .CheckBlockRepeats(ctrl, subControllers)
     return(list(
       controlling = as.integer(ctrl),
+      # Sub-controlling characters are also dependents of this block.
       # A sub-controller may also be listed as an explicit dependent (e.g.
       # `list(2, 3, 4, 5, "3" = 9:10)`); keep it once so ValidateHierarchy()
       # does not flag it as appearing in multiple blocks.
-      dependents = unique(dependents),
+      dependents = unique(c(dependents, subControllers)),
       children = children
     ))
   }
-  # Scalar
+  # Other vectors, e.g. named or character
+  dependents <- .CharacterIndex(val)
+  .CheckBlockRepeats(ctrl, dependents)
   list(
     controlling = as.integer(ctrl),
-    dependents = as.integer(val),
+    dependents = dependents,
     children = list()
   )
 }
@@ -183,9 +223,17 @@ ValidateHierarchy <- function(hierarchy, dataset) {
 
   claimed <- integer(0)
 
-  .ValidateBlock <- function(node, depth = 1L) {
+  .ValidateBlock <- function(node) {
     ctrl <- node$controlling
     deps <- node$dependents
+
+    # Scoring nested blocks independently would count a change in a
+    # sub-controlling character twice
+    if (length(node$children) > 0L) {
+      stop("Nested hierarchies are not yet supported: character ",
+           node$children[[1]]$controlling, " is controlled by character ",
+           ctrl, " but controls further characters.", call. = FALSE)
+    }
 
     # Check indices exist
     allIdx <- c(ctrl, deps)
@@ -196,6 +244,9 @@ ValidateHierarchy <- function(hierarchy, dataset) {
         paste(bad, collapse = ", "), nChar
       ))
     }
+
+    # Check for repeats within this block
+    .CheckBlockRepeats(ctrl, deps)
 
     # Check no double-claiming
     overlap <- intersect(allIdx, claimed)
@@ -234,11 +285,6 @@ ValidateHierarchy <- function(hierarchy, dataset) {
           ))
         }
       }
-    }
-
-    # Recurse into children
-    for (child in node$children) {
-      .ValidateBlock(child, depth + 1L)
     }
   }
 
@@ -437,39 +483,112 @@ HierarchyControlling <- function(hierarchy) {
 
 
 # Convert a CharacterHierarchy into a flat list of hierarchy blocks for the C++
-# ts_hsj_score() bridge.  Each block is a list with `primary` (0-based) and
-# `secondaries` (0-based integer vector).
-.HierarchyToBlocks <- function(hierarchy) {
-  .FlattenBlock <- function(node) {
+# ts_hsj_score() bridge.  Each block is a list with `primary` (0-based),
+# `secondaries` (0-based integer vector) and `weight` (multiplier applied to the
+# block's score).  `blockWeights` gives one weight per top-level block, inherited
+# by the blocks nested within it; blocks with zero weight are omitted.
+.HierarchyToBlocks <- function(hierarchy,
+                               blockWeights = rep(1, length(hierarchy))) {
+  .FlattenBlock <- function(node, weight) {
     block <- list(
       primary = node$controlling - 1L,
-      secondaries = node$dependents - 1L
+      secondaries = node$dependents - 1L,
+      weight = as.double(weight)
     )
-    childBlocks <- lapply(node$children, .FlattenBlock)
+    childBlocks <- lapply(node$children, .FlattenBlock, weight)
     c(list(block), unlist(childBlocks, recursive = FALSE))
   }
-  unlist(lapply(hierarchy, .FlattenBlock), recursive = FALSE)
+  keep <- blockWeights > 0
+  blocks <- unlist(Map(.FlattenBlock, unclass(hierarchy)[keep],
+                       blockWeights[keep]),
+                   recursive = FALSE)
+  if (is.null(blocks)) list() else unname(blocks)
 }
 
 
-# Compute non-hierarchy pattern weights: given a phyDat dataset and a
-# CharacterHierarchy, return the integer weight vector (same length as
-# attr(dataset, "weight")) with hierarchy characters' contributions subtracted.
+# Apply block weights to the step-matrix characters from RecodeHierarchy(),
+# which correspond one-to-one with top-level blocks.  Scaling a cost matrix
+# scales the character's length; characters with zero weight are omitted.
+.WeightSankoffChars <- function(sankoffChars, blockWeights) {
+  keep <- blockWeights > 0
+  Map(function(ch, weight) {
+    ch$cost_matrix <- ch$cost_matrix * weight
+    ch
+  }, sankoffChars[keep], blockWeights[keep])
+}
+
+
+# All characters in a top-level hierarchy block, including nested dependents.
+.BlockChars <- function(node) {
+  unique(c(node$controlling, node$dependents,
+           unlist(lapply(node$children, .BlockChars))))
+}
+
+
+# Partition character weights between ordinary characters and hierarchy blocks.
+#
+# `attr(dataset, "weight")` holds the total weight of each *pattern*, which is
+# shared equally between the characters that exhibit that pattern.
+#
+# A block is scored as a unit, so has a single weight: that shared by all of its
+# characters.  How to weight a block whose characters differ in weight is not
+# defined, so this is an error.
+#
+# Returns a list with:
+#   char: weight of each original character
+#   free: weight of each pattern, counting only non-hierarchy characters
+#   block: weight of each top-level block
+# These are unscaled, and may be fractional.
+.PartitionWeights <- function(dataset, hierarchy) {
+  weight <- attr(dataset, "weight")
+  index <- attr(dataset, "index")
+  .ScaleWeight(weight) # Error if weights are invalid
+
+  nChar <- tabulate(index, length(weight))
+  charWeight <- (weight / nChar)[index]
+
+  blockChars <- lapply(hierarchy, .BlockChars)
+  blockWeight <- vapply(blockChars, function(chars) {
+    w <- charWeight[chars]
+    if (diff(range(w)) > sqrt(.Machine$double.eps) * max(w)) {
+      stop("Characters in a hierarchy block must have equal weights; ",
+           "characters ", paste(chars, collapse = ", "), " have weights ",
+           paste(signif(w, 4), collapse = ", "), ".", call. = FALSE)
+    }
+    w[[1]]
+  }, double(1))
+
+  nHierarchy <- tabulate(index[unlist(blockChars)], length(weight))
+  free <- ifelse(nHierarchy == 0L, weight,
+                 weight * (nChar - nHierarchy) / nChar)
+
+  list(char = charWeight, free = free, block = blockWeight)
+}
+
+
+# Express the weights of ordinary characters and hierarchy blocks on a common
+# integer scale: if any is fractional, all are multiplied by the same factor.
+# `free` and `block` are as returned by .PartitionWeights().
+.ScaleHierarchyWeights <- function(free, block) {
+  scaled <- .ScaleWeight(c(free, block))
+  isFree <- seq_along(scaled) <= length(free)
+  list(free = scaled[isFree], block = scaled[!isFree])
+}
+
+
+# Weights for scoring `dataset` under `hierarchy`: a list with integer entries
+# `free` (one per pattern, excluding the contribution of hierarchy characters)
+# and `block` (one per top-level block).
+.HierarchyWeights <- function(dataset, hierarchy) {
+  weights <- .PartitionWeights(dataset, hierarchy)
+  .ScaleHierarchyWeights(weights[["free"]], weights[["block"]])
+}
+
+
+# Pattern weights for the ordinary (Fitch) part of a hierarchical score.
 # Patterns appearing only in hierarchy characters end up with weight 0.
 .NonHierarchyWeights <- function(dataset, hierarchy) {
-  w <- attr(dataset, "weight")
-  idx <- attr(dataset, "index")
-  hChars <- HierarchyChars(hierarchy)
-
-  adjusted <- as.integer(w)
-  for (ci in hChars) {
-    if (ci < 1L || ci > length(idx)) next
-    pat <- idx[ci]
-    if (pat >= 1L && pat <= length(adjusted) && adjusted[pat] > 0L) {
-      adjusted[pat] <- adjusted[pat] - 1L
-    }
-  }
-  adjusted
+  .HierarchyWeights(dataset, hierarchy)[["free"]]
 }
 
 
@@ -478,64 +597,59 @@ HierarchyControlling <- function(hierarchy) {
 # Instead of treating every character independently, groups characters into
 # resampling units: each non-hierarchy character is one unit, and each
 # top-level hierarchy block (primary + all dependents, recursively) is one
-# unit.  Jackknife or bootstrap operates on these units.
+# unit.  Jackknife or bootstrap operates on these units.  A unit retains its
+# weight when sampled; units with zero weight are excluded from sampling.
 #
 # Returns a list with:
 #   nonHierarchyWeights: pattern weights for Fitch scoring (non-hierarchy
 #     chars only, reflecting which free chars were sampled)
+#   blockWeights: weight of each top-level block when sampled once, on the same
+#     scale as nonHierarchyWeights
 #   blockCounts: integer vector (length = number of top-level blocks)
 #     giving how many times each block was sampled (0/1 for jackknife,
 #     0+ for bootstrap)
 .HierarchicalResampleWeights <- function(dataset, hierarchy, bootstrap,
                                          proportion) {
   idx <- attr(dataset, "index")
-  nPatterns <- length(attr(dataset, "weight"))
-  nChars <- length(idx)
+  weights <- .PartitionWeights(dataset, hierarchy)
+  blockWeight <- weights[["block"]]
+  nBlocks <- length(blockWeight)
 
-  # Collect chars per top-level block (includes nested dependents)
-  .CollectAll <- function(node) {
-    c(node$controlling, node$dependents,
-      unlist(lapply(node$children, .CollectAll)))
-  }
-  nBlocks <- length(hierarchy)
-  blockChars <- lapply(hierarchy, function(node) unique(.CollectAll(node)))
-  hCharsSet <- unique(unlist(blockChars))
-
-  freeChars <- setdiff(seq_len(nChars), hCharsSet)
+  freeChars <- setdiff(seq_along(idx), HierarchyChars(hierarchy))
+  freeChars <- freeChars[weights[["char"]][freeChars] > 0]
+  activeBlocks <- which(blockWeight > 0)
   nFree <- length(freeChars)
-  nUnits <- nFree + nBlocks
+  nUnits <- nFree + length(activeBlocks)
+  # Use one scale for every replicate
+  scaled <- .ScaleHierarchyWeights(weights[["char"]][freeChars], blockWeight)
 
+  blockCounts <- integer(nBlocks)
   if (nUnits < 2L) {
     # Degenerate: can't jackknife with < 2 units
-    return(list(
-      nonHierarchyWeights = .NonHierarchyWeights(dataset, hierarchy),
-      blockCounts = rep(1L, nBlocks)
-    ))
-  }
-
-  if (bootstrap) {
-    sampled <- sample.int(nUnits, nUnits, replace = TRUE)
+    unitCounts <- rep(1L, nUnits)
   } else {
-    nKeep <- max(1L, ceiling(proportion * nUnits))
-    nKeep <- min(nKeep, nUnits - 1L)
-    sampled <- sample.int(nUnits, nKeep, replace = FALSE)
+    sampled <- if (bootstrap) {
+      sample.int(nUnits, nUnits, replace = TRUE)
+    } else {
+      nKeep <- max(1L, ceiling(proportion * nUnits))
+      nKeep <- min(nKeep, nUnits - 1L)
+      sample.int(nUnits, nKeep, replace = FALSE)
+    }
+    unitCounts <- tabulate(sampled, nbins = nUnits)
   }
-
-  unitCounts <- tabulate(sampled, nbins = nUnits)
 
   # Non-hierarchy pattern weights from retained free chars
-  nhWeights <- integer(nPatterns)
+  nhWeights <- integer(length(attr(dataset, "weight")))
   for (i in seq_len(nFree)) {
-    if (unitCounts[i] > 0L) {
-      pat <- idx[freeChars[i]]
-      nhWeights[pat] <- nhWeights[pat] + unitCounts[i]
-    }
+    pat <- idx[freeChars[i]]
+    nhWeights[pat] <- nhWeights[pat] + unitCounts[i] * scaled[["free"]][i]
   }
 
-  blockCounts <- unitCounts[nFree + seq_len(nBlocks)]
+  blockCounts[activeBlocks] <- unitCounts[nFree + seq_along(activeBlocks)]
 
   list(
     nonHierarchyWeights = nhWeights,
+    blockWeights = scaled[["block"]],
     blockCounts = blockCounts
   )
 }

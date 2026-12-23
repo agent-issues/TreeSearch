@@ -46,6 +46,10 @@ hierarchy specification.
 - Default `hsj_alpha = 1.0`
 - IW + hierarchy and Profile + hierarchy: **deferred**
 - Constraint interaction: **ignored** for now
+- Weights: `.HierarchyWeights()` splits pattern weights into `free` (Fitch) and
+  `block` parts on one `.ScaleWeight()` scale. Unequal weights within a block are
+  an error. HSJ applies the block weight via `HierarchyBlock::weight`; xform by
+  scaling the cost matrix. Zero-weight blocks are omitted.
 - Resampling: **hierarchical** — resample top-level chars; when a controlling primary is sampled, also resample within its block; recurse for nested hierarchies
 
 ---
