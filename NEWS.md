@@ -6,6 +6,9 @@
 
 - `QALegend()` draws its default axis arrows using plotmath, so they display on
   devices and in locales that cannot encode Unicode arrows.
+- `MostContradictedFreq()` and `PresCont()` recognize a contradictory split
+  however each tree is written or rooted.  Previously, occurrences of the same
+  split could be tallied separately, overstating group support.
 
 - `WideSample(effort = 1)` on tree sets too large for a distance matrix
   converts the trees to splits once, rather than once per selected tree,
