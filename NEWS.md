@@ -86,6 +86,10 @@
 
 - Character weights so large that tree scores could exceed the range of an
   integer now produce an error, instead of a wrong and often negative score.
+- `TreeLength()`, `MaximizeParsimony()` and `TaxonInfluence()` now respect
+  character weights (e.g. set using `TreeTools::Reweight()`) when taxa are
+  dropped from `dataset` to match a tree.  Previously, every character's weight
+  was silently reset to 1.
 
 - `WideSample(effort = 1)` on tree sets too large for a distance matrix
   converts the trees to splits once, rather than once per selected tree,

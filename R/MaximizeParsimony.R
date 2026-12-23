@@ -222,7 +222,10 @@
     }
   }
 
-  consWeight <- attr(constraint, "weight")
+  # Constraints are enforced or not: any weights the user has set on the
+  # constraint's characters are ignored, whether or not subsetting (above)
+  # retains them.
+  consWeight <- tabulate(attr(constraint, "index"), attr(constraint, "nr"))
   consExpectedScore <- sum(
     MinimumLength(constraint, compress = TRUE) * consWeight
   )
@@ -1625,7 +1628,7 @@ MaximizeParsimony <- function(
   if (length(datOnly)) {
     warning("Dropping taxa in dataset but not on tree: ",
             paste0(datOnly, collapse = ", "))
-    dataset <- dataset[-match(datOnly, taxa)]
+    dataset <- .KeepTaxa(dataset, setdiff(taxa, datOnly))
   }
 
   # Normalize each start into the form the C++ engine expects.
