@@ -152,6 +152,13 @@
   Such a character is now carried as a single unobserved state, contributing
   nothing to any tree's length while still counting towards its block's gain
   cost -- which the hierarchy fixes, not the taxa that happen to be sampled.
+- Interrupting a search or `Resample()` that uses several threads now stops the
+  threads before returning to the prompt. Previously they kept running on
+  freed memory, which could crash R.
+
+- `Resample()` with several threads now runs every replicate to completion.
+  Previously the last few searches, up to one per thread, were cut short, so
+  could return suboptimal trees and thus misstate support values.
 
 - `WideSample(effort = 1)` on tree sets too large for a distance matrix
   converts the trees to splits once, rather than once per selected tree,

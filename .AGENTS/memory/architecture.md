@@ -75,6 +75,9 @@ Profile mode sets `ds.concavity = 1.0` (finite sentinel) so existing
 - Shared: `ThreadSafePool` (mutex-guarded), atomic stop flag
 - Main thread: pre-generates seeds from R's RNG, polls
   `R_CheckUserInterrupt()` and timeout every 200ms
+- While workers run, the main thread makes every R API call that can longjmp
+  (interrupt check, `Rprintf()`) through `r_call_with_workers()`, so that
+  `WorkerGroup` joins them before the jump leaves the frame they refer to
 - Worker threads make no R API calls — `ts_rng.h` provides `thread_local`
   dispatch (null → R API for serial; set → thread-local for parallel)
 
