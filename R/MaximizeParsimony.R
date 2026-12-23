@@ -1244,10 +1244,13 @@ MaximizeParsimony <- function(
   # empty, `best_score` never leaves its C++ sentinel of -1, and the
   # empty-pool fallback below would silently return the random starting
   # tree tagged with that bogus score instead of throwing an error.
-  if (length(maxReplicates) != 1L || is.na(maxReplicates) ||
-      as.integer(maxReplicates) < 1L) {
-    stop("`maxReplicates` must be a single integer of at least 1.")
+  .CheckCount(maxReplicates, "maxReplicates", min = 1L)
+  # A missing or negative value would otherwise reach the kernel as `INT_MIN`,
+  # which it reads as "target already met" or "auto-detect thread count".
+  if (!is.null(targetHits)) {
+    .CheckCount(targetHits, "targetHits")
   }
+  .CheckCount(nThreads, "nThreads", note = " (0 detects the number of cores)")
 
   # Capture the scoring conditions the result is optimal under, BEFORE any
   # normalization (e.g. inapplicable aliasing, profile -> Inf).  Attached to the
@@ -1390,7 +1393,10 @@ MaximizeParsimony <- function(
                                       attr(control, "explicit"))) &&
           spec[["enumMultiplier"]] > 1L) {
         control[["enumMaxTrees"]] <-
-          as.integer(control[["poolMaxSize"]] * spec[["enumMultiplier"]])
+          # Avoid integer overflow at the highest rungs
+          as.integer(min(.Machine[["integer.max"]],
+                         as.double(control[["poolMaxSize"]]) *
+                           spec[["enumMultiplier"]]))
       }
 
       # Implied-weights ratchet depth. Under implied weights the optimum often
@@ -1479,6 +1485,21 @@ MaximizeParsimony <- function(
       }
     }
   }
+
+  # --- Validate the resolved settings ---
+  # Fields passed through `...` were assigned straight into `control`, so have
+  # yet to be checked or coerced.  Rebuild only now that the preset has been
+  # applied, so that fields constrained relative to one another (`sectorMinSize`
+  # and `sectorMaxSize`) are compared at the values that the search will use.
+  if (length(controlDots)) {
+    explicitControl <- attr(control, "explicit")
+    control <- do.call(SearchControl,
+                       unclass(control)[intersect(controlFields,
+                                                  names(control))])
+    attr(control, "explicit") <- explicitControl
+  }
+  # Checked here, rather than on entry, to cover a value taken from `maxTime`.
+  maxSeconds <- .CheckMaxSeconds(maxSeconds)
 
   # --- Progress callback: build default cli bar if needed ---
   if (is.null(progressCallback) && verbosity >= 1L && interactive()) {
@@ -1594,6 +1615,7 @@ MaximizeParsimony <- function(
       hsj_alpha < 0 || hsj_alpha > 1) {
     stop("`hsj_alpha` must be a single number in [0, 1].")
   }
+  .CheckXpiwe(xpiwe_r, xpiwe_max_f)
 
   # --- Starting tree(s) ---
   # `tree` may be a single `phylo` or a `multiPhylo` holding a whole pool of

@@ -127,6 +127,7 @@ TreeLength.phylo <- function(tree, dataset, concavity = Inf,
       hsj_alpha < 0 || hsj_alpha > 1) {
     stop("`hsj_alpha` must be a single number in [0, 1].")
   }
+  .CheckXpiwe(xpiwe_r, xpiwe_max_f)
 
   if (is.finite(concavity)) {
     if (!("min.length" %fin% names(attributes(dataset)))) {
@@ -290,6 +291,7 @@ TreeLength.list <- function(tree, dataset, concavity = Inf,
       hsj_alpha < 0 || hsj_alpha > 1) {
     stop("`hsj_alpha` must be a single number in [0, 1].")
   }
+  .CheckXpiwe(xpiwe_r, xpiwe_max_f)
 
   nTip <- NTip(tree)
   if (length(unique(nTip)) > 1L) {
