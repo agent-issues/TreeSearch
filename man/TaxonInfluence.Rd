@@ -46,7 +46,7 @@ be loaded from the location given by \code{savePath}, instead of running a fresh
 search with the specified dataset and parameters.}
 
 \item{verbosity, \dots}{Parameters for \code{\link[=MaximizeParsimony]{MaximizeParsimony()}}.
-Tree search will be conducted using \code{tree} as a starting tree.}
+Each search begins afresh: \code{tree} is not used as a starting tree.}
 }
 \value{
 \code{TaxonInfluence()} returns a matrix listing the phylogenetic
@@ -94,6 +94,7 @@ influence of many trees that differ only in small details.
 This distance-weighted mean is thus less prone to bias than a simple mean
 – it is no more statistically valid, but (potentially) provides a more
 representative summary of comparisons between sets of trees.
+If all trees in a set are identical, each receives equal weight.
 }
 
 \examples{
