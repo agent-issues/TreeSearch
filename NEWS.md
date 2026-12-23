@@ -55,6 +55,10 @@
   all trees in `tree` are identical.  Its documentation no longer states that
   `tree` is used as a starting tree; this has not been the case since searches
   moved from `Morphy()` to `MaximizeParsimony()`.
+- `WideSample()` no longer selects similar trees when `dist` is a measure of
+  similarity.  `TreeDist::NyeSimilarity()` is now used as a distance; other
+  similarity functions, such as `TreeDist::MASTSize()`, and matrices whose
+  diagonal is not zero, now produce an error.
 
 - `WideSample(effort = 1)` on tree sets too large for a distance matrix
   converts the trees to splits once, rather than once per selected tree,

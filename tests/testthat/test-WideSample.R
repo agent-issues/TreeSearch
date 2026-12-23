@@ -160,6 +160,97 @@ test_that("bad dist argument is caught", {
                "must be a function")
 })
 
+# Similarities ------------------------------------------------------------
+
+test_that("NyeSimilarity() is used as a distance", {
+  skip_if_not_installed("TreeDist")
+  trees <- as.phylo(seq(0, 10000, length.out = 60), nTip = 8)
+  nye <- TreeDist::NyeSimilarity(trees, similarity = FALSE)
+  for (eff in 1:2) {
+    expect_identical(
+      WideSample(trees, 6, dist = TreeDist::NyeSimilarity, effort = eff),
+      WideSample(trees, 6, dist = nye, effort = eff)
+    )
+  }
+
+  # Selected trees are more distinct than the set as a whole
+  wide <- WideSample(trees, 6, dist = TreeDist::NyeSimilarity, effort = 2)
+  expect_gt(mean(TreeDist::ClusteringInfoDistance(wide)),
+            mean(TreeDist::ClusteringInfoDistance(trees)))
+
+  # A single tree is the most central, not the most peripheral
+  expect_identical(
+    WideSample(trees, 1, dist = TreeDist::NyeSimilarity)[[1]],
+    trees[[which.min(rowSums(as.matrix(nye)))]]
+  )
+
+  # Matrix-free path
+  withr::local_options(WideSample.buildCeiling = 5L)
+  expect_identical(
+    WideSample(trees, 6, dist = TreeDist::NyeSimilarity, effort = 1),
+    WideSample(trees, 6, dist = nye, effort = 1)
+  )
+})
+
+test_that("similarities are rejected", {
+  skip_if_not_installed("TreeDist")
+  trees <- as.phylo(0:9, nTip = 8)
+  similarities <- list(
+    TreeDist::MASTSize,
+    TreeDist::MASTInfo,
+    TreeDist::MutualClusteringInfo,
+    TreeDist::SharedPhylogeneticInfo,
+    TreeDist::MatchingSplitInfo,
+    function(...) TreeDist::NyeSimilarity(..., normalize = TRUE),
+    function(tree1, tree2) TreeDist::MutualClusteringInfo(tree1, tree2)
+  )
+  for (fn in similarities) {
+    expect_error(WideSample(trees, 3, dist = fn), "not similarities")
+    expect_error(WideSample(trees, 1, dist = fn), "not similarities")
+  }
+  # An unresolved tree shares no information with itself
+  withStar <- c(StarTree(trees[[1]]), trees)
+  expect_error(WideSample(withStar, 3, dist = TreeDist::MutualClusteringInfo),
+               "not similarities")
+
+  expect_error(WideSample(trees, 3, dist = TreeDist::NyeSimilarity(trees)),
+               "diagonal must be zero")
+})
+
+test_that("distances are not mistaken for similarities", {
+  skip_if_not_installed("TreeDist")
+  trees <- as.phylo(0:9, nTip = 8)
+  distances <- list(
+    TreeDist::ClusteringInfoDistance,
+    TreeDist::PhylogeneticInfoDistance,
+    TreeDist::MatchingSplitInfoDistance,
+    TreeDist::MatchingSplitDistance,
+    TreeDist::RobinsonFoulds,
+    TreeDist::InfoRobinsonFoulds,
+    TreeDist::JaccardRobinsonFoulds,
+    TreeDist::KendallColijn,
+    TreeDist::PathDist,
+    TreeDist::SPRDist,
+    function(...) TreeDist::NyeSimilarity(..., similarity = FALSE)
+  )
+  for (fn in distances) {
+    expect_identical(TreeSearch:::.WideSampleDistance(fn, trees), fn)
+  }
+
+  # Functions that cannot be checked on a single tree are used as supplied
+  d <- TreeDist::ClusteringInfoDistance(trees)
+  fixed <- function(...) d
+  expect_identical(TreeSearch:::.WideSampleDistance(fixed, trees), fixed)
+  fussy <- function(trees) {
+    if (length(trees) < 3) stop("Too few trees")
+    TreeDist::ClusteringInfoDistance(trees)
+  }
+  expect_identical(TreeSearch:::.WideSampleDistance(fussy, trees), fussy)
+  fixedColumn <- function(tree1, tree2) as.matrix(d)[, 1]
+  expect_identical(TreeSearch:::.WideSampleDistance(fixedColumn, trees),
+                   fixedColumn)
+})
+
 # Solver tiers ------------------------------------------------------------
 
 test_that("FarFirst() is called with named arguments, robust to formal order", {
@@ -288,7 +379,7 @@ test_that(".WideSampleColumnOracle converts to Splits once for TreeDist dists", 
                   TreeDist::MatchingSplitDistance,
                   TreeDist::RobinsonFoulds,
                   TreeDist::InfoRobinsonFoulds,
-                  TreeDist::NyeSimilarity,
+                  TreeSearch:::.NyeDistance,
                   TreeDist::JaccardRobinsonFoulds)) {
     expect_true(TreeSearch:::.WideSampleSplitsDist(fn))
     expect_identical(TreeSearch:::.WideSampleColumnOracle(fn, trees, nTrees)(4L),
