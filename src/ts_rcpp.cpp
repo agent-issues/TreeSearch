@@ -1,4 +1,5 @@
 #include <Rcpp.h>
+#include <algorithm>
 #include <chrono>
 #include <climits>
 #include <cstdio>
@@ -51,6 +52,78 @@ void validate_tip_data_values(const int* tip_data_r, int n_tips,
       Rcpp::stop("`tip_data` values must be in [1, nrow(contrast)] (%d); "
                  "found %d", n_tokens, v);
     }
+  }
+}
+
+// Refuse weights that could overflow the kernels' step totals.  Equal-weights
+// scores, and the insertion costs that guide every search, are summed in `int`,
+// so an excessive total silently wraps to a wrong (often negative) score.
+//
+// Each character is bounded by a length that no tree can exceed, not by the
+// number of leaves, so that long alignments of mostly invariant characters are
+// not refused:
+// - Fitch: assigning any one state to every internal node costs one step per
+//   leaf that lacks that state.
+// - With inapplicable tokens: a step requires applicable leaves on both sides
+//   of a node, so there are fewer steps than applicable leaves.
+// Allow one further step for the cost of a candidate insertion.
+//
+// The limit is under INT_MAX / 2 because the ratchet can double a character's
+// weight; the remainder is slack for uneven bootstrap resampling.
+void validate_weight_total(const NumericMatrix& contrast,
+                           const IntegerMatrix& tip_data,
+                           const IntegerVector& weight,
+                           const CharacterVector& levels) {
+  constexpr double kMaxTotal = 1e9;
+  const int n_tips = tip_data.nrow();
+  const int n_patterns = tip_data.ncol();
+  const int n_tokens = contrast.nrow();
+  const int n_states = contrast.ncol();
+
+  // Almost every dataset passes this cheap, looser test.
+  double total_weight = 0;
+  for (int w : weight) if (w > 0) total_weight += w;
+  if (total_weight * n_tips <= kMaxTotal) return;
+
+  int inapp = -1;
+  for (int s = 0; s < n_states; ++s) {
+    if (levels[s] == "-") inapp = s;
+  }
+  std::vector<int> token_size(n_tokens, 0);
+  for (int t = 0; t < n_tokens; ++t) {
+    for (int s = 0; s < n_states; ++s) token_size[t] += contrast(t, s) > 0.5;
+  }
+
+  double total = 0;
+  std::vector<int> n_with(n_states);
+  for (int p = 0; p < n_patterns; ++p) {
+    if (weight[p] <= 0) continue;
+    std::fill(n_with.begin(), n_with.end(), 0);
+    int n_applicable = 0;
+    bool has_inapp = false;
+    for (int tip = 0; tip < n_tips; ++tip) {
+      const int token = tip_data(tip, p) - 1;
+      for (int s = 0; s < n_states; ++s) {
+        if (contrast(token, s) > 0.5) ++n_with[s];
+      }
+      const bool inapp_bit = inapp >= 0 && contrast(token, inapp) > 0.5;
+      if (token_size[token] > (inapp_bit ? 1 : 0)) ++n_applicable;
+      if (inapp_bit && token_size[token] < n_states) has_inapp = true;
+    }
+    const int max_steps = has_inapp ? n_applicable :
+        n_tips - *std::max_element(n_with.begin(), n_with.end());
+    if (max_steps > 0) {
+      total += static_cast<double>(weight[p]) * (max_steps + 1.0);
+    }
+  }
+  if (total > kMaxTotal) {
+    Rcpp::stop("Character weights are too large: tree scores could reach %.3g, "
+               "but must stay\n"
+               "  below 1e9 (about half of `.Machine$integer.max`).\n"
+               "  Divide `attr(dataset, \"weight\")` by a constant or, if "
+               "weights are fractional,\n"
+               "  reduce `options(\"TreeSearch.fractional.scale\")`.",
+               total);
   }
 }
 
@@ -125,7 +198,8 @@ ts::DataSet make_dataset(
     bool xpiwe = false,
     double xpiwe_r = 0.5,
     double xpiwe_max_f = 5.0,
-    IntegerVector obs_count = IntegerVector())
+    IntegerVector obs_count = IntegerVector(),
+    bool check_weight_total = true)
 {
   if (concavity < 0) concavity = HUGE_VAL;
   int n_tips = tip_data.nrow();
@@ -155,6 +229,9 @@ ts::DataSet make_dataset(
                "(%d)", static_cast<int>(obs_count.size()), n_patterns);
   }
   validate_tip_data_values(INTEGER(tip_data), n_tips, n_patterns, n_tokens);
+  if (check_weight_total) {
+    validate_weight_total(contrast, tip_data, weight, levels);
+  }
 
   std::vector<std::string> level_strs(n_states);
   std::vector<const char*> level_ptrs(n_states);
@@ -337,9 +414,14 @@ double ts_fitch_score(
     double xpiwe_max_f = 5.0,
     IntegerVector obs_count = IntegerVector())
 {
+  // Implied-weights and profile scores are summed in `double`, so are correct
+  // for any weights; only searches also rely on the `int` totals.
+  const bool equal_weights = (concavity < 0 || std::isinf(concavity)) &&
+      infoAmounts.isNull();
   ts::DataSet ds = make_dataset(contrast, tip_data, weight, levels,
                                 min_steps, concavity, infoAmounts,
-                                xpiwe, xpiwe_r, xpiwe_max_f, obs_count);
+                                xpiwe, xpiwe_r, xpiwe_max_f, obs_count,
+                                /* check_weight_total = */ equal_weights);
 
   ts::TreeState tree;
   tree.init_from_edge(
@@ -2533,6 +2615,7 @@ List ts_resample_search(
                "(%d)", static_cast<int>(obs_count.size()), n_patterns);
   }
   validate_tip_data_values(INTEGER(tip_data), n_tips, n_patterns, n_tokens);
+  validate_weight_total(contrast, tip_data, weight, levels);
 
   std::vector<std::string> level_strs(n_states);
   std::vector<const char*> level_ptrs(n_states);
@@ -2701,6 +2784,7 @@ List ts_parallel_resample(
                  total_chars);
     }
   }
+  validate_weight_total(contrast, tip_data, weight, levels);
 
   std::vector<std::string> level_strs(n_states);
   std::vector<const char*> level_ptrs(n_states);
@@ -2841,6 +2925,7 @@ List ts_successive_approx(
                "(%d)", static_cast<int>(obs_count.size()), n_patterns);
   }
   validate_tip_data_values(INTEGER(tip_data), n_tips, n_patterns, n_tokens);
+  validate_weight_total(contrast, tip_data, weight, levels);
 
   std::vector<std::string> level_strs(n_states);
   std::vector<const char*> level_ptrs(n_states);

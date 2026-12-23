@@ -74,6 +74,18 @@
   32 tokens each occur more than once; steps were previously undercounted.
   The internal function `mc_fitch_scores()` now reports an error if given
   negative or missing counts, which could corrupt memory.
+- `TreeLength()` under implied weights no longer fails for a single tree when
+  a character has a weight of zero.  `CharacterLength()` now returns the length
+  of zero-weight characters, instead of reporting their length as zero, which
+  also gave them infinite consistency indices in `Consistency()`.
+
+- `TreeLength()` under implied weights now scores a single tree in units of
+  `steps * scale` when `attr(dataset, "weight")` contains fractional weights,
+  matching its score for a list of trees, and the score reported by
+  `MaximizeParsimony()`.
+
+- Character weights so large that tree scores could exceed the range of an
+  integer now produce an error, instead of a wrong and often negative score.
 
 - `WideSample(effort = 1)` on tree sets too large for a distance matrix
   converts the trees to splits once, rather than once per selected tree,
