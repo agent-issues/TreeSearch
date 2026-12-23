@@ -1,5 +1,73 @@
 library("TreeTools")
 
+# Identify topologies by split membership, which is injective over unrooted tree
+# space and blind to where a tree happens to be rooted.
+# Trees may be `phylo` objects or two-column edge matrices with leaves 1..nTip.
+TopologyKey <- function (trees) {
+  vapply(trees, function (tree) {
+    edge <- if (is.matrix(tree)) tree else tree[["edge"]]
+    vertices <- unique(as.integer(edge))
+    leaves <- if (is.matrix(tree)) {
+      seq_len(sum(tabulate(edge) == 1))
+    } else {
+      order(tree[["tip.label"]])
+    }
+    splits <- vapply(seq_len(nrow(edge)), function (i) {
+      # Flood-fill from one end of edge i, without crossing it
+      from <- edge[-i, 1]
+      to <- edge[-i, 2]
+      side <- edge[i, 1]
+      repeat {
+        grown <- unique(c(side, to[from %in% side], from[to %in% side]))
+        if (length(grown) == length(side)) break
+        side <- grown
+      }
+      inSplit <- leaves %in% side
+      # Complement so that the first tip is always outside the split
+      if (inSplit[[1]]) inSplit <- !inSplit
+      if (sum(inSplit) > 1) paste0(which(inSplit), collapse = ",") else ""
+    }, character(1))
+    paste0(sort(unique(splits[splits != ""])), collapse = "|")
+  }, character(1))
+}
+
+# List the SPR neighbourhood directly from its definition, sharing no code with
+# the package: treat the tree as an undirected graph; cut each edge; then attach
+# each side in turn to each edge of the other.
+SPRNeighbours <- function (tree) {
+  edge <- UnrootTree(tree)[["edge"]]
+  nTip <- length(tree[["tip.label"]])
+  neighbours <- list()
+  for (i in seq_len(nrow(edge))) {
+    for (pruned in 1:2) {
+      kept <- edge[i, 3 - pruned]
+      if (kept <= nTip) next # Nothing remains on which to graft
+      # Suppress the vertex to which the pruned side was attached
+      rest <- edge[-i, ]
+      atKept <- rowSums(rest == kept) > 0
+      joined <- setdiff(rest[atKept, ], kept)
+      rest <- rbind(rest[!atKept, ], joined, deparse.level = 0)
+      # Edges on the side that has been kept
+      side <- joined
+      repeat {
+        touching <- rest[, 1] %in% side | rest[, 2] %in% side
+        grown <- unique(c(side, rest[touching, ]))
+        if (length(grown) == length(side)) break
+        side <- grown
+      }
+      for (graft in which(touching)) {
+        neighbours[[length(neighbours) + 1]] <- rbind(
+          rest[-graft, ],
+          c(rest[graft, 1], kept),
+          c(rest[graft, 2], kept),
+          c(edge[i, pruned], kept)
+        )
+      }
+    }
+  }
+  setdiff(TopologyKey(neighbours), TopologyKey(list(tree)))
+}
+
 test_that("TBR errors", {
   tr <- Preorder(root(TreeTools::BalancedTree(7), 't1', resolve.root = TRUE))
   expect_warning(r1 <- TreeSearch:::all_tbr(tr$edge, -1));   expect_equal(0, length(r1))
@@ -54,25 +122,8 @@ test_that("TBR working", {
   expect_equal(64, length(TBRMoves(tr)))
 
   # TBR contains SPR by definition; omitting a break edge from either
-  # enumerator breaks this (agent-issues/TreeSearch#147).  Key on split
-  # membership by tip label, which is injective over unrooted tree space and
-  # blind to where a tree happens to be rooted.
-  Key <- function (trees) {
-    unique(vapply(trees, function (tree) {
-      splits <- TreeTools::as.Splits(tree)
-      members <- as.logical(splits)
-      if (is.null(dim(members))) members <- matrix(members, nrow = 1)
-      colnames(members) <- attr(splits, "tip.label")
-      members <- members[, order(colnames(members)), drop = FALSE]
-      tips <- colnames(members)
-      paste(sort(apply(members, 1, function (inSplit) {
-        # Complement so that the first tip is always outside the split
-        if (inSplit[[1]]) inSplit <- !inSplit
-        paste0(tips[inSplit], collapse = ",")
-      })), collapse = "|")
-    }, character(1)))
-  }
-  expect_true(all(Key(SPRMoves(tr)) %in% Key(TBRMoves(tr))))
+  # enumerator breaks this (agent-issues/TreeSearch#147).
+  expect_true(all(TopologyKey(SPRMoves(tr)) %in% TopologyKey(TBRMoves(tr))))
 
   tr <- Preorder(root(TreeTools::BalancedTree(14), 't1', resolve.root = TRUE))
   desc <- TreeTools::CladeSizes(tr)
@@ -128,15 +179,18 @@ test_that("SPR works", {
   expect_equal(6, length(TreeSearch:::all_spr(tr$edge, 5)))
   expect_equal(12, length(TreeSearch:::all_spr(tr$edge, c(9, 5))))
   
-  # Move more
-  expect_equal(0, length(unique(TreeSearch:::all_spr(tr$edge, 4))))
-  expect_equal(4, length(unique(TreeSearch:::all_spr(tr$edge, 8))))
+  # Bisecting an internal edge gives parts with m and n - m leaves.  Each can be
+  # pruned from its place and moved to the other 2m - 4 (or 2(n - m) - 4) edges
+  # of the other part, giving 2n - 8 = 6 moves in all.
+  expect_equal(6, length(unique(TreeSearch:::all_spr(tr$edge, 4))))
+  expect_equal(6, length(unique(TreeSearch:::all_spr(tr$edge, 8))))
   
-  # All moves
-  expect_equal(7*8 + 2*6 + 4, length(TreeSearch:::all_spr(tr$edge, integer(0))))
+  # All moves: n = 7 external edges, and n - 3 internal
+  expect_equal(7 * 8 + 4 * 6,
+               length(TreeSearch:::all_spr(tr$edge, integer(0))))
   uniqueMoves <- length(unique(TreeSearch:::all_spr(tr$edge, integer(0))))
-  expect_equal(54, # Not formally calculated
-               uniqueMoves)
+  # Neighbourhood size is 2(n - 3)(2n - 7): Allen & Steel 2001
+  expect_equal(2 * (7 - 3) * (2 * 7 - 7), uniqueMoves)
   expect_equal(uniqueMoves, length(SPRMoves(tr)))
   
   tr <- Preorder(root(TreeTools::BalancedTree(14), 't1', resolve.root = TRUE))
@@ -149,19 +203,62 @@ test_that("SPR works", {
     expect_equal(22, length(x <- TreeSearch:::all_spr(tr$edge, leaf)))
   }
   
-  Test <- function (edge) {
-    nDesc <- desc[tr$edge[edge, 2]]
-    expected <- (22 - (2 * nDesc - 3)) - 1
-    expect_equal(expected, length(TreeSearch:::all_spr(tr$edge, edge)))
-  }
+  # Internal edges: see above
   for (internal in which(!1:26 %in% external)[-(1:2)]) {
-    Test(internal)
+    expect_equal(2 * 14 - 8, length(TreeSearch:::all_spr(tr$edge, internal)))
   }
+  expect_equal(2 * (14 - 3) * (2 * 14 - 7), length(SPRMoves(tr)))
   
   expect_equal(SPRMoves(tr)[[428]]$edge, SPRMoves(tr$edge)[[428]])
   
   tr <- BalancedTree(7)
   expect_equal(SPRMoves(tr)[[54]]$edge, SPRMoves(tr$edge)[[54]])
+})
+
+test_that("SPRMoves() lists the complete SPR neighbourhood", {
+  Test <- function (tree) {
+    nTip <- NTip(tree)
+    expected <- SPRNeighbours(tree)
+    # Check the reference against the formula of Allen & Steel (2001)
+    expect_length(expected, 2 * (nTip - 3) * (2 * nTip - 7))
+    # expect_setequal() ignores duplicates, so check length too
+    moves <- SPRMoves(tree)
+    expect_length(moves, length(expected))
+    expect_setequal(TopologyKey(moves), expected)
+    
+    # Edge matrices give the same trees
+    expect_identical(SPRMoves(tree[["edge"]]),
+                     lapply(unclass(moves), `[[`, "edge"),
+                     ignore_attr = TRUE)
+  }
+  
+  for (nTip in 4:8) {
+    Test(BalancedTree(nTip))
+    Test(PectinateTree(nTip))
+  }
+  # Where the first leaf falls; how the tree is rooted
+  Test(as.phylo(9876, 8))
+  Test(RootTree(PectinateTree(8), "t4"))
+  Test(RootTree(BalancedTree(8), c("t5", "t6", "t7")))
+  Test(UnrootTree(BalancedTree(8)))
+  
+  # No rearrangement is possible with three leaves
+  expect_error(SPRMoves(BalancedTree(3)), "< 5 edges")
+})
+
+test_that("SPRMoves(edgeToBreak) moves the parts on both sides of an edge", {
+  # (t1, (t2, (t3, (t4, (t5, t6))))): edge 6 separates t1-t3 from t4-t6
+  tr <- Preorder(RootTree(PectinateTree(6), 1))
+  expect_equal(CladeSizes(tr)[[tr[["edge"]][6, 2]]], 3)
+  moves <- SPRMoves(tr, 6)
+  expected <- ape::read.tree(text = c(
+    # Prune t4-t6
+    "((t1, (t4, (t5, t6))), (t2, t3));", "((t1, t3), (t2, (t4, (t5, t6))));",
+    # Prune t1-t3
+    "(((t1, t2), t3), (t5, (t4, t6)));", "(((t1, t2), t3), (t6, (t4, t5)));"
+  ))
+  expect_setequal(TopologyKey(moves), TopologyKey(expected))
+  expect_length(moves, 4)
 })
 
 if (FALSE) test_that("SPR works", {
@@ -204,6 +301,28 @@ if (FALSE) test_that("SPR works", {
 
 })
 
+test_that("cSPR() can reach the complete SPR neighbourhood", {
+  Test <- function (tree) {
+    tree <- Preorder(RootTree(tree, 1))
+    nTip <- NTip(tree)
+    # Every bisection of each external and internal edge; see "SPR works"
+    nMoves <- nTip * (2 * nTip - 6) + (nTip - 3) * (2 * nTip - 8)
+    expect_equal(nrow(TreeSearch:::spr_moves(tree[["edge"]])), nMoves)
+    reached <- TopologyKey(lapply(seq_len(nMoves) - 1, function (move) {
+      cSPR(tree, move)
+    }))
+    # No move leaves the tree unchanged
+    expect_setequal(reached, SPRNeighbours(tree))
+    # Indices wrap
+    expect_equal(cSPR(tree, nMoves + 2), cSPR(tree, 2))
+  }
+  for (nTip in 4:8) {
+    Test(BalancedTree(nTip))
+    Test(PectinateTree(nTip))
+  }
+  Test(as.phylo(9876, 8))
+})
+
 test_that("SPR move indices do not overflow in large trees", {
   # int_fast16_t has 16 bits on Windows and macOS: a tree with 120 leaves has
   # more than 2^15 - 1 moves.
@@ -215,8 +334,8 @@ test_that("SPR move indices do not overflow in large trees", {
   expect_true(all(moves[, 1:2] >= 0 & moves[, 1:2] < nEdge))
   expect_false(any(duplicated(moves[, 1:2])))
   # Every edge can be pruned except (counting from zero) 1, which represents the
-  # same split as 0; and 3, which leaves only the edge between leaves 1 and 2
-  expect_setequal(moves[, 1], setdiff(seq_len(nEdge) - 1, c(1, 3)))
+  # same split as 0
+  expect_setequal(moves[, 1], setdiff(seq_len(nEdge) - 1, 1))
 
   for (move in c(0, 32766, 32767, 32768, nrow(moves) - 1)) {
     result <- cSPR(tr, move)
