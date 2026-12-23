@@ -706,9 +706,10 @@
 #' `targetHits` times, or `maxReplicates` replicates have been completed.
 #'
 #' @section Completeness of the returned tree set:
-#' `MaximizeParsimony()` returns the distinct, fully-resolved optimal
-#' topologies held in its tree pool; it does not guarantee that every
-#' most-parsimonious tree (\acronym{MPT}) is recovered.
+#' `MaximizeParsimony()` returns the distinct optimal topologies held in its
+#' tree pool, by default with unsupported branches collapsed (see below);
+#' it does not guarantee that every most-parsimonious tree (\acronym{MPT}) is
+#' recovered.
 #' The size of the returned set is bounded by, in order:
 #' \enumerate{
 #'   \item **`enumMaxTrees`**, falling back to **`poolMaxSize`** (default `100`)
@@ -742,6 +743,10 @@
 #' adding any biological information.  Set `collapse = FALSE` to return
 #' fully-resolved trees instead (one arbitrary resolution per distinct collapsed
 #' topology).
+#' Functions that score trees, such as [`TreeLength()`], [`CharacterLength()`]
+#' and [`Consistency()`], require fully-resolved trees.
+#' The score of the trees returned is recorded in the `score` attribute of the
+#' result.
 #'
 #' Implied weighting is supported natively: set `concavity` to a numeric
 #' value (e.g.\sspace{}10).
@@ -1096,7 +1101,7 @@
 #'   soft polytomy can otherwise inflate the apparent number of optimal trees by
 #'   orders of magnitude.  Set `FALSE` to return fully-resolved trees instead
 #'   (one arbitrary resolution per distinct collapsed topology), e.g. when a
-#'   downstream step requires binary trees.
+#'   downstream step requires binary trees, as [`TreeLength()`] does.
 #'   Do not build consensus trees from such a set: because the other
 #'   resolutions are omitted, even its strict consensus can contain clades that
 #'   some optimal trees contradict.  Summarize the trees returned with
