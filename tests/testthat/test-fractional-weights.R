@@ -215,6 +215,16 @@ test_that("Weights that could overflow scores are refused", {
   expect_equal(CharacterLength(tr, huge), c(4, 1, 3))
   expect_equal(TreeLength(tr, huge, 10), (3 / 13 + 2 / 12) * 3e8)
   expect_equal(TreeLength(list(tr), huge, 10), (3 / 13 + 2 / 12) * 3e8)
+  # Also with inapplicable tokens, which use a separate routine
+  hugeNA <- TreeTools::MatrixToPhyDat(matrix(
+    c("-", "-", "-", 0, 1, 0, 1, 0), nrow = 8,
+    dimnames = list(paste0("t", 1:8), NULL)
+  ))
+  expect_equal(unname(CharacterLength(tr, hugeNA)), 2)
+  lightScore <- TreeLength(tr, hugeNA, 10)
+  attr(hugeNA, "weight") <- 2e9
+  expect_equal(TreeLength(tr, hugeNA, 10), lightScore * 2e9)
+  expect_equal(TreeLength(list(tr), hugeNA, 10), lightScore * 2e9)
 })
 
 test_that("Large weights are accepted where scores cannot overflow", {

@@ -8,7 +8,9 @@ int fitch_na_score(TreeState& tree, const DataSet& ds) {
   }
   if (!has_any_na) return fitch_score(tree, ds);
 
-  int total_steps = 0;
+  // Unsigned, so that wrapping is well defined.  Implied weights and profile
+  // parsimony ignore this total, so accept weights with which it can overflow.
+  unsigned total_steps = 0;
 
   // ==== Pass 1: First downpass ====
   for (int node : tree.postorder) {
@@ -34,7 +36,7 @@ int fitch_na_score(TreeState& tree, const DataSet& ds) {
         uint64_t needs_union = ~any_isect & blk.active_mask;
         int nu = popcount64(needs_union);
         if (blk.upweight_mask) nu += popcount64(needs_union & blk.upweight_mask);
-        total_steps += blk.weight * nu;
+        total_steps += static_cast<unsigned>(blk.weight) * nu;
         tree.local_cost[static_cast<size_t>(node) * tree.n_blocks + b] = needs_union;
         for (int s = 0; s < k; ++s) {
           uint64_t isect = L[s] & R[s];
@@ -267,7 +269,7 @@ int fitch_na_score(TreeState& tree, const DataSet& ds) {
                           & ~(ss_app & any_isect) & blk.active_mask;
       int ns_p3 = popcount64(needs_step);
       if (blk.upweight_mask) ns_p3 += popcount64(needs_step & blk.upweight_mask);
-      total_steps += blk.weight * ns_p3;
+      total_steps += static_cast<unsigned>(blk.weight) * ns_p3;
 
       // Compute down2 for this node:
       // Applicable node with any intersection:
@@ -291,5 +293,5 @@ int fitch_na_score(TreeState& tree, const DataSet& ds) {
     }
   }
 
-  return total_steps;
+  return static_cast<int>(total_steps);
 }
