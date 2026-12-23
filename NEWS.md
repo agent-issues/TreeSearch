@@ -653,6 +653,17 @@
   present in the character being processed, another silent corruption of
   `rhi`.
 
+- `ExpectedLength()`, and hence the `rhi` column of `Consistency()`, no longer
+  mistakes another state for the inapplicable token when `-` is the third or
+  later level of a `phyDat` object.  Datasets that list `-` first, such as those
+  produced by `MatrixToPhyDat()`, were unaffected.
+
+- `ExpectedLength()` now always returns a double; it previously returned an
+  integer or a double at random.
+
+- `Consistency()`'s documentation now defines the consistency index the right
+  way up, as minimum steps divided by observed steps; values are unchanged.
+
 - `Consistency()` now always returns a matrix, even for a dataset that
   compresses to a single character pattern; it previously returned a bare
   numeric vector in that case, breaking `[, "ci"]`-style column access.
