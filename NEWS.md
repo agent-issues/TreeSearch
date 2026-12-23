@@ -58,6 +58,18 @@
   similarity.  `TreeDist::NyeSimilarity()` is now used as a distance; other
   similarity functions, such as `TreeDist::MASTSize()`, and matrices whose
   diagonal is not zero, now produce an error.
+- Profile parsimony treats every fully ambiguous token as missing data. Where a
+  dataset contained more than one such token (e.g. `?` and `{01}` in binary
+  data), all but the first were counted as an additional character state,
+  inflating scores.
+
+- Profile parsimony respects character weights (`attr(dataset, "weight")`),
+  including zero and fractional weights, which `PrepareDataProfile()` previously
+  discarded.
+
+- `ConcordantInformation()` respects character weights, and no longer counts
+  ambiguous tokens such as `{01}` as character states when calculating the
+  amount of information `ignored`.
 
 - `WideSample(effort = 1)` on tree sets too large for a distance matrix
   converts the trees to splits once, rather than once per selected tree,

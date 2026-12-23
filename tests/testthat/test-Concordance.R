@@ -637,6 +637,51 @@ test_that("ConcordantInformation() works", {
   
 })
 
+test_that("ConcordantInformation() treats ambiguous tokens as missing", {
+  tree <- TreeTools::BalancedTree(paste0("t", 1:10))
+  Info <- function(...) {
+    mtx <- cbind(...)
+    rownames(mtx) <- tree[["tip.label"]]
+    suppressMessages(ConcordantInformation(tree, MatrixToPhyDat(mtx)))
+  }
+  binary <- c(0, 0, 0, 0, 1, 1, 1, 1)
+  expected <- Info(c(binary, "?", "?"), c(binary, "?", "?"))
+  expect_equal(expected[["ignored"]], 0)
+  expect_equal(Info(c(binary, "?", "?"), c(binary, "{01}", "{01}")), expected)
+  expect_equal(Info(c(binary, "{01}", "?"), c(binary, "-", "{01}")), expected)
+  
+  # Partial ambiguity
+  threeState <- c(0, 0, 0, 1, 1, 1, 2, 2)
+  expect_equal(Info(c(threeState, "{02}", "{02}")),
+               Info(c(threeState, "?", "?")))
+})
+
+test_that("ConcordantInformation() respects character weights", {
+  tree <- TreeTools::PectinateTree(paste0("t", 1:8))
+  mtx <- cbind(c(0, 1, 0, 1, 0, 1, 0, 1),
+               c(0, 0, 0, 0, 1, 1, 1, 1),
+               c(0, 0, 1, 1, 0, 0, 1, 1))
+  rownames(mtx) <- tree[["tip.label"]]
+  dat <- MatrixToPhyDat(mtx)
+  Info <- function(dataset) {
+    suppressMessages(ConcordantInformation(tree, dataset))
+  }
+  Reweight <- function(weight) {
+    attr(dat, "weight") <- weight
+    dat
+  }
+  expect_equal(Info(Reweight(c(3L, 1L, 2L))),
+               Info(MatrixToPhyDat(mtx[, c(1, 1, 1, 2, 3, 3)])))
+  expect_equal(Info(Reweight(c(1, 0, 1))), Info(MatrixToPhyDat(mtx[, -2])))
+  
+  fractional <- Reweight(c(0.5, 1, 1.5))
+  totals <- c("informationContent", "signal", "noise", "matrixToTree")
+  expect_equal(Info(fractional)[totals],
+               Info(MatrixToPhyDat(mtx[, c(1, 2, 2, 3, 3, 3)]))[totals] / 2)
+  expect_equal(Info(fractional)[["noise"]],
+               TreeLength(tree, fractional, "profile"))
+})
+
 test_that("ClusteringConcordance() aligns splits to dataset tips (#86)", {
   # `tree` carries an extra tip (t8) absent from `dataset`; MatchStrings()
   # drops it from `keep`, but the unpruned `splits` matrix previously kept
