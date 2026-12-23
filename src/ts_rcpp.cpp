@@ -2475,8 +2475,8 @@ List ts_collapse_pool(
     // rooting-invariant (T-374).  MaximizeParsimony() rescores the XFORM pool
     // at this same tip-0 rooting before reporting, so that the reported score
     // is the score of the tree returned (T-385).  HSJ needs no such rescore:
-    // since T-374 its secondary labelling is itself rooted canonically at tip 0
-    // inside the kernel, so its length does not depend on the rooting at all.
+    // its length is an exact minimum over internal labellings of a sum of
+    // symmetric costs, so it does not depend on the rooting at all.
     ts::reroot_at_tip(tree, 0);
     tree.reset_states(ds);
     ts::score_tree(tree, ds);
