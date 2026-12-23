@@ -1800,6 +1800,8 @@ static int unpack_runtime(List rt, ts::DrivenParams& params, int n_tips) {
   params.max_seconds    = as<double>(rt["maxSeconds"]);
   params.verbosity      = as<int>(rt["verbosity"]);
   int nThreads          = as<int>(rt["nThreads"]);
+  params.enum_neighbours = rt.containsElementNamed("enumNeighbours") &&
+    as<bool>(rt["enumNeighbours"]);
 
   // Starting tree(s) (optional): either one edge matrix or a list of them,
   // one per replicate.  MaximizeParsimony() always sends a list (a `phylo`

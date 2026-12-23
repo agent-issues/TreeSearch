@@ -713,11 +713,13 @@
 #'     `poolMaxSize` also sizes the working set that fusing and sectorial search
 #'     read.  From `effort` rung 5 the ladder raises `enumMaxTrees` for you.
 #'   \item **MPT-enumeration time.** After the main search, a TBR plateau walk
-#'     enumerates equal-score neighbours of each pool tree, within a time
-#'     reserve of `maxSeconds * enumTimeFraction`.  If this phase times out it
+#'     looks for further equal-score trees; then every \acronym{SPR} neighbour
+#'     of each optimal tree is scored exactly, and any that is also optimal is
+#'     added.  Both steps share a time reserve of
+#'     `maxSeconds * enumTimeFraction`.  If this phase times out it
 #'     returns a *partial* set (the run reports `stop = "timeout"`); allow more
 #'     `maxSeconds`, or raise `enumTimeFraction`, for a more complete set.
-#'   \item **TBR-island coverage.** The plateau walk only explores islands of
+#'   \item **Island coverage.** Enumeration only explores islands of
 #'     equal-score trees that a main-loop replicate actually landed on.  MPTs
 #'     in unvisited islands are never enumerated, however large `poolMaxSize`
 #'     is; increase `maxReplicates` to seed more islands.
@@ -1089,6 +1091,10 @@
 #'   orders of magnitude.  Set `FALSE` to return fully-resolved trees instead
 #'   (one arbitrary resolution per distinct collapsed topology), e.g. when a
 #'   downstream step requires binary trees.
+#'   Do not build consensus trees from such a set: because the other
+#'   resolutions are omitted, even its strict consensus can contain clades that
+#'   some optimal trees contradict.  Summarize the trees returned with
+#'   `collapse = TRUE` instead.
 #'   Collapsing is applied to the best-score trees (the MPTs); any suboptimal
 #'   pool trees retained via `poolSuboptimal` are omitted from the collapsed set.
 #'   When a `constraint` is supplied, its enforced splits are protected from
@@ -1810,6 +1816,8 @@ MaximizeParsimony <- function(
     maxSeconds = as.double(maxSeconds),
     verbosity = as.integer(verbosity),
     nThreads = as.integer(nThreads),
+    # A converse (Bremer) search reads only the score and one tree.
+    enumNeighbours = is.null(.negativeConstraint),
     startEdge = if (userTree) lapply(startTrees, `[[`, "edge") else NULL,
     progressCallback = progressCallback
   )
