@@ -211,6 +211,13 @@
   Such a character is now carried as a single unobserved state, contributing
   nothing to any tree's length while still counting towards its block's gain
   cost -- which the hierarchy fixes, not the taxa that happen to be sampled.
+- `cSPR()` no longer corrupts memory on Windows and macOS when a tree has more
+  than around 100 leaves.
+
+- `cNNI()`, `cSPR()`, `SPRMoves()` and `TBRMoves()` now give an error, rather
+  than reading or writing outside allocated memory or crashing R, when a tree
+  is not bifurcating, `cSPR()` is given a tree with fewer than four leaves, or
+  `edgeToBreak`, `whichSwitch` or `whichMove` is negative or `NA`.
 
 - `WideSample(effort = 1)` on tree sets too large for a distance matrix
   converts the trees to splits once, rather than once per selected tree,

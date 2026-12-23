@@ -34,7 +34,7 @@ specified.
 If \code{-1}, a complete list of all trees one step from the input tree
 will be returned.
 In \code{cNNI()}, an integer from zero to \code{nEdge(tree) - nTip(tree) - 2},
-specifying which internal edge to break.}
+specifying which internal edge to break; negative values are not supported.}
 
 \item{whichSwitch}{Integer from zero to one, specifying which way to re-build
 the broken internal edge.}
