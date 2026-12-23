@@ -695,3 +695,37 @@ test_that("changing weighting mode resets run stats but keeps trees (T-165)", {
     }
   )
 })
+
+test_that("Run counts disappear from the results when the data change", {
+  data("inapplicable.phyData", package = "TreeSearch", envir = environment())
+  r <- make_search_state(dataset = NULL)
+  shiny::testServer(
+    search_server,
+    args = list(
+      r = r,
+      AnyTrees       = reactive(FALSE),
+      HaveData       = reactive(!is.null(r$dataset)),
+      UpdateAllTrees = function(x) invisible(NULL),
+      log_fns        = stub_log_fns
+    ),
+    {
+      session$setInputs(implied.weights = "off", concavity = 1, epsilon = 0)
+      Results <- function() as.character(output$results$html)
+
+      for (newData in list(inapplicable.phyData[["Vinther2008"]], NULL)) {
+        r$dataset <- inapplicable.phyData[["Longrich2010"]]
+        session$flushReact()
+        r$searchTotalHits <- 10L
+        r$searchTotalReps <- 10L
+        session$getReturned()$DisplayTreeScores()
+        session$flushReact()
+        expect_match(Results(), "10 of 10 runs hit best score")
+
+        r$dataset <- newData
+        session$flushReact()
+        expect_no_match(Results(), "runs hit best score")
+        expect_equal(r$searchTotalHits, 0L)
+      }
+    }
+  )
+})

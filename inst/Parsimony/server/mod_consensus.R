@@ -218,6 +218,10 @@ consensus_server <- function(id, r,
              substr(str, 2, nchar(str)))
     }
 
+    # Hash for cache keys.  Not `r$dataHash`, which an observer sets: a plot
+    # drawn before that observer runs would be cached under the old data's key.
+    DataHash <- reactive(rlang::hash(r$dataset))
+
     TipsInTree <- reactive({
       if (AnyTrees()) {
         length(r$trees[[1]]$tip.label)
@@ -365,37 +369,100 @@ consensus_server <- function(id, r,
     # Concordance
     ############################################################################
 
-    concordance <- bindCache(reactive({
-      LogMsg("concordance()")
-      if (input$concordance %in% c("qc", "mcc", "spc", "clc", "phc") &&
-          !setequal(TipLabels(DisplayedTree()), names(r$dataset))) {
+    # Why can support not be calculated for the leaves `tips`?
+    # Returns NULL if it can.  Measures that use the dataset are calculated on
+    # the plotted leaves alone, so every plotted leaf needs data, but leaves
+    # that have been dropped from the tree do not matter.
+    ConcordanceProblem <- function(tips) {
+      if (!isTRUE(input$concordance %in% c("qc", "mcc", "spc", "clc", "phc"))) {
+        return(NULL)
+      }
+      if (!HaveData()) {
+        return("Load character data to show this measure of split support.")
+      }
+      noData <- setdiff(tips, names(r$dataset))
+      if (length(noData)) {
+        paste0("Cannot show this measure of split support: no character data ",
+               "for ", paste(gsub("_", " ", head(noData, 3), fixed = TRUE),
+                             collapse = ", "),
+               if (length(noData) > 3) {
+                 paste(" and", length(noData) - 3L, "other taxa")
+               }, ".")
+      }
+    }
+
+    # Leaves shown in the current plot
+    PlottedTips <- function() {
+      if (plotFormat() %in% c("cons", "clus")) {
+        req(r$keepNTips) # Not yet set when trees are first loaded
+        setdiff(tipLabels(), DroppedTips())
+      } else {
+        tipLabels()
+      }
+    }
+
+    TreeConcordance <- function(tree) {
+      if (length(as.Splits(tree)) == 0L ||
+          !is.null(ConcordanceProblem(TipLabels(tree)))) {
         return(NULL)
       }
       switch(input$concordance,
-             "p"   = SplitFrequency(DisplayedTree(), r$trees) / length(r$trees),
-             "qc"  = QuartetConcordance(DisplayedTree(), r$dataset),
-             "mcc" = MutualClusteringConcordance(DisplayedTree(), r$dataset),
-             "spc" = SharedPhylogeneticConcordance(DisplayedTree(), r$dataset),
-             "clc" = ClusteringConcordance(DisplayedTree(), r$dataset),
-             "phc" = PhylogeneticConcordance(DisplayedTree(), r$dataset),
+             "p"   = SplitFrequency(tree, r$trees) / length(r$trees),
+             "qc"  = QuartetConcordance(tree, r$dataset),
+             "mcc" = MutualClusteringConcordance(tree, r$dataset),
+             "spc" = SharedPhylogeneticConcordance(tree, r$dataset),
+             "clc" = ClusteringConcordance(tree, r$dataset),
+             "phc" = PhylogeneticConcordance(tree, r$dataset),
              NULL
       )
-    }), DisplayedTree(), r$treeHash, r$dataHash, input$concordance)
+    }
 
-    LabelConcordance <- \() {
+    # Support for each split; a list, with an entry per tree, when
+    # `DisplayedTree()` is a list of cluster consensus trees.
+    concordance <- bindCache(reactive({
+      LogMsg("concordance()")
+      tree <- DisplayedTree()
+      if (inherits(tree, "phylo")) {
+        TreeConcordance(tree)
+      } else {
+        lapply(tree, TreeConcordance)
+      }
+    }), DisplayedTree(), r$treeHash, DataHash(), input$concordance)
+
+    # `i`: which tree in `DisplayedTree()` has just been plotted, if several
+    LabelConcordance <- function(i = NULL) {
       LogMsg("LabelConcordance()")
-      if (input$concordance != "none" &&
-          inherits(DisplayedTree(), "phylo")) {
+      if (input$concordance != "none") {
+        tree <- DisplayedTree()
         conc <- concordance()
-        if (is.null(conc)) return(invisible())
-        LabelSplits(DisplayedTree(), signif(conc, 3),
+        if (!is.null(i)) {
+          tree <- tree[[i]]
+          conc <- conc[[i]]
+        }
+        if (length(conc) == 0L) return(invisible())
+        LabelSplits(tree, signif(conc, 3),
                     col = SupportColor(conc),
                     frame = "none", pos = 3L)
       }
     }
 
+    # Tell the user why split labels are missing.  Not part of the plot, as
+    # cached plots are shown without running the plotting code.
+    observe({
+      problem <- if (AnyTrees() && !identical(plotFormat(), "space")) {
+        ConcordanceProblem(PlottedTips())
+      }
+      if (is.null(problem)) {
+        removeNotification(ns("concordanceProblem"))
+      } else {
+        Notification(problem, type = "warning", duration = 10,
+                     id = ns("concordanceProblem"))
+      }
+    })
+
     LogConcordance <- function(plottedTree = "plottedTree") {
-      if (input$concordance != "none") {
+      if (input$concordance != "none" &&
+          is.null(ConcordanceProblem(PlottedTips()))) {
         LogCommentP("Calculate split concordance", 1)
         concCode <- switch(
           input$concordance,
@@ -828,7 +895,7 @@ consensus_server <- function(id, r,
                edge.color = edge_col, tip.color = TipCols()[cons$tip.label])
           legend("topright", paste0("Cluster ", i), pch = 15, col = col,
                  pt.cex = 1.5, bty = "n")
-          LabelConcordance()
+          LabelConcordance(i)
         }
       } else {
         PutTree(r$trees)
@@ -1005,19 +1072,21 @@ consensus_server <- function(id, r,
                         input$neverDrop, r$outgroup,
                         distMeth(),
                         input$concordance,
-                        silThreshold()),
+                        silThreshold(),
+                        DataHash(), r$sortTrees),
           "cons" = list(r$treeHash, plotFormat(),
                         r$keepNTips, input$excludedTip,
                         consP(),
                         input$neverDrop, r$outgroup,
-                        input$concordance),
+                        input$concordance,
+                        DataHash(), r$sortTrees),
           "ind" = list(PlottedChar(),
                        whichTree(),
                        input$concordance,
                        r$outgroup,
                        concavity(),
                        input$mapDisplay,
-                       r$dataHash, r$treeHash),
+                       DataHash(), r$sortTrees, r$treeHash),
           "space" = list(r$treeHash, plotFormat(),
                          min(dims(), nProjDim()),
                          TreeCols(),
