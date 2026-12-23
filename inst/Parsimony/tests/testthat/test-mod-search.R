@@ -1116,3 +1116,226 @@ test_that("Repeating a search does not duplicate trees", {
     }
   )
 })
+
+# ---------- Deferred profile searches ----------
+
+# Version of `search_server` whose tasks wait for `gate$Open()` before running,
+# so that tests can act "during" profile preparation deterministically.
+GatedServer <- function(gate) {
+  gate$isOpen <- FALSE
+  gate$waiting <- list()
+  gate$Open <- function() {
+    gate$isOpen <- TRUE
+    for (Resolve in gate$waiting) Resolve(TRUE)
+    gate$waiting <- list()
+  }
+  ExtendedTask <- list(new = function(func) {
+    shiny::ExtendedTask$new(function(...) {
+      args <- list(...)
+      if (gate$isOpen) {
+        return(do.call(func, args))
+      }
+      promises::then(
+        promises::promise(function(resolve, reject) {
+          gate$waiting <- c(gate$waiting, resolve)
+        }),
+        function(value) do.call(func, args)
+      )
+    })
+  })
+  server <- search_server
+  environment(server) <- environment()
+  server
+}
+
+SmallData <- function(seed) {
+  TreeTools::MatrixToPhyDat(matrix(
+    withr::with_seed(seed, sample(0:1, 8 * 12, replace = TRUE)), 8,
+    dimnames = list(paste0("t", 1:8), NULL)
+  ))
+}
+
+RunLoop <- function(session, Until, seconds = 30) {
+  deadline <- Sys.time() + seconds
+  while (!Until() && Sys.time() < deadline) {
+    later::run_now(0.05)
+    session$flushReact()
+  }
+  # Allow any unwanted follow-up to surface
+  for (i in 1:5) {
+    later::run_now(0.02)
+    session$flushReact()
+  }
+}
+
+ProfileState <- function() {
+  r <- make_search_state()
+  r$dataset <- SmallData(1)
+  r$dataHash <- isolate(rlang::hash(r$dataset))
+  r
+}
+
+ProfileArgs <- function(r) {
+  list(
+    r = r,
+    AnyTrees       = reactive(length(r$trees) > 0),
+    HaveData       = reactive(!is.null(r$dataset)),
+    UpdateAllTrees = function(x) r$trees <- r$allTrees <- x,
+    log_fns        = stub_log_fns
+  )
+}
+
+SetProfileInputs <- function(session) {
+  session$setInputs(implied.weights = "prof", concavity = 1, epsilon = 0,
+                    maxReplicates = 2, targetHits = 1, timeout = 1,
+                    effort = -3, nThreads = 1)
+}
+
+test_that("Repeat clicks during profile preparation still start one search", {
+  oldPlan <- future::plan(future::sequential)
+  on.exit(future::plan(oldPlan))
+  r <- ProfileState()
+  gate <- new.env()
+  shiny::testServer(GatedServer(gate), args = ProfileArgs(r), {
+    SetProfileInputs(session)
+    session$setInputs(go = 1)
+    expect_true(ProfilePrepRunning())
+    session$setInputs(go = 2)
+    session$setInputs(go = 3)
+    expect_true(profileSearchPending())
+    expect_false(file.exists(profileCancelFile()))
+    expect_false(r$searchInProgress)
+
+    gate$Open()
+    RunLoop(session, function() r$searchCount > 0)
+    expect_equal(r$searchCount, 1)
+    expect_false(profileSearchPending())
+    expect_equal(profileDataset(), PrepareDataProfile(r$dataset))
+    expect_gt(length(r$trees), 0)
+  })
+})
+
+test_that("Changing dataset during profile preparation cancels the search", {
+  oldPlan <- future::plan(future::sequential)
+  on.exit(future::plan(oldPlan))
+  r <- ProfileState()
+  gate <- new.env()
+  shiny::testServer(GatedServer(gate), args = ProfileArgs(r), {
+    SetProfileInputs(session)
+    session$setInputs(go = 1)
+    expect_true(ProfilePrepRunning())
+    cancelPath <- profileCancelFile()
+
+    newData <- SmallData(2)
+    newTrees <- structure(list(TreeTools::PectinateTree(names(newData))),
+                          class = "multiPhylo")
+    r$dataset <- newData
+    r$dataHash <- rlang::hash(newData)
+    r$trees <- r$allTrees <- newTrees
+    session$flushReact()
+    expect_false(profileSearchPending())
+    expect_true(file.exists(cancelPath))
+
+    gate$Open()
+    RunLoop(session, function() !ProfilePrepRunning())
+    expect_false(r$searchInProgress)
+    expect_equal(r$searchCount, 0)
+    expect_identical(r$trees, newTrees)
+    # Profiles of the old dataset must not be used to score trees
+    expect_null(profileDataset())
+
+    # A search of the new dataset is still possible
+    session$setInputs(go = 2)
+    RunLoop(session, function() r$searchCount > 0)
+    expect_equal(r$searchCount, 1)
+    expect_equal(profileDataset(), PrepareDataProfile(newData))
+  })
+})
+
+test_that("Search requested while cancelled preparation winds down will run", {
+  oldPlan <- future::plan(future::sequential)
+  on.exit(future::plan(oldPlan))
+  r <- ProfileState()
+  gate <- new.env()
+  shiny::testServer(GatedServer(gate), args = ProfileArgs(r), {
+    SetProfileInputs(session)
+    session$setInputs(go = 1)
+    newData <- SmallData(2)
+    r$dataset <- newData
+    r$dataHash <- rlang::hash(newData)
+    session$flushReact()
+    expect_true(ProfilePrepRunning())
+    session$setInputs(go = 2)
+    expect_true(profileSearchPending())
+
+    gate$Open()
+    RunLoop(session, function() r$searchCount > 0)
+    expect_equal(r$searchCount, 1)
+    expect_equal(profileDataset(), PrepareDataProfile(newData))
+  })
+})
+
+test_that("Stop, or a change of weighting, calls off a waiting search", {
+  oldPlan <- future::plan(future::sequential)
+  on.exit(future::plan(oldPlan))
+  for (change in list(list(cancel = 1), list(implied.weights = "off"))) {
+    r <- ProfileState()
+    gate <- new.env()
+    shiny::testServer(GatedServer(gate), args = ProfileArgs(r), {
+      SetProfileInputs(session)
+      session$setInputs(go = 1)
+      expect_true(profileSearchPending())
+      do.call(session$setInputs, change)
+      expect_false(profileSearchPending())
+      expect_true(file.exists(profileCancelFile()))
+      gate$Open()
+      RunLoop(session, function() !ProfilePrepRunning())
+      expect_false(r$searchInProgress)
+      expect_equal(r$searchCount, 0)
+    })
+  }
+})
+
+test_that("Cancel file stops profile preparation", {
+  oldPlan <- future::plan(future::sequential)
+  on.exit(future::plan(oldPlan))
+  r <- ProfileState()
+  shiny::testServer(search_server, args = ProfileArgs(r), {
+    cancelPath <- withr::local_tempfile()
+    file.create(cancelPath)
+    profilePrepTask$invoke(r$dataset, withr::local_tempfile(), cancelPath)
+    RunLoop(session, function() !ProfilePrepRunning())
+    expect_equal(profilePrepTask$status(), "success")
+    expect_null(profilePrepTask$result())
+  })
+})
+
+test_that("Starting tree is built from prepared profiles", {
+  oldPlan <- future::plan(future::sequential)
+  on.exit(future::plan(oldPlan))
+  startData <- NULL
+  # Defined where the sourced module will find it ahead of the package's version
+  AdditionTree <- function(dataset, ...) {
+    startData <<- dataset
+    TreeSearch::AdditionTree(dataset, ...)
+  }
+  server <- search_server
+  environment(server) <- environment()
+
+  for (exclude in list(NULL, c("t2", "t5"))) {
+    r <- ProfileState()
+    r$searchWithout <- exclude
+    taxa <- setdiff(names(isolate(r$dataset)), exclude)
+    startData <- NULL
+    shiny::testServer(server, args = ProfileArgs(r), {
+      SetProfileInputs(session)
+      session$setInputs(go = 1)
+      RunLoop(session, function() r$searchCount > 0)
+      expect_equal(r$searchCount, 1)
+      expect_named(startData, taxa)
+      expect_equal(attr(startData, "info.amounts"),
+                   attr(profileDataset(), "info.amounts"))
+      expect_setequal(TreeTools::TipLabels(r$trees[[1]]), taxa)
+    })
+  }
+})
