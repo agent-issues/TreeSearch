@@ -67,7 +67,8 @@ test_that("SPR works", {
     expect_equal(oldWay, SortTree(test.tr))
   }
   Test(0, 1, 5)
-  Test(64, 1, 5) # Modulo 64!
+  # 80 moves = 7 external edges * 8 + 4 internal edges * 6
+  Test(80, 1, 5) # Modulo 80!
   Test(1, 1, 6)
   Test(2, 1, 7)
   Test(3, 1, 8)

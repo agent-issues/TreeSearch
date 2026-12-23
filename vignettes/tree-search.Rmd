@@ -281,12 +281,12 @@ The rungs it chooses between are:
 
 - `sprint` (≤ 30 taxa): fast search with minimal ratchet.
   Good for small or simple datasets.
-- `default` (31--64 taxa, or any dataset with < 100 character patterns):
+- `default` (31--64 taxa, or any dataset with < 100 characters):
   balanced ratchet and sectorial search.
-- `thorough` (≥ 65 taxa with ≥ 100 patterns): intensive search adding
+- `thorough` (≥ 65 taxa with ≥ 100 characters): intensive search adding
   drift cycles, adaptive ratchet perturbation, more sectorial rounds, and an
   outer cycle loop.
-- `large` (≥ 120 taxa): the `thorough` settings with more replicates.
+- `large` (≥ 120 taxa with ≥ 100 characters): the `thorough` settings with more replicates.
 
 The `effort` parameter shifts that choice up or down.
 It is *relative*, not absolute: `effort = 0` (the default) accepts whatever the

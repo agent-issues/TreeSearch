@@ -394,9 +394,9 @@ step (default 0 = number of tips).}
 
 \item{adaptiveStart}{Logical; use Thompson-sampling (bandit) strategy
 selection for starting trees?  When \code{TRUE}, each replicate draws its
-starting strategy from a pool of options (random Wagner, biased Wagner,
-random tree, pool ratchet, pool NNI-perturb), adapting to which
-strategies yield the best scores.  Default \code{FALSE}.}
+starting strategy from four options (random-order Wagner tree,
+Goloboff-biased Wagner tree, entropy-biased Wagner tree, random tree),
+adapting to which strategies yield the best scores.  Default \code{FALSE}.}
 
 \item{enumTimeFraction}{Numeric between 0 and 0.5; fraction of \code{maxSeconds}
 reserved for MPT enumeration (TBR plateau walk to discover additional

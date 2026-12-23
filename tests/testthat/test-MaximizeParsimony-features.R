@@ -35,6 +35,70 @@ test_that("MaximizeParsimony rejects maxReplicates < 1 (T-341)", {
   )
 })
 
+test_that("MaximizeParsimony() converts deprecated `maxTime` to seconds", {
+  # Capture the time limit that reaches the search engine, without searching
+  SecondsUsed <- function(...) {
+    captured <- new.env(parent = emptyenv())
+    local_mocked_bindings(
+      ts_driven_search = function(contrast, tip_data, weight, levels,
+                                  control, runtimeConfig, ...) {
+        captured[["seconds"]] <- runtimeConfig[["maxSeconds"]]
+        stop("search intercepted")
+      },
+      .package = "TreeSearch"
+    )
+    expect_error(MaximizeParsimony(vinther, verbosity = 0L, ...),
+                 "search intercepted")
+    captured[["seconds"]]
+  }
+
+  # `maxTime` was specified in minutes
+  expect_warning(seconds <- SecondsUsed(maxTime = 1.5),
+                 "Use `maxSeconds` \\(in seconds\\) instead",
+                 class = "deprecatedWarning")
+  expect_equal(seconds, 90)
+
+  # `maxSeconds` takes precedence
+  expect_warning(seconds <- SecondsUsed(maxTime = 1.5, maxSeconds = 7),
+                 class = "deprecatedWarning")
+  expect_equal(seconds, 7)
+})
+
+test_that("MaximizeParsimony(maxTime = ) completes a search", {
+  expect_warning(
+    trees <- MaximizeParsimony(vinther, maxTime = 1, maxReplicates = 1L,
+                               targetHits = 1L, verbosity = 0L),
+    class = "deprecatedWarning"
+  )
+  expect_s3_class(trees, "multiPhylo")
+})
+
+test_that("MaximizeParsimony() rejects discontinued parameters", {
+  for (param in c("ratchIter", "tbrIter", "startIter", "finalIter",
+                  "maxHits", "quickHits", "ratchEW", "tolerance")) {
+    expect_error(
+      do.call(MaximizeParsimony, c(list(vinther), setNames(list(1), param))),
+      paste0("Parameter .", param, ". was discontinued in v2\\.0\\.0")
+    )
+  }
+  expect_error(MaximizeParsimony(vinther, ratchIter = 1, maxHits = 2),
+               "Parameters .ratchIter., .maxHits. were discontinued")
+})
+
+test_that("MaximizeParsimony() only reports truly unknown arguments", {
+  Search <- function(...) {
+    MaximizeParsimony(vinther, maxReplicates = 1L, targetHits = 1L,
+                      verbosity = 0L, ...)
+  }
+  expect_warning(Search(notAnArgument = 1),
+                 "Unknown arguments ignored: .notAnArgument.$")
+
+  warnings <- capture_warnings(
+    Search(concavity = "profile", profile_approx = "mc")
+  )
+  expect_false(any(grepl("Unknown arguments", warnings)))
+})
+
 test_that("replicate-adequacy warning uses unscaled character count (T-342)", {
   # `weight` is the .ScaleWeight()-integerized value (up to ~1260x for
   # fractional weights); the printed `nChars` must reflect the true number

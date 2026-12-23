@@ -4,7 +4,7 @@
 \alias{Suboptimality}
 \title{Compare scores of suboptimal trees}
 \usage{
-Suboptimality(trees, normalize = FALSE)
+Suboptimality(trees, normalize = FALSE, proportional)
 }
 \arguments{
 \item{trees}{List of trees, perhaps generated through \code{SuboptimalTrees()},
@@ -12,6 +12,8 @@ each of which must bear a numeric attribute \code{score} giving its score.}
 
 \item{normalize}{Logical stating whether to normalize results to lowest
 score.}
+
+\item{proportional}{Deprecated; use \code{normalize} instead.}
 }
 \value{
 \code{Suboptimality()} returns a numeric vector listing, for each tree,

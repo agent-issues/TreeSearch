@@ -61,7 +61,7 @@
   # edges).  Neighbour-joining and unrooted inputs are binary but unrooted, so
   # test for rootedness too; multi2di resolves any basal polytomy, rooting the
   # tree, and is a no-op on a tree that is already rooted and binary.
-  if (!ape::is.binary(tree) || !ape::is.rooted(tree)) {
+  if (!.IsRootedBinary(tree)) {
     tree <- ape::multi2di(tree, random = FALSE)
   }
   tree <- TreeTools::Preorder(tree)
@@ -88,7 +88,7 @@
   )
   # phangorn convention: report the unrooted tree.  The kernel returns the two
   # root edges as (length, 0), so unrooting sums them to the true branch length.
-  out <- ape::unroot(out)
+  out <- TreeTools::UnrootTree(out)
   attr(out, "order") <- NULL
   attr(out, "RSS") <- rss
   out

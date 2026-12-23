@@ -502,13 +502,13 @@
 # @details
 # Empirically calibrated on 15 neotrans matrices (61-86 tips) + 4
 # inapplicable.phyData datasets.  Key findings:
-#   - Datasets with few characters (< 100 patterns) have flat parsimony
+#   - Datasets with few characters (< 100) have flat parsimony
 #     landscapes where extra search adds zero score improvement (0/6 benefited).
-#   - Datasets with >= 100 patterns and >= 65 taxa have structured landscapes
+#   - Datasets with >= 100 characters and >= 65 taxa have structured landscapes
 #     where thorough search finds substantially better trees (7/9 benefited,
 #     median +14 steps, max +74 steps at 86 tips / 528 chars).
-#   - At 62 tips (Agnarsson2004, 242 patterns) thorough adds 0 steps; at 65
-#     tips (project3617, 361 patterns) it adds 14 steps.
+#   - At 62 tips (Agnarsson2004, 242 characters) thorough adds 0 steps; at 65
+#     tips (project3617, 361 characters) it adds 14 steps.
 # Merge a strategy preset into a (possibly user-customised) `SearchControl`.
 # Fields the user set explicitly are preserved; every other field takes the
 # preset's value.  A field counts as explicit if it was either
@@ -644,7 +644,7 @@
 # .effortLadder, so `effort = 0` reproduces the previous `strategy = "auto"`
 # choice exactly and the default stays size-aware.
 # @param nTip Integer number of taxa
-# @param nChar Integer number of character patterns (unique columns)
+# @param nChar Integer number of characters, i.e. the sum of the pattern weights
 .AutoRung <- function(nTip, nChar) {
   if (nTip <= 30L) return(1L)                       # sprint
   # Few characters -> flat landscape; thorough search is pointless
@@ -880,8 +880,9 @@
 #'
 #'   The automatic choice is made from dataset size and character count, since
 #'   those predict how much search a matrix repays: `sprint` for <=30 taxa;
-#'   `large` for >=120 taxa with >=100 character patterns; `thorough` for
-#'   65-119 taxa with >=100 character patterns; `default` otherwise.  Because
+#'   `large` for >=120 taxa with >=100 characters; `thorough` for
+#'   65-119 taxa with >=100 characters; `default` otherwise.  Characters that
+#'   share a pattern are each counted.  Because
 #'   `effort` is an offset rather than an absolute level, `effort = 0` gives a
 #'   30-taxon and a 300-taxon matrix quite different searches -- which is the
 #'   intent.
@@ -1115,7 +1116,9 @@
 #' @param .negativeConstraint Internal.  A splits object (or `NULL`) naming
 #'   clades that returned trees must *not* display; used by [`Bremer()`] to run
 #'   converse-constraint searches.  Not intended for direct use.
-#' @param ... Backward compatibility.
+#' @param ... Fields of [`SearchControl()`], which override those in `control`.
+#'   For backward compatibility, `maxTime` (in minutes) is converted to
+#'   `maxSeconds`, with a deprecation warning.
 #'
 #' @return A `multiPhylo` object containing the best tree(s) found, with
 #'   attributes:
@@ -1222,10 +1225,19 @@ MaximizeParsimony <- function(
     .rung = NULL,
     ...
 ) {
+  .CheckArgOrder(tree, dataset, "MaximizeParsimony(dataset, tree)")
 
   # --- Input validation: check dataset first ---
   if (is.null(dataset)) {
     stop("`dataset` cannot be NULL.")
+  }
+  if (!inherits(dataset, "phyDat")) {
+    stop("`dataset` must be a phyDat object.")
+  }
+  if (anyDuplicated(names(dataset))) {
+    stop("Taxon names in `dataset` must be unique; duplicated: ",
+         paste0(unique(names(dataset)[duplicated(names(dataset))]),
+                collapse = ", "))
   }
 
   # Before anything reads `concavity`: the scoring signature and the automatic
@@ -1242,10 +1254,13 @@ MaximizeParsimony <- function(
   # empty, `best_score` never leaves its C++ sentinel of -1, and the
   # empty-pool fallback below would silently return the random starting
   # tree tagged with that bogus score instead of throwing an error.
-  if (length(maxReplicates) != 1L || is.na(maxReplicates) ||
-      as.integer(maxReplicates) < 1L) {
-    stop("`maxReplicates` must be a single integer of at least 1.")
+  .CheckCount(maxReplicates, "maxReplicates", min = 1L)
+  # A missing or negative value would otherwise reach the kernel as `INT_MIN`,
+  # which it reads as "target already met" or "auto-detect thread count".
+  if (!is.null(targetHits)) {
+    .CheckCount(targetHits, "targetHits")
   }
+  .CheckCount(nThreads, "nThreads", note = " (0 detects the number of cores)")
 
   # Capture the scoring conditions the result is optimal under, BEFORE any
   # normalization (e.g. inapplicable aliasing, profile -> Inf).  Attached to the
@@ -1270,13 +1285,15 @@ MaximizeParsimony <- function(
   }
 
   # --- Backward compatibility: intercept maxTime → maxSeconds ---
+  # `maxTime` was measured in MINUTES before v2.0.0.
   dots <- list(...)
   if ("maxTime" %in% names(dots)) {
     if (missing(maxSeconds) || maxSeconds == 0) {
-      maxSeconds <- as.double(dots[["maxTime"]])
+      maxSeconds <- as.double(dots[["maxTime"]]) * 60
     }
     .Deprecated(msg = paste0(
-      "Use `maxSeconds` instead of `maxTime` in MaximizeParsimony().",
+      "`maxTime` (in minutes) is deprecated in MaximizeParsimony(). ",
+      "Use `maxSeconds` (in seconds) instead."
     ))
     dots[["maxTime"]] <- NULL
   }
@@ -1288,10 +1305,11 @@ MaximizeParsimony <- function(
   if (length(legacyHits)) {
     stop("Parameter", if (length(legacyHits) > 1L) "s", " ",
          paste0(sQuote(legacyHits), collapse = ", "),
-         if (length(legacyHits) == 1L) "are" else "were",
+         if (length(legacyHits) == 1L) " was" else " were",
          " discontinued in v2.0.0.\n",
-         "  Use this function's own controls instead ",
-         "(see `?SearchControl`, `maxReplicates`, `maxSeconds`).",
+         "  Search intensity is now set automatically. To adjust it, use ",
+         "`effort`, `maxReplicates`, `targetHits` or `maxSeconds` ",
+         "(see `?MaximizeParsimony`), or `control` (see `?SearchControl`).",
          call. = FALSE)
   }
 
@@ -1304,7 +1322,8 @@ MaximizeParsimony <- function(
   # Named ... args that match SearchControl fields override `control`
   controlFields <- names(SearchControl())
   controlDots <- dots[intersect(names(dots), controlFields)]
-  otherDots <- dots[setdiff(names(dots), controlFields)]
+  # `profile_approx` is read below, when preparing data for profile parsimony
+  otherDots <- dots[setdiff(names(dots), c(controlFields, "profile_approx"))]
   if (length(controlDots)) {
     for (nm in names(controlDots)) {
       control[[nm]] <- controlDots[[nm]]
@@ -1384,7 +1403,10 @@ MaximizeParsimony <- function(
                                       attr(control, "explicit"))) &&
           spec[["enumMultiplier"]] > 1L) {
         control[["enumMaxTrees"]] <-
-          as.integer(control[["poolMaxSize"]] * spec[["enumMultiplier"]])
+          # Avoid integer overflow at the highest rungs
+          as.integer(min(.Machine[["integer.max"]],
+                         as.double(control[["poolMaxSize"]]) *
+                           spec[["enumMultiplier"]]))
       }
 
       # Implied-weights ratchet depth. Under implied weights the optimum often
@@ -1474,6 +1496,21 @@ MaximizeParsimony <- function(
     }
   }
 
+  # --- Validate the resolved settings ---
+  # Fields passed through `...` were assigned straight into `control`, so have
+  # yet to be checked or coerced.  Rebuild only now that the preset has been
+  # applied, so that fields constrained relative to one another (`sectorMinSize`
+  # and `sectorMaxSize`) are compared at the values that the search will use.
+  if (length(controlDots)) {
+    explicitControl <- attr(control, "explicit")
+    control <- do.call(SearchControl,
+                       unclass(control)[intersect(controlFields,
+                                                  names(control))])
+    attr(control, "explicit") <- explicitControl
+  }
+  # Checked here, rather than on entry, to cover a value taken from `maxTime`.
+  maxSeconds <- .CheckMaxSeconds(maxSeconds)
+
   # --- Progress callback: build default cli bar if needed ---
   if (is.null(progressCallback) && verbosity >= 1L && interactive()) {
     pb_env <- new.env(parent = environment())
@@ -1542,10 +1579,6 @@ MaximizeParsimony <- function(
   }
 
   # --- Input validation ---
-  if (!inherits(dataset, "phyDat")) {
-    stop("`dataset` must be a phyDat object.")
-  }
-
   nTip <- length(dataset)
   if (nTip < 4L) {
     stop("Need at least 4 taxa for tree search.")
@@ -1588,6 +1621,7 @@ MaximizeParsimony <- function(
       hsj_alpha < 0 || hsj_alpha > 1) {
     stop("`hsj_alpha` must be a single number in [0, 1].")
   }
+  .CheckXpiwe(xpiwe_r, xpiwe_max_f)
 
   # --- Starting tree(s) ---
   # `tree` may be a single `phylo` or a `multiPhylo` holding a whole pool of

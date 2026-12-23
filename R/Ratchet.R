@@ -91,6 +91,7 @@ Ratchet <- function(tree, dataset,
                     bootstrapIter = searchIter, bootstrapHits = searchHits,
                     verbosity = 1L,
                     suboptimal = sqrt(.Machine[["double.eps"]]), ...) {
+  .CheckArgOrder(tree, dataset, "Ratchet(tree, dataset)")
   epsilon <- sqrt(.Machine[["double.eps"]])
   hits <- 0L
   if (dim(tree[["edge"]])[1] != 2 * tree[["Nnode"]]) {

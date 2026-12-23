@@ -3,12 +3,17 @@
 #' Reports when each tree in a list was first found by tree search.
 #' This information is read from the `firstHit` attribute if present.
 #' If not, trees are taken to be listed in the order in which they were found,
-#' and named according to the search iteration in which they were first hit - 
-#' the situation when trees found by [`MaximizeParsimony()`] are saved to file.
+#' and named according to the search iteration in which they were first hit -
+#' the situation when trees found by [`MaximizeParsimony()`] in TreeSearch 1.x
+#' were saved to file.
+#' 
+#' From TreeSearch 2.0, `MaximizeParsimony()` does not record when each tree was
+#' first found, so its results are returned unchanged.
 #' 
 #' @param trees A list of trees, or a `multiPhylo` object.
 #' @return `trees`, with a `firstHit` attribute listing the number of trees hit
 #' for the first time in each search iteration.
+#' If this information is not available, `trees` is returned unchanged.
 #' @template MRS
 #' 
 #' @examples

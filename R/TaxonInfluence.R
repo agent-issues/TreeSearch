@@ -128,6 +128,7 @@ TaxonInfluence <- function(
     verbosity = 3L,
     ...
   ) {
+  .CheckArgOrder(tree, dataset, "TaxonInfluence(dataset, tree)")
   if (!is.null(savePath)) {
     saveDir <- dirname(paste0(savePath, "taxon_name"))
     if (!dir.exists(saveDir)) {

@@ -49,6 +49,7 @@ Jackknife <- function(tree, dataset,
                       Resampler      = JackknifeTree,
                       jackIter = 5000L, searchIter = 4000L, searchHits = 42L,
                       verbosity = 1L, ...) {
+  .CheckArgOrder(tree, dataset, "Jackknife(tree, dataset)")
   if (dim(tree[["edge"]])[1] != 2 * tree[["Nnode"]]) {
     stop("tree must be bifurcating; try RootTree() or MakeTreeBinary()")
   }
@@ -105,6 +106,10 @@ Jackknife <- function(tree, dataset,
 JackknifeTree <- function (edgeList, dataset, resampleFreq = 2 / 3,
                            TreeScorer = EdgeListScore, EdgeSwapper = NNISwap,
                            maxIter, maxHits, verbosity = 1L, ...) {
+  if (!is.ParsimonyData(dataset)) {
+    stop("`dataset` must be a `ParsimonyData` object; prepare it first with ",
+         "`PrepareData()`, or supply your own `Resampler`.")
+  }
   startWeights <- dataset[["original_weight"]]
   if (sum(startWeights) == 0L) {
     stop("`dataset[[\"original_weight\"]]` sums to zero; no characters ",

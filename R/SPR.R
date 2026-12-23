@@ -84,7 +84,6 @@ SPRWarning <- function (parent, child, error) {
 #' tree <- ape::rtree(20, br=FALSE)
 #' SPR(tree)
 #' }
-#' @importFrom ape root
 #' @importFrom TreeTools Preorder
 #' @export
 SPR <- function(tree, edgeToBreak = NULL, mergeEdge = NULL) {
@@ -123,6 +122,7 @@ SPRMoves <- function (tree, edgeToBreak = integer(0)) UseMethod("SPRMoves")
 #' @importFrom TreeTools Preorder RootTree
 #' @export
 SPRMoves.phylo <- function (tree, edgeToBreak = integer(0)) {
+  .CheckStartTree(tree, NA)
   tree <- Preorder(RootTree(tree, tree[["tip.label"]][1]))
   edges <- unique(.all_spr(tree[["edge"]], edgeToBreak))
   structure(lapply(edges, function (edg) {
@@ -131,12 +131,21 @@ SPRMoves.phylo <- function (tree, edgeToBreak = integer(0)) {
   }), class = "multiPhylo", tip.label = tree[["tip.label"]])
 }
 
+# TreeTools <= 2.5.0's RootTree() may loop forever, ignoring interrupts, if edges
+# do not form a tree, so check before calling it.
+# Leaves are numbered below any internal node.
+.CheckEdgeMatrix <- function (edge) {
+  nTip <- max(0, min(edge[, 1], na.rm = TRUE) - 1)
+  .CheckStartTree(list(edge = edge, tip.label = character(nTip)), NA)
+}
+
 # error checking for all_spr
 .all_spr <- function (edge, break_order) {
   nEdge <- dim(edge)[1]
   if (nEdge < 5) {
     stop("No SPR rearrangements possible on a tree with < 5 edges");
   }
+  StopUnlessBifurcating(edge[, 1])
   nInternal <- floor(nEdge / 2)
   nTip <- nInternal + 1L
   rootNode <- nTip + 1L
@@ -154,6 +163,7 @@ SPRMoves.phylo <- function (tree, edgeToBreak = integer(0)) {
 #' @rdname SPR
 #' @export
 SPRMoves.matrix <- function (tree, edgeToBreak = integer(0)) {
+  .CheckEdgeMatrix(tree)
   tree <- Preorder(RootTree(tree, 1))
   unique(.all_spr(tree, edgeToBreak))
 }
@@ -256,7 +266,7 @@ SPRSwap <- function (parent, child, nEdge = length(parent), nNode = nEdge / 2L,
 
 #' `cSPR()` expects a tree rooted on a single tip. 
 #' @inheritParams TreeTools::Renumber
-#' @param whichMove Integer specifying which SPR move index to perform.
+#' @param whichMove Non-negative integer specifying which SPR move index to perform.
 #' @examples 
 #' tree <- TreeTools::BalancedTree(8)
 #' 

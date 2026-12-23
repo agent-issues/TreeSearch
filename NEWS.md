@@ -56,6 +56,13 @@
 - The documentation of `MutualClusteringConcordance()` and
   `SharedPhylogeneticConcordance()` now states that they return a value for each
   split in `tree`, not for each character.
+- `cSPR()` no longer corrupts memory on Windows and macOS when a tree has more
+  than around 100 leaves.
+
+- `cNNI()`, `cSPR()`, `SPRMoves()` and `TBRMoves()` now give an error, rather
+  than reading or writing outside allocated memory or crashing R, when a tree
+  is not bifurcating, `cSPR()` is given a tree with fewer than four leaves, or
+  `edgeToBreak`, `whichSwitch` or `whichMove` is negative or `NA`.
 - `TreeSearch()`, `Ratchet()` and `Jackknife()` now stop with an error if the
   starting tree lacks some of the taxa in `dataset`.  Leaves were previously
   scored against the wrong rows of the dataset, giving incorrect scores.
@@ -165,6 +172,13 @@
   character weights (e.g. set using `TreeTools::Reweight()`) when taxa are
   dropped from `dataset` to match a tree.  Previously, every character's weight
   was silently reset to 1.
+- `SearchControl()` fields passed directly to `MaximizeParsimony()`, for example
+  `MaximizeParsimony(dataset, poolMaxSize = 0)`, are now checked as they are in
+  `SearchControl()`, instead of reaching the search engine unchecked.
+
+- Missing or negative values of `nThreads`, `targetHits` and `maxSeconds`, and
+  values of `xpiwe_r` and `xpiwe_max_f` outside their documented ranges, now
+  give an error instead of being silently accepted.
 - All functions that take `concavity` now check it in the same way.  Invalid
   values such as `NA` or a misspelt `"profle"` produce an error; `TreeLength()`,
   `PrepareData()` and others previously returned equal-weights results.
@@ -217,6 +231,27 @@
   when `dist` is a split-based TreeDist distance such as the default
   `ClusteringInfoDistance()`. Selections are unchanged.
 
+- `SPRMoves()` and `TBRMoves()` now give an error, rather than running forever,
+  if the edges of `tree` do not form a tree. `ape::unroot()` returns such trees
+  when its input is in preorder; use `TreeTools::UnrootTree()` instead.
+
+- `SPRMoves()` now lists the complete SPR neighbourhood: 2(_n_ - 3)(2_n_ - 7)
+  trees for a tree with _n_ leaves. When bisecting an edge, it only moved the
+  part that lacked the first-labelled leaf, so omitted some trees (around one
+  in twelve with eight leaves). It therefore returns more trees than before.
+  `MaximizeParsimony()` is unaffected.
+
+- `cSPR()` can now reach every tree one SPR move away; it previously missed
+  around one in six with eight leaves. The tree returned for a given random
+  seed therefore changes, as does that for a `whichMove` that exceeds the
+  former number of moves. Lower values of `whichMove` give the same tree as
+  before.
+
+- `SPRMoves()` and `TBRMoves()` are many times faster on large trees.
+
+- `SuccessiveApproximations(outgroup = )` now accepts an outgroup that is not
+  monophyletic, rooting on the smallest clade that contains it.
+
 - `EasyTrees()` no longer freezes for minutes, with no message, when loading
   thousands of trees: trees are sampled from at most 512 evenly spaced trees
   in the selected range, with a notification saying so, and errors that arise
@@ -240,6 +275,33 @@
   not seek out suboptimal trees.  `MaximizeParsimony(collapse = FALSE)` now
   surfaces the per-tree scores of the retained pool via a `scores` attribute (and a `score`
   attribute on each tree), so `Suboptimality()` works on the result directly.
+
+- Invalid input is now reported clearly, rather than being ignored or causing
+  an obscure error:
+
+  - `MaximizeParsimony()` checks that `dataset` is a `phyDat` object in which
+    each taxon name is unique.
+
+  - `Resample()` rejects `proportion` values above one, and warns of
+    unrecognized arguments.
+
+  - `Bremer()` rejects unrecognized values of `format`.
+
+  - `Jackknife()` advises using `PrepareData()` when `dataset` has not been
+    prepared.
+
+  - `AdditionTree()` reports that a dataset contains no informative characters.
+
+  - `ClusteringConcordance()` and `MutualClusteringConcordance()` return `NULL`,
+    with a warning, if `tree` contains no resolved splits.
+
+  - Functions that take both `tree` and `dataset` now say if the two have been
+    swapped, and give the correct order.
+
+- `TreeLength()` returns an empty vector when given no trees.
+
+- `SuccessiveWeights()` now accepts `phyDat` objects; previously, it always
+  returned an error.
 
 - `QuartetConcordance()` gains `unit`, selecting the currency in which quartets
   are counted.  `unit = "nrqs"` (the new default) counts only non-redundant
@@ -265,6 +327,12 @@
   and `QuartetConcordance()` is renamed `chanceCorrect`, which is what it
   controls: the zero point is moved to the value expected under a fixed-marginal
   null.  (The scaling to a maximum of 1 was never governed by this argument.)
+
+- `ClusteringConcordance()` returns different values from TreeSearch 1.x, which
+  divided mutual information by the joint entropy of the split and characters.
+  Values are now divided by the maximum mutual information possible, and by
+  default corrected for chance.  Neither setting of `chanceCorrect` restores the
+  earlier values, so results from the two versions should not be compared.
 
 - `QuartetConcordance()` now applies that chance correction by default
   (`chanceCorrect = TRUE`), matching `ClusteringConcordance()`.  Values may
@@ -923,6 +991,11 @@
   replicate name that merely contains a stage pattern (rather than matching
   it exactly) no longer produces a spurious, garbled stage label.
 
+- `MaximizeParsimony()` no longer names trees by the search stage that found
+  them, or returns a `firstHit` attribute, as the new search engine does not
+  record this.  `WhenFirstHit()` still reads trees saved by TreeSearch 1.x, but
+  returns new results unchanged.
+
 - `TaxonInfluence()`'s distance-weighted mean no longer assumes a fixed
   dimension ordering from a user-supplied `Distance` function; the returned
   matrix's shape is now checked and normalized explicitly.
@@ -1015,14 +1088,21 @@
   for artificially low observed homoplasy.  Set `extended_iw = FALSE` to
   reproduce pre-2.0.0 behaviour.
 - `MaximizeParsimony()` has an entirely new parameter interface.
-  The previous `MaximizeParsimony()` (R-loop search using MorphyLib) has been
-  renamed to `Morphy()`.
-  Code that passes Morphy-style parameters (e.g. `ratchIter`, `tbrIter`,
-  `maxHits`) to `MaximizeParsimony()` will be automatically forwarded to
-  `Morphy()` with a deprecation warning.
-  Update your code to call `Morphy()` directly, or adopt the new
-  `MaximizeParsimony()` parameters.
-  This compatibility shim will be removed in a future release.
+  - `ratchIter`, `tbrIter`, `startIter`, `finalIter`, `maxHits`, `quickHits`,
+    `ratchEW` and `tolerance` are discontinued, and now produce an error.
+    Search intensity is set automatically; adjust it using `effort`,
+    `maxReplicates`, `targetHits`, `maxSeconds` or `control`.
+  - `maxTime` (in minutes) is deprecated in favour of `maxSeconds` (in seconds).
+    Values of `maxTime` are converted, with a warning.
+  - The order of arguments has changed. The third argument was `ratchIter`, and
+    is now `concavity`, so `MaximizeParsimony(dataset, tree, 5)` now conducts
+    an implied weights search with a concavity constant of 5, without warning.
+    Name every argument after `tree`.
+- `Suboptimality(proportional = )` is deprecated; use `normalize` instead.
+- `SuccessiveApproximations()` returns only the best tree from its final
+  iteration.  It no longer retains suboptimal trees or trees from earlier
+  iterations, or starts its search from `tree`.  The `suboptimal` argument has
+  no effect, and now produces a warning if set.
 
 ## C++ search engine
 

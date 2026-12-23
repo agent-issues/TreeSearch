@@ -16,3 +16,28 @@ test_that("SPR handles root rearrangement", {
   expect_warning(SPR(PectinateTree(4), edgeToBreak = 2),
                  "No rearrangement possible with this root position")
 })
+
+test_that("SPRMoves() and TBRMoves() reject edges that do not form a tree", {
+  # ape::unroot(TreeTools::BalancedTree(9)), as returned by ape 5.8-1:
+  # node 10 is its own parent, and leaf 8 is missing.
+  # Without a check, TreeTools 2.5.0's RootTree() loops forever.
+  broken <- structure(list(
+    edge = cbind(
+      c(10L, 11L, 12L, 13L, 13L, 12L, 11L, 14L, 14L, 10L, 10L, 15L, 15L, 10L,
+        16L),
+      c(11L, 12L, 13L,  1L,  2L,  3L, 14L,  4L,  5L, 10L, 15L,  6L,  7L, 16L,
+        9L)
+    ),
+    Nnode = 7L,
+    tip.label = paste0("t", 1:9)
+  ), class = "phylo", order = "preorder")
+
+  expect_error(SPRMoves(broken), "not a valid tree")
+  expect_error(TBRMoves(broken), "not a valid tree")
+  expect_error(SPRMoves(broken[["edge"]]), "not a valid tree")
+  expect_error(TBRMoves(broken[["edge"]]), "not a valid tree")
+
+  valid <- TreeTools::BalancedTree(9)
+  valid[["edge"]][4, 2] <- NA
+  expect_error(SPRMoves(valid[["edge"]]), "malformed edge matrix")
+})

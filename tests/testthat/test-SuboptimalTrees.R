@@ -90,3 +90,24 @@ test_that("SuboptimalTrees() warns and ignores raw poolSuboptimal/poolMaxSize (B
                     maxReplicates = 2L, targetHits = 1L, verbosity = 0L),
     "maxPool")
 })
+
+test_that("Suboptimality() supports deprecated `proportional`", {
+  trees <- lapply(c(10, 12, 15), function(score) {
+    structure(ape::read.tree(text = "(a, (b, (c, d)));"), score = score)
+  })
+  expect_equal(Suboptimality(trees), c(0, 2, 5))
+  expect_equal(Suboptimality(trees, normalize = TRUE), c(0, 0.2, 0.5))
+
+  expect_warning(result <- Suboptimality(trees, proportional = TRUE),
+                 "Use `normalize` instead", class = "deprecatedWarning")
+  expect_equal(result, c(0, 0.2, 0.5))
+  expect_warning(result <- Suboptimality(trees, proportional = FALSE),
+                 class = "deprecatedWarning")
+  expect_equal(result, c(0, 2, 5))
+
+  # `normalize` takes precedence
+  expect_warning(result <- Suboptimality(trees, normalize = FALSE,
+                                         proportional = TRUE),
+                 class = "deprecatedWarning")
+  expect_equal(result, c(0, 2, 5))
+})

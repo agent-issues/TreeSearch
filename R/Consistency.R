@@ -74,6 +74,7 @@
 #' @template MRS
 #' @export
 Consistency <- function (dataset, tree, nRelabel = 0, compress = FALSE) {
+  .CheckArgOrder(tree, dataset, "Consistency(dataset, tree)")
   dsTips <- TipLabels(dataset)
   trTips <- TipLabels(tree)
   if (!setequal(dsTips, trTips)) {
@@ -138,6 +139,7 @@ Consistency <- function (dataset, tree, nRelabel = 0, compress = FALSE) {
 #' @family tree scoring
 #' @template MRS
 ExpectedLength <- function(dataset, tree, nRelabel = 1000, compress = FALSE) {
+  .CheckArgOrder(tree, dataset, "ExpectedLength(dataset, tree)")
   .CheckDataCharLen(dataset)
   .CheckTreeCharLen(tree)
   tree <- .TreeForTaxa(tree, names(dataset))

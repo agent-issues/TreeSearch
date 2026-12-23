@@ -9,7 +9,7 @@ cSPR(tree, whichMove = NULL)
 \arguments{
 \item{tree}{A tree of class \code{\link[ape:read.tree]{phylo}}.}
 
-\item{whichMove}{Integer specifying which SPR move index to perform.}
+\item{whichMove}{Non-negative integer specifying which SPR move index to perform.}
 }
 \description{
 \code{cSPR()} expects a tree rooted on a single tip.
