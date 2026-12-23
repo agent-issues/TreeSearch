@@ -365,25 +365,6 @@ test_that("Multi-state characters with many tips do not overflow", {
   }
 })
 
-test_that("Monte Carlo profiles retain the exact minimum-step probability", {
-  # Regression: the simulated frequency replaced the exact value where at least
-  # ten random trees had the minimum number of steps
-  for (split in list(c(4, 2, 2, 2, 2), c(3, 2, 2), c(30, 3, 2, 2))) {
-    char <- rep(seq_along(split), split)
-    mc <- StepInformation(char, approx = "mc", mcSamples = 20000L)
-    expect_equal(mc[[1]],
-                 (TreeTools::LnUnrooted(sum(split)) -
-                    TreeTools::LnUnrootedMult(split)) / log(2))
-    # Probabilities sum to one: every tree has at most the maximum steps
-    expect_equal(mc[[length(mc)]], 0)
-    expect_true(all(diff(mc) <= 0))
-  }
-  mc <- StepInformation(rep(1:3, c(3, 2, 2)), approx = "mc")
-  exact <- StepInformation(rep(1:3, c(3, 2, 2)), approx = "exact")
-  # Approximation lists step counts that no tree requires, with no information
-  expect_equal(mc[names(exact)], exact, tolerance = 0.02)
-})
-
 test_that("mc_fitch_scores() rejects invalid counts", {
   # Regression: a negative count shrank the tip buffer below the number of
   # entries written to it, causing an out-of-bounds write.
@@ -436,4 +417,23 @@ test_that("StepInformation() handles more than 32 repeated tokens", {
   expect_equal(names(info)[1], as.character(k - 1L))
   # Pairs seldom form cherries, so most need an additional step
   expect_gt(info[["60"]], 1)
+})
+
+test_that("Monte Carlo profiles retain the exact minimum-step probability", {
+  # Regression: the simulated frequency replaced the exact value where at least
+  # ten random trees had the minimum number of steps
+  for (split in list(c(4, 2, 2, 2, 2), c(3, 2, 2), c(30, 3, 2, 2))) {
+    char <- rep(seq_along(split), split)
+    mc <- StepInformation(char, approx = "mc", mcSamples = 20000L)
+    expect_equal(mc[[1]],
+                 (TreeTools::LnUnrooted(sum(split)) -
+                    TreeTools::LnUnrootedMult(split)) / log(2))
+    # Probabilities sum to one: every tree has at most the maximum steps
+    expect_equal(mc[[length(mc)]], 0)
+    expect_true(all(diff(mc) <= 0))
+  }
+  mc <- StepInformation(rep(1:3, c(3, 2, 2)), approx = "mc")
+  exact <- StepInformation(rep(1:3, c(3, 2, 2)), approx = "exact")
+  # Approximation lists step counts that no tree requires, with no information
+  expect_equal(mc[names(exact)], exact, tolerance = 0.02)
 })

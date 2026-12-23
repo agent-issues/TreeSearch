@@ -25,6 +25,18 @@
   polymorphisms.  Missing data was counted as inapplicable, inflating the
   maximum, and thus the retention index reported by `Consistency()`.
   Calculation is also faster, particularly for characters with many states.
+- Profile parsimony treats every fully ambiguous token as missing data. Where a
+  dataset contained more than one such token (e.g. `?` and `{01}` in binary
+  data), all but the first were counted as an additional character state,
+  inflating scores.
+
+- Profile parsimony respects character weights (`attr(dataset, "weight")`),
+  including zero and fractional weights, which `PrepareDataProfile()` previously
+  discarded.
+
+- `ConcordantInformation()` respects character weights, and no longer counts
+  ambiguous tokens such as `{01}` as character states when calculating the
+  amount of information `ignored`.
 - `PhylogeneticConcordance()` no longer fails where only one split of `tree`
   is relevant to a character, whether because the tree contains a single split
   or because leaves are coded as ambiguous.
@@ -44,6 +56,11 @@
 - The documentation of `MutualClusteringConcordance()` and
   `SharedPhylogeneticConcordance()` now states that they return a value for each
   split in `tree`, not for each character.
+- `TreeSearch()`, `Ratchet()` and `Jackknife()` now stop with an error if the
+  starting tree lacks some of the taxa in `dataset`.  Leaves were previously
+  scored against the wrong rows of the dataset, giving incorrect scores.
+  `EdgeListScore()` likewise requires a tree with as many leaves as `dataset`
+  has taxa; larger trees caused it to read beyond the end of the data.
 - `JackLabels()` no longer fails when `tree` contains a single split and
   iterations contain multiple trees, or when `jackTrees` is a single tree.
   An unrecognized `format` is now an error, rather than returning numbers.
@@ -52,24 +69,6 @@
   all trees in `tree` are identical.  Its documentation no longer states that
   `tree` is used as a starting tree; this has not been the case since searches
   moved from `Morphy()` to `MaximizeParsimony()`.
-- `PlotCharacter()` accepts a named `tokenCol`, matching colours to tokens by
-  name, instead of failing with an error.
-- `WideSample()` no longer selects similar trees when `dist` is a measure of
-  similarity.  `TreeDist::NyeSimilarity()` is now used as a distance; other
-  similarity functions, such as `TreeDist::MASTSize()`, and matrices whose
-  diagonal is not zero, now produce an error.
-- Profile parsimony treats every fully ambiguous token as missing data. Where a
-  dataset contained more than one such token (e.g. `?` and `{01}` in binary
-  data), all but the first were counted as an additional character state,
-  inflating scores.
-
-- Profile parsimony respects character weights (`attr(dataset, "weight")`),
-  including zero and fractional weights, which `PrepareDataProfile()` previously
-  discarded.
-
-- `ConcordantInformation()` respects character weights, and no longer counts
-  ambiguous tokens such as `{01}` as character states when calculating the
-  amount of information `ignored`.
 - `StepInformation()` returns correct values for characters in which more than
   32 tokens each occur more than once; steps were previously undercounted.
   The internal function `mc_fitch_scores()` now reports an error if given
@@ -86,20 +85,6 @@
 
 - Character weights so large that tree scores could exceed the range of an
   integer now produce an error, instead of a wrong and often negative score.
-- `TreeLength()`, `MaximizeParsimony()` and `TaxonInfluence()` now respect
-  character weights (e.g. set using `TreeTools::Reweight()`) when taxa are
-  dropped from `dataset` to match a tree.  Previously, every character's weight
-  was silently reset to 1.
-- `TreeSearch()`, `Ratchet()` and `Jackknife()` now stop with an error if the
-  starting tree lacks some of the taxa in `dataset`.  Leaves were previously
-  scored against the wrong rows of the dataset, giving incorrect scores.
-  `EdgeListScore()` likewise requires a tree with as many leaves as `dataset`
-  has taxa; larger trees caused it to read beyond the end of the data.
-- All functions that take `concavity` now check it in the same way.  Invalid
-  values such as `NA` or a misspelt `"profle"` produce an error; `TreeLength()`,
-  `PrepareData()` and others previously returned equal-weights results.
-  Numbers given as text (`"10"`) and abbreviations of `"profile"` are accepted
-  throughout.
 - Character weights are now respected when a `hierarchy` is used
   (`inapplicable = "hsj"` or `"xform"`) in `TreeLength()`,
   `MaximizeParsimony()` and `Resample()`.  Previously, ordinary characters with
@@ -117,6 +102,21 @@
 
 - Scoring with a nested `CharacterHierarchy()` now reports that nesting is not
   yet supported, rather than that a character appears in multiple blocks.
+- `TreeLength()`, `MaximizeParsimony()` and `TaxonInfluence()` now respect
+  character weights (e.g. set using `TreeTools::Reweight()`) when taxa are
+  dropped from `dataset` to match a tree.  Previously, every character's weight
+  was silently reset to 1.
+- All functions that take `concavity` now check it in the same way.  Invalid
+  values such as `NA` or a misspelt `"profle"` produce an error; `TreeLength()`,
+  `PrepareData()` and others previously returned equal-weights results.
+  Numbers given as text (`"10"`) and abbreviations of `"profile"` are accepted
+  throughout.
+- `PlotCharacter()` accepts a named `tokenCol`, matching colours to tokens by
+  name, instead of failing with an error.
+- `WideSample()` no longer selects similar trees when `dist` is a measure of
+  similarity.  `TreeDist::NyeSimilarity()` is now used as a distance; other
+  similarity functions, such as `TreeDist::MASTSize()`, and matrices whose
+  diagonal is not zero, now produce an error.
 - `inapplicable = "xform"` now gives a clear error if the secondary characters in
   a hierarchy block have more than 1024 combinations of states (ten binary
   characters), instead of exhausting memory or taking many seconds to score each
