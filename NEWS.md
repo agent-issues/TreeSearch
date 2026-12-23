@@ -205,6 +205,12 @@
 - `SuccessiveApproximations()` now reports the score of its tree under the
   specified `concavity`, matching `TreeLength()`. Under implied weights and
   profile parsimony, it previously reported an equal weights length.
+- `Resample()`, `BootstrapTree()` and `JackknifeTree()` now resample characters
+  that have fractional weights.  Previously, each such character was treated as
+  hundreds of identical copies, so every replicate was close to the full dataset
+  and support values were overstated.  If any weight is fractional, each
+  character is now drawn whole and keeps its weight.  Results with whole-number
+  weights are unchanged.
 
 - `WideSample(effort = 1)` on tree sets too large for a distance matrix
   converts the trees to splits once, rather than once per selected tree,

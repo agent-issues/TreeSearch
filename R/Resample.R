@@ -159,6 +159,21 @@
 #' 
 #' For other ways to estimate clade concordance, see [`SiteConcordance()`].
 #' 
+#' @section Character weights:
+#' Where every entry of `attr(dataset, "weight")` is a whole number, a weight of
+#' _n_ denotes _n_ identical characters, each resampled separately.
+#'
+#' Where any weight is fractional, each character is instead resampled as a
+#' single unit, contributing its full weight each time that it is drawn.
+#' Characters that share a pattern each take an equal share of its weight.
+#'
+#' Multiplying all weights by a constant can thus change support values, if it
+#' turns fractional weights into whole numbers.
+#'
+#' With a `hierarchy` (`inapplicable = "hsj"` or `"xform"`), each character or
+#' hierarchy block is always resampled as a single unit, even where weights are
+#' whole numbers: a character with weight 2 is one unit, not two.
+#'
 #' @param nReplicates Integer specifying how many resample replicates to run.
 #' Default `1L` runs a single replicate (original behaviour).
 #' When `> 1`, all replicates are run in a single call, optionally in parallel.
@@ -274,6 +289,7 @@ Resample <- function(dataset, tree, method = "jack", proportion = 2 / 3,
   tip_data <- matrix(unlist(dataset, use.names = FALSE),
                      nrow = length(dataset), byrow = TRUE)
   weight <- .ScaleWeight(at$weight)
+  units <- .ResampleUnits(at$weight, at$index)
   levels <- at$levels
   nTip <- length(dataset)
 
@@ -315,6 +331,10 @@ Resample <- function(dataset, tree, method = "jack", proportion = 2 / 3,
     obsCount <- .ObsCount(dataset)
   }
 
+  if (method_idx == 2L) {
+    .CheckBootstrapWeight(units, weight)
+  }
+
   searchArgs <- list(
     contrast = contrast,
     tip_data = tip_data,
@@ -332,7 +352,8 @@ Resample <- function(dataset, tree, method = "jack", proportion = 2 / 3,
     xpiwe = useXpiwe,
     xpiwe_r = as.double(xpiwe_r),
     xpiwe_max_f = as.double(xpiwe_max_f),
-    obs_count = if (useXpiwe) obsCount else integer(0)
+    obs_count = if (useXpiwe) obsCount else integer(0),
+    unitCount = units
   )
 
   if (nReplicates > 1L) {

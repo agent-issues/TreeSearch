@@ -21,6 +21,13 @@ struct ResampleParams {
   bool bootstrap = false;       // false = jackknife, true = bootstrap
   double jack_proportion = 2.0 / 3.0; // jackknife: proportion to keep
 
+  // Number of independently resampled units in each pattern (length
+  // n_patterns), or null to treat a weight of `w` as `w` separate characters.
+  // Each unit drawn contributes weight / unit_count to its pattern, so
+  // fractional weights (scaled up by R's .ScaleWeight()) are resampled by
+  // character, not by scaled copy.  Must be > 0 wherever weight > 0.
+  const int* unit_count = nullptr;
+
   // Driven search params for each replicate
   DrivenParams search;
 };
