@@ -245,6 +245,12 @@
   the results of repeated searches merged, using the selected method; the session
   log includes the `hierarchy`; and the app explains why a method can't be used
   with the current data or settings.
+- `EasyTrees()` retains taxon names when loading data from an Excel
+  spreadsheet, instead of naming taxa after the column header (`Taxon1`,
+  `Taxon2`, ...); the R script that it logs now does the same.
+
+- `EasyTrees()` warns if a Nexus file lists a taxon more than once, or if the
+  number of taxa loaded does not match that specified in the file.
 
 - `WideSample(effort = 1)` on tree sets too large for a distance matrix
   converts the trees to splits once, rather than once per selected tree,
