@@ -187,6 +187,10 @@
   particularly in datasets with inapplicable tokens.  Searches that find fewer
   than `poolMaxSize` trees may take longer as a result; set `maxSeconds` to
   limit the time available.
+- Constrained searches no longer return trees that break the constraint when
+  `constraint` also contains a character that is ignored as trivial (for
+  example, one that codes a single outgroup taxon `0` and all others `1`), or a
+  state that occurs in a single taxon.
 
 - `WideSample(effort = 1)` on tree sets too large for a distance matrix
   converts the trees to splits once, rather than once per selected tree,

@@ -225,6 +225,99 @@ test_that("a three-state constraint says what it does and does not enforce", {
 })
 
 
+test_that("an ignored constraint character does not disable the others", {
+  # The post-hoc check used to score the whole of `constraint`, ignored
+  # characters included, against a minimum length to which each singleton
+  # contributed a step that the engine's own length leaves out.  Compliant trees
+  # therefore failed the check, and trees one step too long passed it.
+  outgroup <- c("0", rep("1", 7))
+  Coded <- function(...) {
+    MatrixToPhyDat(matrix(c(...), nrow = 8, dimnames = list(taxa, NULL)))
+  }
+  ab <- c("1", "1", "0", "0", "0", "0", "0", "0")
+
+  for (constraint in list(Coded(ab, outgroup), Coded(outgroup, ab))) {
+    expect_warning(
+      consArgs <- TreeSearch:::.PrepareConstraint(constraint, abDataset),
+      "Ignoring trivial constraint character"
+    )
+    expect_equal(
+      consArgs,
+      TreeSearch:::.PrepareConstraint(Coded(ab), abDataset)
+    )
+
+    for (seed in 1:3) {
+      set.seed(seed)
+      expect_warning(
+        result <- MaximizeParsimony(abDataset, constraint = constraint,
+                                    maxReplicates = 4L, verbosity = 0L),
+        "Ignoring trivial constraint character"
+      )
+      expect_equal(AllShown(result, c("a", "b"), letters[3:8]), length(result))
+      expect_equal(as.numeric(attr(result, "score")), 10)
+    }
+  }
+})
+
+
+test_that("an ignored constraint character is harmless on real data", {
+  vinther <- TreeSearch::inapplicable.phyData[["Vinther2008"]]
+  labels <- names(vinther)
+  set.seed(2)
+  clade <- sample(labels[-1], 4)
+  constraint <- cbind(ifelse(labels %in% clade, "1", "0"),
+                      c("0", rep("1", length(labels) - 1)))
+  rownames(constraint) <- labels
+  # A seed for which every returned tree used to break the constraint, with a
+  # score of 89: too good to be true.
+  set.seed(8)
+  expect_warning(
+    result <- MaximizeParsimony(vinther,
+                                constraint = MatrixToPhyDat(constraint),
+                                maxReplicates = 6L, verbosity = 0L),
+    "Ignoring trivial constraint character 2"
+  )
+  expect_equal(AllShown(result, clade, setdiff(labels, clade)), length(result))
+  expect_equal(as.numeric(attr(result, "score")), 90)
+})
+
+
+test_that("the post-hoc check scores exactly the enforced splits", {
+  # `c` holds an intermediate state that no other taxon shares: like a
+  # singleton, it costs a step on every tree, which the engine does not count.
+  # `d` is ambiguous, and `h` is absent from the constraint.
+  constraint <- MatrixToPhyDat(matrix(
+    c("2", "2", "1", "?", "0", "0", "0",
+      "0", "0", "0", "0", "0", "2", "2"),
+    nrow = 7, dimnames = list(taxa[1:7], NULL)
+  ))
+  expect_warning(
+    consArgs <- TreeSearch:::.PrepareConstraint(constraint, abDataset),
+    "more than two states"
+  )
+  # Read the characters back as sets of permitted states.
+  permitted <- consArgs[["consContrast"]][consArgs[["consTipData"]], ]
+  coding <- matrix(ifelse(rowSums(permitted) == 2, NA, permitted[, 2]),
+                   nrow = 8)
+  expect_equal(coding, unname(t(consArgs[["consSplitMatrix"]])),
+               ignore_attr = TRUE)
+  expect_equal(consArgs[["consWeight"]], c(1L, 1L))
+  expect_equal(consArgs[["consExpectedScore"]], 2L)
+
+  # Pulling against the constraint: abDataset supports (a, e) and (b, f).
+  for (seed in 1:3) {
+    set.seed(seed)
+    suppressWarnings(
+      result <- MaximizeParsimony(abDataset, constraint = constraint,
+                                  maxReplicates = 4L, verbosity = 0L)
+    )
+    expect_equal(AllShown(result, c("a", "b"), c("e", "f", "g")),
+                 length(result))
+    expect_equal(AllShown(result, c("f", "g"), letters[1:5]), length(result))
+  }
+})
+
+
 test_that("collapse keeps the constraint visible (T-403)", {
   # Only (a, e) and (b, f) are supported, so the branch that separates
   # {a, b} from {c, d} is unsupported and collapses -- taking the constraint
