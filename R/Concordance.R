@@ -434,7 +434,8 @@ QCol <- function(quality, amount) {
 #' @inheritParams ConcordanceTable
 #' @export
 QALegend <- function(where = c(0.1, 0.3, 0.1, 0.3), n = 5, Col = QACol,
-                     xlab = "Amount \U2192", ylab = "Quality \U2192", ...) {
+                     xlab = expression(Amount %->% ""),
+                     ylab = expression(Quality %->% ""), ...) {
   oPar <- par(fig = where, new = TRUE, mar = rep(0, 4), xpd = NA)
   on.exit(par(oPar))
   n <- rep(n, length.out = 2)
