@@ -522,3 +522,54 @@ test_that("Split support needs data for the plotted leaves only", {
     }
   )
 })
+
+test_that("Emptied and cleared boxes are heeded", {
+  skip_if_not_installed("Rogue")
+  set.seed(42)
+  trees <- ape::rmtree(20, 10)
+  tips <- trees[[1]]$tip.label
+  r <- make_cons_state()
+  r$trees <- trees
+  r$treeHash <- "emptied"
+  r$visibleConfigs <- c("consConfig", "treePlotConfig", "droppedTips")
+  r$outgroup <- tips[[1]]
+  testServer(
+    consensus_server,
+    args = stub_cons_args(
+      r,
+      AnyTrees = reactive(TRUE),
+      tipLabels = reactive(tips),
+      HaveData = reactive(FALSE)
+    ),
+    {
+      session$setInputs(
+        outgroup = tips[[1]], neverDrop = NULL, excludedTip = "",
+        consP = 1, whichTree = 0L, concordance = "none",
+        mapDisplay = character(0), keepNTips = 0L
+      )
+      session$elapse(200)
+      session$setInputs(keepNTips = r$keepNTips)
+
+      # Root on: emptying the box unsets the outgroup, without refilling it
+      r$oldOutgroup <- NULL
+      session$setInputs(outgroup = KeptTips()[[2]])
+      expect_equal(r$outgroup, KeptTips()[[2]])
+      session$setInputs(outgroup = NULL)
+      expect_null(r$outgroup)
+      session$setInputs(outgroup = KeptTips()[[3]])
+      expect_equal(r$outgroup, KeptTips()[[3]])
+
+      # Tips to show: a cleared box shows all tips, and survives an update
+      session$setInputs(keepNTips = NA_integer_)
+      expect_setequal(KeptTips(), tips)
+      session$setInputs(neverDrop = tips[1:2])
+      session$elapse(200)
+      expect_false(is.na(r$keepNTips))
+
+      # Never drop: emptying the box restores the original selection
+      session$setInputs(neverDrop = NULL)
+      session$elapse(200)
+      expect_length(KeptTips(), max(3, nNonRogues()))
+    }
+  )
+})
