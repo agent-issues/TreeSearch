@@ -35,6 +35,13 @@
   It also no longer misses some agreement where more than eight leaves are
   unambiguous.
 
+- `SharedPhylogeneticConcordance()` is now normalized against the phylogenetic
+  information content of each split, matching its numerator, rather than against
+  its clustering information.  A split that every character matches
+  exactly thus scores 1, whatever the size of the tree.
+  **Values, including the `weighted.mean` attribute, differ from those
+  returned by earlier versions.**
+
 - `MutualClusteringConcordance()` and `SharedPhylogeneticConcordance()` now
   ignore characters that are ambiguous in every leaf, instead of failing.
 
