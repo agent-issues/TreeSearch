@@ -117,6 +117,35 @@ test_that("HierarchyFromNames parses TNT-style names", {
   expect_setequal(HierarchyChars(h), c(1, 2, 3, 4, 5))
 })
 
+test_that("HierarchyFromNames reads names from ReadCharacters()", {
+  nms <- c("sup_tail", "sub_tail_colour", "sub_tail_shape",
+           "sup_wing", "sub_wing_venation", "eyes of newt")
+  expect_equal(HierarchyFromNames(gsub("_", " ", nms)),
+               HierarchyFromNames(nms))
+
+  # Spaces are retained where underscores are present
+  expect_equal(
+    HierarchyFromNames(c("sup_left wing", "sub_left wing_colour")),
+    CharacterHierarchy("1" = 2)
+  )
+
+  nexus <- tempfile(fileext = ".nex")
+  on.exit(unlink(nexus))
+  writeLines(c(
+    "#NEXUS", "BEGIN CHARACTERS;", "DIMENSIONS NCHAR=3;",
+    "FORMAT DATATYPE=STANDARD MISSING=? GAP=- SYMBOLS=\"01\";",
+    "CHARSTATELABELS",
+    "  1 sup_tail / absent present,",
+    "  2 sub_tail_colour / red blue,",
+    "  3 eyes / absent present;",
+    "MATRIX", "  a  0-0", "  b  0-1", "  c  101", "  d  110", ";", "END;"
+  ), nexus)
+  expect_equal(
+    HierarchyFromNames(colnames(TreeTools::ReadCharacters(nexus))),
+    CharacterHierarchy("1" = 2)
+  )
+})
+
 test_that("HierarchyFromNames returns NULL with no hierarchy", {
   nms <- c("eyes", "legs", "wings")
   expect_null(HierarchyFromNames(nms))

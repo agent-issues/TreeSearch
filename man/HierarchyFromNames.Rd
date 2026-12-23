@@ -20,6 +20,12 @@ named \verb{sub_<tag>[_suffix]}.  Tags must match between a controlling
 character and its dependents.  Nested hierarchies are detected when a
 \code{sub_} character is also a \code{sup_} for further characters.
 }
+\details{
+\code{\link[TreeTools:ReadCharacters]{ReadCharacters()}} replaces underscores in
+character names with spaces, so spaces are treated as underscores in any name
+that contains no underscore: \verb{sub tail colour} is equivalent to
+\code{sub_tail_colour}.
+}
 \examples{
 names <- c("sup_tail", "sub_tail_colour", "sub_tail_shape",
             "sup_wing", "sub_wing_venation", "eyes")
