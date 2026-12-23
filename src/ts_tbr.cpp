@@ -641,8 +641,13 @@ static int reroot_fragment(TreeState& tree, int frag_root,
 // enumeration as the EW path; only the scoring/acceptance differs.  Lazy
 // (convergence only).  Snapshot the clean topology once, then
 // restore->apply->rescore per candidate so each starts clean.
+//
+// `should_stop` is polled once per rooting of the left half.  When it fires, the
+// best move found so far (if any) is still applied, so tree and best_score stay
+// in step; but a false return then certifies nothing.
 static bool try_root_edge_moves_rescore(TreeState& tree, const DataSet& ds,
-                                        double& best_score) {
+                                        double& best_score,
+                                        const std::function<bool()>& should_stop) {
   const int n_tip = tree.n_tip;
   const int cL = tree.left[0];
   const int cR = tree.right[0];
@@ -682,7 +687,7 @@ static bool try_root_edge_moves_rescore(TreeState& tree, const DataSet& ds,
 
   double best_cand = best_score;
   int bestLi = -1, bestRi = -1;
-  for (int li = 0; li < nL; ++li) {
+  for (int li = 0; li < nL && !should_stop(); ++li) {
     for (int ri = 0; ri < nR; ++ri) {
       if (li == 0 && ri == 0) continue;            // identity = current tree
       if (rejoin(li, ri)) {
@@ -734,10 +739,13 @@ static bool try_root_edge_moves_rescore(TreeState& tree, const DataSet& ds,
 // current root join) via reroot_fragment on each half, rejoining at n_tip, and
 // returns true; else leaves the tree unchanged and returns false.
 static bool try_root_edge_moves(TreeState& tree, const DataSet& ds,
-                                double& best_score, bool ew_directional) {
+                                double& best_score, bool ew_directional,
+                                const std::function<bool()>& should_stop) {
   // IW/NA cannot use the additive base_split decomposition below; route them to
   // the apply+rescore variant (same enumeration, exact scoring).
-  if (!ew_directional) return try_root_edge_moves_rescore(tree, ds, best_score);
+  if (!ew_directional) {
+    return try_root_edge_moves_rescore(tree, ds, best_score, should_stop);
+  }
 
   const int n_tip = tree.n_tip;
   const int tw = tree.total_words;
@@ -963,8 +971,13 @@ uint64_t exact_verify_cache_key(const TreeState& tree, const DataSet& ds) {
 // apply_tbr_move re-clips from the original tree exactly as the scan's accept
 // path does.  EW/IW never use this (their scan is exact); the caller gates it on
 // has_na, so the default and EW/IW paths are byte-identical.
+//
+// One sweep can take seconds, so `should_stop` is polled once per fragment
+// rerooting.  When it fires, the tree is left as it was on entry (or with an
+// improving root-edge move applied), and the unfinished verdict is not memoized.
 static bool exact_verify_sweep(TreeState& tree, const DataSet& ds,
-                               double& best_score) {
+                               double& best_score,
+                               const std::function<bool()>& should_stop) {
   const double eps = std::isfinite(ds.concavity) ? 1e-9 : 0.5;
   // Plain locals (not thread_local): MinGW emutls thread_local teardown across
   // std::thread spawn/exit corrupted the heap on the parallel path.  Each worker
@@ -1045,7 +1058,8 @@ static bool exact_verify_sweep(TreeState& tree, const DataSet& ds,
   save_topology(tree, snap);
   in_sub.assign(tree.n_node, 0);
 
-  for (int clip_node = 0; clip_node < tree.n_node; ++clip_node) {
+  bool stopped = false;
+  for (int clip_node = 0; clip_node < tree.n_node && !stopped; ++clip_node) {
     if (clip_node == tree.n_tip) continue;            // display root
     int nx = tree.parent[clip_node];
     if (nx < 0 || nx == tree.n_tip) continue;         // root child (scan parity)
@@ -1071,6 +1085,7 @@ static bool exact_verify_sweep(TreeState& tree, const DataSet& ds,
 
     bool found = false;
     for (int ri = 0; ri < n_reroot && !found; ++ri) {
+      if (should_stop()) { stopped = true; break; }
       int rp = (ri == 0) ? -1 : sub_edges[ri - 1].first;   // -1 => SPR (no reroot)
       int rc = (ri == 0) ? -1 : sub_edges[ri - 1].second;
       for (int below = 0; below < tree.n_node; ++below) {
@@ -1165,6 +1180,7 @@ static bool exact_verify_sweep(TreeState& tree, const DataSet& ds,
   restore_topology(tree, snap);               // clip loop found no improver
   tree.build_postorder();
   best_score = full_rescore(tree, ds);
+  if (stopped) return false;
 
   // The clip loop skips root-child clips (the nx==n_tip guard above), so the ONE
   // unrooted edge n_tip sits on (cL-cR) is never enumerated — one blind edge with
@@ -1174,7 +1190,11 @@ static bool exact_verify_sweep(TreeState& tree, const DataSet& ds,
   // convergence) before declaring an optimum, so the verdict — and the memoized
   // FALSE — means a TRUE unrooted-TBR optimum over all 2n-3 edges, not just the
   // 2n-4 non-root ones.
-  if (try_root_edge_moves_rescore(tree, ds, best_score)) return true;
+  if (try_root_edge_moves_rescore(tree, ds, best_score,
+                                  [&] { return stopped = should_stop(); })) {
+    return true;
+  }
+  if (stopped) return false;
 
   evs_false_cache.insert(cache_key);          // memoize: true unrooted-TBR optimum
   return false;
@@ -1890,11 +1910,20 @@ TBRResult tbr_search(TreeState& tree, const DataSet& ds,
   TopoSnapshot snap;
   bool keep_going = true;
   bool need_shuffle = true;  // optimization #6: defer reshuffle
-  // Poll timeout every n_tip clips to avoid overhead on small trees
-  // while ensuring responsiveness on large ones.
+  // Poll timeout every n_tip clips to avoid overhead on small trees, or sooner
+  // once enough candidates have been scored: a clip's cost grows with the square
+  // of the tree size, so a clip count alone lets the gap reach a second or more.
   const int timeout_interval = std::max(tree.n_tip, 50);
+  const int timeout_evals = 16384;
   int clips_since_timeout_check = 0;
-  bool timed_out = false;
+  int evals_at_timeout_check = 0;
+  bool timed_out = false;               // by the clock, or by an interrupt
+  const std::function<bool()> should_stop = [&]() -> bool {
+    if (!timed_out) {
+      timed_out = ts::check_interrupt() || (check_timeout && check_timeout());
+    }
+    return timed_out;
+  };
 
   // Per-pass diagnostic counters
   int pass_index = 0;
@@ -1945,6 +1974,10 @@ TBRResult tbr_search(TreeState& tree, const DataSet& ds,
    l3b_base_current = false;
   while (keep_going && !timed_out) {
     keep_going = false;
+
+    // An accepted move ends the pass before the per-clip poll below, so a walk
+    // that accepts move after move (e.g. enumerating a plateau) must poll here.
+    if (pass_index > 0 && should_stop()) break;
 
     // Optimization #7: save state snapshot once per pass, not per candidate.
     // After a rejected move, state_snap.restore() returns the tree to exactly
@@ -3142,10 +3175,13 @@ TBRResult tbr_search(TreeState& tree, const DataSet& ds,
         ts::heartbeat(params.heartbeat_label, best_score, 64);
       }
 
-      if (ts::check_interrupt()) break;
+      if (ts::check_interrupt()) { timed_out = true; break; }
       ++clips_since_timeout_check;
-      if (check_timeout && clips_since_timeout_check >= timeout_interval) {
+      if (check_timeout &&
+          (clips_since_timeout_check >= timeout_interval ||
+           n_evaluated - evals_at_timeout_check >= timeout_evals)) {
         clips_since_timeout_check = 0;
+        evals_at_timeout_check = n_evaluated;
         if (check_timeout()) { timed_out = true; break; }
       }
     }
@@ -3217,7 +3253,7 @@ TBRResult tbr_search(TreeState& tree, const DataSet& ds,
       // candidate-based metric because it never bumps n_candidates_evaluated.
       const auto _t_evs = na_timing ? std::chrono::steady_clock::now()
                                     : std::chrono::steady_clock::time_point{};
-      improved = exact_verify_sweep(tree, ds, best_score);
+      improved = exact_verify_sweep(tree, ds, best_score, should_stop);
       // na_n_evs_improved is counted ALWAYS (only the ns bracket is
       // TS_NA_TIMING-gated): it says how often certification found a real
       // improving move rather than merely proving optimality, which is the
@@ -3226,7 +3262,8 @@ TBRResult tbr_search(TreeState& tree, const DataSet& ds,
       if (improved) ++ds.na_n_evs_improved;
       if (na_timing) ds.na_t_evs_ns += ns_since(_t_evs);
     } else {
-      improved = try_root_edge_moves(tree, ds, best_score, ew_directional);
+      improved = try_root_edge_moves(tree, ds, best_score, ew_directional,
+                                     should_stop);
     }
     if (neg_constrained && improved && displays_forbidden_clade(tree, *cd)) {
       restore_topology(tree, neg_pre_snap);
@@ -3237,6 +3274,7 @@ TBRResult tbr_search(TreeState& tree, const DataSet& ds,
     }
     if (!improved) break;
     score_fresh = true;
+    if (timed_out) break;                  // tree and best_score are in step
     if (!collapsed.empty()) {
       if (collapse_aggr) compute_collapsed_flags_aggressive(tree, ds, collapsed);
       else               compute_collapsed_flags(tree, ds, collapsed);

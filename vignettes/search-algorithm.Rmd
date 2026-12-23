@@ -619,7 +619,9 @@ the arbitrary resolution of polytomies.
 
 `maxSeconds` imposes a wall-clock time limit.
 Timeout is checked between search phases and periodically within TBR, SPR,
-and NNI passes (every $n_{\text{tip}}$ candidate evaluations).
+NNI and drift passes, sectorial searches, tree fusing, and the exact check that
+a tree is locally optimal when characters are inapplicable.
+A search thus typically stops within a few tens of milliseconds of its limit.
 A replicate that is cut short contributes the best tree it had reached to the
 pool, provided that tree satisfies any constraint, but is not counted among the
 completed replicates.

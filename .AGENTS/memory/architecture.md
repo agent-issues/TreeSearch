@@ -78,6 +78,9 @@ Profile mode sets `ds.concavity = 1.0` (finite sentinel) so existing
 - While workers run, the main thread makes every R API call that can longjmp
   (interrupt check, `Rprintf()`) through `r_call_with_workers()`, so that
   `WorkerGroup` joins them before the jump leaves the frame they refer to
+- Every `tbr_search()` or `tree_fuse()` call reachable from a search must be
+  given `check_timeout`, including those on reduced datasets; without it, one
+  call can overrun `maxSeconds` by seconds
 - Worker threads make no R API calls — `ts_rng.h` provides `thread_local`
   dispatch (null → R API for serial; set → thread-local for parallel)
 

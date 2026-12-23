@@ -97,7 +97,8 @@ void r_call_with_workers(F&& f) {
 // --- ThreadSafePool ---
 
 void ThreadSafePool::fuse_round(DataSet& ds, const DrivenParams& params,
-                                ConstraintData* cd) {
+                                ConstraintData* cd,
+                                const std::function<bool()>& check_timeout) {
   std::lock_guard<std::mutex> lock(mu_);
   if (pool_.size() < 2) return;
 
@@ -120,7 +121,7 @@ void ThreadSafePool::fuse_round(DataSet& ds, const DrivenParams& params,
   const bool fuse_pairwise = fp_env && fp_env[0] == '1';
 
   TreeState fused = pool_.best().tree;
-  tree_fuse(fused, ds, pool_, fp);
+  tree_fuse(fused, ds, pool_, fp, check_timeout);
   double fused_score = score_tree(fused, ds);
 
   if (fuse_pairwise) {
@@ -135,7 +136,7 @@ void ThreadSafePool::fuse_round(DataSet& ds, const DrivenParams& params,
     const int n_recip = std::min<int>(recip.size(), 4);
     for (int ri = 0; ri < n_recip; ++ri) {
       TreeState cand = entries[recip[ri]].tree;
-      tree_fuse(cand, ds, pool_, fp);
+      tree_fuse(cand, ds, pool_, fp, check_timeout);
       double cs = score_tree(cand, ds);
       if (cs < fused_score) { fused = std::move(cand); fused_score = cs; }
     }
@@ -343,7 +344,8 @@ void worker_thread(WorkerContext ctx) {
     if (ctx.params->fuse_interval > 0 &&
         done > 0 && done % ctx.params->fuse_interval == 0
         && ctx.shared_pool->size() >= 2) {
-      ctx.shared_pool->fuse_round(ds_local, *ctx.params, cd_ptr);
+      ctx.shared_pool->fuse_round(ds_local, *ctx.params, cd_ptr,
+                                  worker_check_timeout);
     }
   }
 
@@ -702,13 +704,17 @@ DrivenResult parallel_driven_search(
     auto now = std::chrono::steady_clock::now();
     return std::chrono::duration<double>(now - start_time).count();
   };
+  // Whatever polls this stops when it returns true, so the set of trees is then
+  // incomplete: report it as a timeout, even if the replicates themselves ended
+  // on a stopping rule.
   auto check_enum_timeout = [&]() -> bool {
-    if (use_timeout && elapsed_now() >= full_deadline) return true;
-    if (!cancel_path.empty()) {
+    bool out_of_time = use_timeout && elapsed_now() >= full_deadline;
+    if (!out_of_time && !cancel_path.empty()) {
       FILE* cf = std::fopen(cancel_path.c_str(), "r");
-      if (cf) { std::fclose(cf); return true; }
+      if (cf) { std::fclose(cf); out_of_time = true; }
     }
-    return false;
+    if (out_of_time) result.timed_out = true;
+    return out_of_time;
   };
 
   // Raise the retention ceiling for enumeration only.  `pool_out` is already

@@ -1118,7 +1118,8 @@
 #'     \item{`last_improved_rep`}{1-based index of the replicate that last
 #'       improved the best score (0 if not tracked, e.g. parallel search).}
 #'     \item{`timed_out`}{Logical: `TRUE` if the search stopped because
-#'       `maxSeconds` was exceeded.}
+#'       `maxSeconds` was exceeded, or if the time limit cut short the final
+#'       enumeration of equally short trees, so that some may be missing.}
 #'     \item{`consensus_stable`}{Logical: `TRUE` if the search stopped
 #'       because the strict consensus was unchanged for
 #'       `consensusStableReps` consecutive replicates.}

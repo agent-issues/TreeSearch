@@ -141,6 +141,54 @@ test_that("Timed-out parallel search respects its constraint", {
   }
 })
 
+test_that("Sectorial searches stop at the time limit", {
+  skip_on_cran()
+  # With inapplicable tokens, solving a single sector takes seconds.
+  # The allowance is generous, as test machines may be heavily loaded.
+  zhu <- inapplicable.phyData[["Zhu2013"]]
+  for (nThreads in 1:2) {
+    set.seed(2)
+    elapsed <- system.time(
+      result <- MaximizeParsimony(zhu, maxSeconds = 0.5, nThreads = nThreads,
+                                  collapse = FALSE, verbosity = 0L)
+    )[["elapsed"]]
+    expect_lt(elapsed, 1.5)
+    expect_true(attr(result, "timed_out"))
+    expect_equal(TreeLength(result[[1]], zhu), attr(result, "score"))
+  }
+})
+
+test_that("Cutting short the listing of optimal trees is a timeout", {
+  skip_on_cran()
+  # Six unlinked groups of five leaves: optimal trees are effectively unlimited,
+  # and are found by accepting one equal-score move after another.
+  tokens <- matrix("0", 40, 6, dimnames = list(paste0("t", 1:40), NULL))
+  for (i in 1:6) {
+    tokens[5 * i - 4:0, i] <- "1"
+  }
+  dataset <- TreeTools::MatrixToPhyDat(tokens)
+  Search <- function(nThreads, maxSeconds, enumMaxTrees) {
+    set.seed(1)
+    MaximizeParsimony(dataset, maxReplicates = 2L, targetHits = 1L,
+                      maxSeconds = maxSeconds, nThreads = nThreads,
+                      collapse = FALSE, verbosity = 0L,
+                      control = SearchControl(enumMaxTrees = enumMaxTrees))
+  }
+  for (nThreads in 1:2) {
+    elapsed <- system.time(
+      cut <- Search(nThreads, maxSeconds = 1, enumMaxTrees = 1e6L)
+    )[["elapsed"]]
+    expect_lt(elapsed, 3)
+    # The replicates themselves finished
+    expect_gt(attr(cut, "replicates"), 0L)
+    expect_true(attr(cut, "timed_out"))
+
+    # Filling the pool is not a timeout
+    full <- Search(nThreads, maxSeconds = 60, enumMaxTrees = 20L)
+    expect_false(attr(full, "timed_out"))
+  }
+})
+
 # --- 4. Edge cases ---
 
 test_that("nThreads=0 (auto-detect) is capped at 2 in tests", {
