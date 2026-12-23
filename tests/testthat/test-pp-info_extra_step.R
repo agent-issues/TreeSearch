@@ -19,8 +19,10 @@ test_that("StepInformation() works", {
   expect_true(all(is.finite(StepInformation(rep.int(1:3, 2L), maxSeconds = 200))))
   expect_error(StepInformation(rep.int(1:3, 2L), maxSeconds = -1),
                "non-negative")
-  expect_error(StepInformation(rep.int(1:3, 2L), maxSeconds = Inf),
+  expect_error(StepInformation(rep.int(1:3, 2L), maxSeconds = NA_real_),
                "non-negative")
+  expect_equal(StepInformation(rep.int(1:3, 2L), maxSeconds = Inf),
+               StepInformation(rep.int(1:3, 2L), maxSeconds = 200))
 })
 
 test_that("Carter1() matches profile counts", {

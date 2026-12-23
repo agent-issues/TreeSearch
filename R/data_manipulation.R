@@ -8,21 +8,44 @@
 # as hardware turns over; `MaddisonSlatkin.cpp` reserves against the largest
 # of them, so nothing this gate admits can overflow a table.
 # Worst-case (balanced) partitions, bitmask encoding (states at 2^(i-1)):
-#   k=3: n=27 (9,9,9)     sc=75  logB 990  logPVec 27951  <- threshold
-#        n=20 (8,7,5)     sc=42  logB 422  logPVec 12047
-#   k=4: n=13 (4,3,3,3)   sc=50  logB 305  logPVec  9555  <- threshold
-#   k=5: n=9  (2,2,2,2,1) sc=35  logB 142  logPVec  4990  <- threshold
+#   k=3: n=27 (9,9,9)     sc=75  logB 990  logPVec 6993  <- threshold
+#        n=20 (8,7,5)     sc=42  logB 422  logPVec 3017
+#   k=4: n=13 (4,3,3,3)   sc=50  logB 305  logPVec 4785  <- threshold
+#   k=5: n=9  (2,2,2,2,1) sc=35  logB 142  logPVec 4991  <- threshold
 #
-# This gate is not the latency control, and should not be tuned as one.  It
-# skips work hopeless enough not to be worth starting; callers can set a
-# per-character time budget with `maxSeconds` in `StepInformation()`, which
-# stops the recursion mid-flight and falls back to Monte Carlo.
-#
-# Consequently these thresholds may be generous without forcing callers to
-# wait: they can select a shorter budget for approximation or a longer one for
-# exact results.  Timings, for scale only, on a 2021-vintage desktop:
-# (9,9,9) ~12.7 s and (8,7,5) ~1.9 s.
+# This gate is not the latency control, and should not be tuned as one: skewed
+# characters with many tips have low split counts but take a long time.
+# `.MS_MAX_DRAWS` controls latency.
 .MS_SC_THRESHOLD <- c(Inf, Inf, 75L, 50L, 35L)
+
+# Latency control for the exact solver under `approx = "auto"`.
+#
+# The recursion visits every sub-multiset of the character's tips and, for each,
+# every way of dividing it in two.  `.MSDraws()` counts these divisions (each
+# counted from both sides).  Solution time is proportional to that count, with a
+# constant that depends on the number of states: on a 2026 cloud machine,
+#   k=3: 12 us per draw    (5,5,5) to (42,9,2)
+#   k=4: 32 us per draw    (2,2,2,2) to (20,2,2,2)
+#   k=5: 120 us per draw   (2,2,2,2,2) to (4,2,2,2,2)
+# so each limit corresponds to about two seconds there.
+#
+# The limit is a count, not a clock, by design.  Whether a character is solved
+# exactly or approximated changes its profile, so a time limit would let scores
+# differ between machines, or between runs on a busy machine.
+.MS_MAX_DRAWS <- c(Inf, Inf, 170000, 65000, 16000)
+
+.MSDraws <- function(state_counts) {
+  prod((state_counts + 1) * (state_counts + 2) / 2)
+}
+
+# Entries reserved for the solver's `logPVec_idx` table in `MaddisonSlatkin.cpp`.
+# A character whose k states are each unambiguous fills exactly
+# (2^k - 1) * (prod(state_counts + 1) - 1) of them.
+.MS_CAPACITY <- 32768
+
+.MSOverflows <- function(state_counts) {
+  (2 ^ length(state_counts) - 1) * (prod(state_counts + 1) - 1) > .MS_CAPACITY
+}
 
 .MSSplitCount <- function(state_counts) {
   counts <- state_counts[state_counts > 0L]
@@ -65,13 +88,16 @@
 #'   amounts are computed for multi-state characters with many tips.
 #'   `"auto"` (default) uses the exact Maddison & Slatkin calculation when
 #'   feasible, falling back to a Monte Carlo approximation for large or
-#'   complex characters.
+#'   complex characters.  The choice depends only on the character, and the
+#'   approximation is repeatable: see [StepInformation()].
 #'   `"mc"` always uses the Monte Carlo approximation;
-#'   `"exact"` always uses the exact calculation regardless of the feasibility
-#'   gate.
+#'   `"exact"` uses the exact calculation regardless of the feasibility
+#'   gate, unless the character is too large for the solver's memory.
 #' @param maxSeconds Non-negative numeric giving the time budget, in seconds,
 #'   allowed to the exact solver (under `"auto"` or `"exact"`) before falling
 #'   back to the Monte Carlo approximation.
+#'   With a finite value, profiles -- and thus tree scores -- may depend on the
+#'   speed of the computer.  The default, `Inf`, imposes no limit.
 #' @param mcSamples Integer specifying number of Monte Carlo samples for the MC
 #'   approximation.
 #'
@@ -103,7 +129,7 @@
 #' @family profile parsimony functions
 #' @encoding UTF-8
 #' @export
-PrepareDataProfile <- function (dataset, approx = "auto", maxSeconds = 2,
+PrepareDataProfile <- function (dataset, approx = "auto", maxSeconds = Inf,
                                 mcSamples = 1e5L) {
   if ("info.amounts" %fin% names(attributes(dataset))) {
     # Already prepared

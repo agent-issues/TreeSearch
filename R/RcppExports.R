@@ -101,12 +101,16 @@ all_tbr <- function(edge, break_order) {
 #'   the number of tips (n).  For example, `c(13, 13, 12)` defines a
 #'   3-state character with 38 tips.
 #' @param mcSamples Number of random trees to generate and score.
+#' @param fixedSeed Logical.  If `FALSE`, trees are drawn using R's random
+#'   number stream, so vary between calls unless [set.seed()] is used.
+#'   If `TRUE`, the seed is derived from `state_counts`: the same character
+#'   always meets the same trees, and R's random number stream is not advanced.
 #' @return Integer vector of length `mcSamples` containing the Fitch parsimony
 #'   score (number of state changes) for each random tree.
 #' @keywords internal
 #' @export
-mc_fitch_scores <- function(state_counts, mcSamples) {
-    .Call(`_TreeSearch_mc_fitch_scores`, state_counts, mcSamples)
+mc_fitch_scores <- function(state_counts, mcSamples, fixedSeed = FALSE) {
+    .Call(`_TreeSearch_mc_fitch_scores`, state_counts, mcSamples, fixedSeed)
 }
 
 ts_fitch_score <- function(edge, contrast, tip_data, weight, levels, min_steps = integer(), concavity = -1.0, infoAmounts = NULL, xpiwe = FALSE, xpiwe_r = 0.5, xpiwe_max_f = 5.0, obs_count = integer()) {
