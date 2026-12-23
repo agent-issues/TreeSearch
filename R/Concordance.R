@@ -721,21 +721,44 @@ ConcordanceTable <- function(tree, dataset, Col = QACol, largeClade = 0,
   invisible(list(info = info, relInfo = amount, quality = quality, col = col))
 }
 
+# Matrix specifying whether each split in `a` (row) is compatible with each split
+# in `b` (column), i.e. whether any of the four intersections is empty.
+# Used in place of `TreeTools::CompatibleSplits()`, which in TreeTools <= 2.5.0
+# depends on the orientation of splits if there are more than eight leaves.
+.CompatibleSplits <- function(a, b) {
+  a <- as.logical(a)
+  b <- as.logical(b)
+  tcrossprod(a, b) == 0 | tcrossprod(a, !b) == 0 |
+    tcrossprod(!a, b) == 0 | tcrossprod(!a, !b) == 0
+}
+
+# A character that is ambiguous in every leaf has no labelled leaves when
+# converted to a tree by `as.multiPhylo()`: its sole tip label is empty.
+.NoLeaves <- function(char) {
+  !any(nzchar(TipLabels(char)))
+}
+
 #' @rdname SiteConcordance
 #' @details
-#' `MutualClusteringConcordance()` provides a character‑wise summary that
-#' emphasises each character’s best‑matching split(s). It treats each character
-#' as a simple tree and computes the mutual clustering information between this
-#' character‑tree and the supplied phylogeny. High values identify characters
-#' whose signal is well represented anywhere in the tree, even if concentrated
-#' on a single edge.
+#' `MutualClusteringConcordance()` treats each character as a simple tree, in
+#' which leaves that share a token form a clade.
+#' For each split in `tree`, it sums the mutual clustering information between
+#' the split and each of these character trees, and divides this by the
+#' clustering entropy of the split, summed over the same characters.
+#' In each case, the split is first reduced to the leaves for which the
+#' character has an unambiguous token that is shared with another leaf.
+#' High values identify splits that are well reflected by the characters;
+#' a split attains a value of 1 if every character matches it exactly.
+#' Characters that do not group leaves, such as invariant characters, share no
+#' information with any split, and so reduce the value.
 #'
-#' @return `MutualClusteringConcordance()` returns the mutual clustering
-#' concordance of each character in `dataset` with `tree`.
+#' @return `MutualClusteringConcordance()` returns a numeric vector giving the
+#' mutual clustering concordance of each split in `tree` with the characters in
+#' `dataset`, in the sequence of `as.Splits(tree)`.
 #' The attribute `weighted.mean` gives the mean value, weighted by the
-#' information content of each character.
-#' `NaN` is returned for a character that no split in `tree` is informative
-#' about (zero possible information, a 0 / 0 division).
+#' summed entropy of each split.
+#' `NaN` is returned for a split that contains no information when reduced to
+#' the leaves of any character (zero possible information, a 0 / 0 division).
 #' @importFrom TreeTools MatchStrings
 #' @importFrom TreeDist ClusteringEntropy MutualClusteringInfo
 #' @export
@@ -748,8 +771,13 @@ MutualClusteringConcordance <- function(tree, dataset) {
   dataset <- dataset[MatchStrings(TipLabels(tree), names(dataset))]
   splits <- as.multiPhylo(as.Splits(tree))
   characters <- as.multiPhylo(dataset)
+  blankRet <- matrix(0, length(splits), 2,
+                     dimnames = list(names(splits), c("mi", "possible")))
   
   support <- rowSums(vapply(characters, function (char) {
+    if (.NoLeaves(char)) {
+      return(blankRet)
+    }
     trimmed <- KeepTip(splits, TipLabels(char))
     cbind(mi = MutualClusteringInfo(char, trimmed),
           possible = ClusteringEntropy(trimmed))
@@ -1366,15 +1394,18 @@ QuartetConcordance <- function(
 #' taxa support the split; a value of 0 indicates that none do. Characters that
 #' contain only ambiguous or uninformative states for the relevant taxa do not
 #' affect the result.
+#' Where a character cannot distinguish multiple splits, because the leaves that
+#' separate them are ambiguous, it contributes equally to each of those splits.
 #' 
 #' @return `PhylogeneticConcordance()` returns a numeric vector giving the
 #' phylogenetic information of each split in `tree`, named according to the
 #' split's internal numbering.
 #' `NaN` is returned for a split that no character is informative about
 #' (zero possible information, a 0 / 0 division).
+#' If `tree` contains no resolved splits, `NULL` is returned with a warning.
 #'
-#' @importFrom TreeTools as.multiPhylo CladisticInfo CompatibleSplits
-#' @importFrom TreeTools MatchStrings
+#' @importFrom TreeTools as.multiPhylo as.Splits CladisticInfo KeepTip
+#' @importFrom TreeTools MatchStrings Subsplit
 #' @export
 PhylogeneticConcordance <- function(tree, dataset) {
   if (is.null(dataset)) {
@@ -1383,6 +1414,10 @@ PhylogeneticConcordance <- function(tree, dataset) {
   }
   dataset <- dataset[MatchStrings(TipLabels(tree), names(dataset))]
   splits <- as.Splits(tree)
+  if (length(splits) == 0L) {
+    warning("Cannot calculate concordance: `tree` contains no resolved splits.")
+    return(NULL)
+  }
   if (is.null(names(splits))) {
     names(splits) <- paste0("sp", seq_along(splits))
   }
@@ -1395,9 +1430,17 @@ PhylogeneticConcordance <- function(tree, dataset) {
   support <- rowSums(vapply(characters, function (char) {
     ret <- blankRet
     if (NTip(char) > 3L) {
-      thinned <- Subsplit(splits, TipLabels(char))
-      compatible <- CompatibleSplits(thinned, char)
-      if (length(compatible)) {
+      # `Subsplit()` loses the labels of a single split in TreeTools <= 2.5.0.
+      # `KeepTip()` does not, but it discards duplicates: `unique = FALSE`
+      # credits every split that becomes identical once leaves are removed.
+      thinned <- if (length(splits) == 1L) {
+        KeepTip(splits, TipLabels(char))
+      } else {
+        Subsplit(splits, TipLabels(char), unique = FALSE)
+      }
+      charSplits <- as.Splits(char, thinned)
+      if (length(thinned) && length(charSplits)) {
+        compatible <- .CompatibleSplits(thinned, charSplits)
         ci <- CladisticInfo(thinned)
         ret[names(thinned), "concordant"] <- ci * apply(compatible, 1, all)
         ret[names(thinned), "possible"] <- ci
@@ -1408,7 +1451,8 @@ PhylogeneticConcordance <- function(tree, dataset) {
   }, blankRet), dims = 2)
   
   # Return:
-  support[, 1] / support[, 2]
+  # `[` drops names if there is only one split
+  setNames(support[, 1] / support[, 2], names(splits))
 }
 
 #' @rdname SiteConcordance
@@ -1416,15 +1460,20 @@ PhylogeneticConcordance <- function(tree, dataset) {
 #' `SharedPhylogeneticConcordance()` treats each character as a simple tree.
 #' Each token in the character corresponds to a node whose pendant edges are the
 #' taxa with that token.
-#' The Shared Phylogenetic Concordance for each character in `dataset` is then
-#' the Shared Phylogenetic Information \insertCite{Smith2020}{TreeSearch} of
-#' this tree and `tree`.
-#' @return `SharedPhylogeneticConcordance()` returns the shared phylogenetic
-#' concordance of each character in `dataset` with `tree`.
+#' For each split in `tree`, the function sums the Shared Phylogenetic
+#' Information \insertCite{Smith2020}{TreeSearch} between the split and each of
+#' these character trees, and divides this by the clustering information of the
+#' split, summed over the same characters.
+#' In each case, the split is first reduced to the leaves for which the
+#' character has an unambiguous token that is shared with another leaf.
+#' @return `SharedPhylogeneticConcordance()` returns a numeric vector giving the
+#' shared phylogenetic concordance of each split in `tree` with the characters
+#' in `dataset`, in the sequence of `as.Splits(tree)`.
 #' The attribute `weighted.mean` gives the mean value, weighted by the
-#' information content of each character.
-#' `NaN` is returned for a character that no split in `tree` is informative
-#' about (zero possible information, a 0 / 0 division).
+#' summed information content of each split.
+#' `NaN` is returned for a split that contains no information when reduced to
+#' the leaves of any character (zero possible information, a 0 / 0 division).
+#' If `tree` contains no resolved splits, `NULL` is returned with a warning.
 #' @importFrom TreeTools as.multiPhylo MatchStrings
 #' @importFrom TreeDist ClusteringInfo SharedPhylogeneticInfo
 #' @export
@@ -1434,10 +1483,20 @@ SharedPhylogeneticConcordance <- function(tree, dataset) {
     return(NULL)
   }
   dataset <- dataset[MatchStrings(TipLabels(tree), names(dataset))]
-  splits <- as.multiPhylo(as.Splits(tree))
+  splits <- as.Splits(tree)
+  if (length(splits) == 0L) {
+    warning("Cannot calculate concordance: `tree` contains no resolved splits.")
+    return(NULL)
+  }
+  splits <- as.multiPhylo(splits)
   characters <- as.multiPhylo(dataset)
+  blankRet <- matrix(0, length(splits), 2,
+                     dimnames = list(names(splits), c("mi", "possible")))
   
   support <- rowSums(vapply(characters, function (char) {
+    if (.NoLeaves(char)) {
+      return(blankRet)
+    }
     trimmed <- lapply(splits, keep.tip, TipLabels(char))
     cbind(mi = SharedPhylogeneticInfo(char, trimmed),
           possible = ClusteringInfo(trimmed))
