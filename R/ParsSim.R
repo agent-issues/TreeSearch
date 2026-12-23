@@ -269,16 +269,21 @@ ParsSim <- function(tree,
 
 # --- Internal helpers --------------------------------------------------------
 
+# Does every internal node of `tree`, including the root, have two children?
+.IsRootedBinary <- function(tree) {
+  all(tabulate(tree[["edge"]][, 1])[-seq_along(tree[["tip.label"]])] == 2L)
+}
+
 #' Prepare a tree for simulation
 #' @return Named list: edge (postorder matrix), edge_length, n_tip, n_node,
 #'   root, children (list of child-node vectors), tip_labels.
 #' @keywords internal
 #' @noRd
 .pars_sim_prepare_tree <- function(tree) {
-  if (!ape::is.rooted(tree)) {
+  if (!TreeIsRooted(tree)) {
     tree <- RootTree(tree, tree[["tip.label"]][1])
   }
-  if (!ape::is.binary(tree)) {
+  if (!.IsRootedBinary(tree)) {
     warning("Resolving non-binary tree to binary.")
     tree <- MakeTreeBinary(tree)
   }
