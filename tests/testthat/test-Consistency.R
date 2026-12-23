@@ -57,7 +57,8 @@ test_that("RHI calculated okay", {
   #                  TreeLength(RandomTree(tree, root = TRUE), charDat)))
   # RHI uses leaf rearrangement, not randomization
   expect_equal(
-    Consistency(StringToPhyDat(char, TipLabels(tree)), tree, nRelabel = 100),
+    # Fewer relabellings give an unstable median
+    Consistency(StringToPhyDat(char, TipLabels(tree)), tree, nRelabel = 1000),
     rbind(c(ci = m / s, ri = r, rc = r * m / s, rhi = h / (null - m)),
           deparse.level = 0)
   )
@@ -88,7 +89,7 @@ test_that("Consistency() handles `-`", {
   exp <- c(ci = m / s, ri = r, rc = r * m / s, rhi = h / (null - m))
   expect_equal(
     Consistency(StringToPhyDat(c(char, char), TipLabels(tree)), tree,
-                nRelabel = 42),
+                nRelabel = 1000), # Fewer relabellings give an unstable median
     rbind(exp, exp, deparse.level = 0)
   )
 })
@@ -105,6 +106,45 @@ test_that("ExpectedLength() handles a state only seen within a polymorphism", {
   expect_silent(el <- ExpectedLength(dat, tree, nRelabel = 20))
   expect_type(el, "double")
   expect_length(el, 1)
+  # An odd number of distinct relabellings must not yield an integer median
+  expect_type(ExpectedLength(dat, tree, nRelabel = 1), "double")
+})
+
+test_that("ExpectedLength() is independent of the position of `-`", {
+  tree <- ape::as.phylo(1234, 10)
+  tips <- TipLabels(tree)
+  # Second character includes a polymorphism and a fully ambiguous token
+  mat <- cbind(c("0", "0", "0", "1", "1", "1", "2", "-", "-", "-"),
+               c("0", "0", "{01}", "1", "1", "2", "?", "-", "-", "-"))
+  rownames(mat) <- tips
+  tokens <- c("0", "1", "2", "-", "{01}", "?")
+  
+  MakeDat <- function(levels) {
+    contrast <- rbind(diag(4)[match(tokens[1:4], levels), ],
+                      as.numeric(levels %in% c("0", "1")),
+                      1)
+    dimnames(contrast) <- list(tokens, levels)
+    phangorn::phyDat(mat, type = "USER", contrast = contrast)
+  }
+  
+  # Reference: score shuffled leaves directly, without .SortTokens()
+  Shuffled <- function(dat) {
+    apply(replicate(500, {
+      CharacterLength(tree, structure(dat, names = sample(tips)))
+    }), 1, median)
+  }
+  
+  set.seed(1)
+  for (position in 1:4) {
+    dat <- MakeDat(append(c("0", "1", "2"), "-", position - 1))
+    # Avoid masking a failure with a value cached from an earlier position
+    rm(list = ls(TreeSearch:::.CharLengthCache),
+       envir = TreeSearch:::.CharLengthCache)
+    expected <- Shuffled(dat)
+    expect_equal(expected, c(3, 3))
+    expect_equal(ExpectedLength(dat, tree, 500), expected)
+    expect_equal(Consistency(dat, tree, nRelabel = 500)[1, "rhi"], c(rhi = 1))
+  }
 })
 
 test_that(".SortTokens() works", {

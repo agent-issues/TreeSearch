@@ -1,5 +1,64 @@
 # To integrate into 2.0.0 notes
 
+- Requires TreeDist >= 2.10.0, the first release to export a function that the
+  concordance measures use. `WideSample()` now directs users to install
+  'Coreset' from CRAN.
+
+- `QALegend()` draws its default axis arrows using plotmath, so they display on
+  devices and in locales that cannot encode Unicode arrows.
+- `MostContradictedFreq()` and `PresCont()` recognize a contradictory split
+  however each tree is written or rooted.  Previously, occurrences of the same
+  split could be tallied separately, overstating group support.
+- `PlotCharacter()` no longer shows reconstructions at the wrong nodes when
+  given multiple trees whose nodes are not numbered in preorder, or that are
+  given a new root by `Display`.  Characters are now reconstructed on each tree as
+  rooted for display, matching the behaviour for a single tree.
+- `MinimumLength()` no longer overestimates the minimum length of characters
+  that contain overlapping polymorphisms (e.g. `{014}{234}{0235}{15}`), or
+  ambiguously applicable tokens (e.g. `{-0}`) with a single `-`.
+  The overestimate caused implied weights scoring with `TreeLength()` to fail
+  with "Minimum steps have been miscalculated", or to under-penalize homoplasy
+  when scoring a list of trees, and inflated `Consistency()` indices.
+
+- `MaximumLength()` corrected for characters that contain inapplicable tokens
+  alongside `?` or ambiguously applicable tokens, and for overlapping
+  polymorphisms.  Missing data was counted as inapplicable, inflating the
+  maximum, and thus the retention index reported by `Consistency()`.
+  Calculation is also faster, particularly for characters with many states.
+- `PhylogeneticConcordance()` no longer fails where only one split of `tree`
+  is relevant to a character, whether because the tree contains a single split
+  or because leaves are coded as ambiguous.
+
+- `PhylogeneticConcordance()` now credits a character to every split that it
+  cannot distinguish due to ambiguous leaves, rather than to one of these splits
+  alone. Values change for datasets with missing or inapplicable data.
+  It also no longer misses some agreement where more than eight leaves are
+  unambiguous.
+
+- `MutualClusteringConcordance()` and `SharedPhylogeneticConcordance()` now
+  ignore characters that are ambiguous in every leaf, instead of failing.
+
+- `PhylogeneticConcordance()` and `SharedPhylogeneticConcordance()` now return
+  `NULL`, with a warning, if `tree` contains no resolved splits.
+
+- The documentation of `MutualClusteringConcordance()` and
+  `SharedPhylogeneticConcordance()` now states that they return a value for each
+  split in `tree`, not for each character.
+- `JackLabels()` no longer fails when `tree` contains a single split and
+  iterations contain multiple trees, or when `jackTrees` is a single tree.
+  An unrecognized `format` is now an error, rather than returning numbers.
+
+- `TaxonInfluence()` returns a distance-weighted mean, rather than `NaN`, when
+  all trees in `tree` are identical.  Its documentation no longer states that
+  `tree` is used as a starting tree; this has not been the case since searches
+  moved from `Morphy()` to `MaximizeParsimony()`.
+- `PlotCharacter()` accepts a named `tokenCol`, matching colours to tokens by
+  name, instead of failing with an error.
+- `WideSample()` no longer selects similar trees when `dist` is a measure of
+  similarity.  `TreeDist::NyeSimilarity()` is now used as a distance; other
+  similarity functions, such as `TreeDist::MASTSize()`, and matrices whose
+  diagonal is not zero, now produce an error.
+
 - `WideSample(effort = 1)` on tree sets too large for a distance matrix
   converts the trees to splits once, rather than once per selected tree,
   when `dist` is a split-based TreeDist distance such as the default
@@ -53,6 +112,16 @@
   therefore be negative, denoting agreement below chance expectation; pass
   `chanceCorrect = FALSE` for the uncorrected measure reported by earlier
   versions.
+
+- `ClusteringConcordance()` now applies the chance correction requested by an
+  integer `chanceCorrect` when `return` is `"edge"`, `"all"` or `"tree"`; it was
+  previously ignored, giving uncorrected (`"edge"`) or analytically corrected
+  values.  `return = "char"` is unchanged; its documentation now notes that
+  `chanceCorrect = TRUE` has no effect there.
+
+- `ClusteringConcordance()` reports an error if `return` or `chanceCorrect` is
+  invalid, and returns `NA` or `NaN` instead of failing if every token is
+  ambiguous.
 
 - New `SearchControl()` parameter `enumMaxTrees`: a retention ceiling applied to
   the post-search MPT-enumeration phase alone.  `0` (the default)
@@ -635,6 +704,17 @@
   dataset's contrast holds other ambiguous tokens (e.g. `?`) that are not
   present in the character being processed, another silent corruption of
   `rhi`.
+
+- `ExpectedLength()`, and hence the `rhi` column of `Consistency()`, no longer
+  mistakes another state for the inapplicable token when `-` is the third or
+  later level of a `phyDat` object.  Datasets that list `-` first, such as those
+  produced by `MatrixToPhyDat()`, were unaffected.
+
+- `ExpectedLength()` now always returns a double; it previously returned an
+  integer or a double at random.
+
+- `Consistency()`'s documentation now defines the consistency index the right
+  way up, as minimum steps divided by observed steps; values are unchanged.
 
 - `Consistency()` now always returns a matrix, even for a dataset that
   compresses to a single character pattern; it previously returned a bare

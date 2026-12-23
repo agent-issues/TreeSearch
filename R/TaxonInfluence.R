@@ -36,6 +36,7 @@
 #' This distance-weighted mean is thus less prone to bias than a simple mean
 #' &ndash; it is no more statistically valid, but (potentially) provides a more
 #' representative summary of comparisons between sets of trees.
+#' If all trees in a set are identical, each receives equal weight.
 #' 
 #' 
 #' @inheritParams MaximizeParsimony
@@ -61,7 +62,7 @@
 #' search with the specified dataset and parameters.
 #' 
 #' @param verbosity,\dots Parameters for [`MaximizeParsimony()`].
-#' Tree search will be conducted using `tree` as a starting tree.
+#' Each search begins afresh: `tree` is not used as a starting tree.
 #' 
 #' @returns `TaxonInfluence()` returns a matrix listing the phylogenetic
 #' influence of each taxon, measured in the units of the chosen tree distance
@@ -143,7 +144,7 @@ TaxonInfluence <- function(
     refWeights <- if (inherits(tree, "phylo") || length(tree) == 1) {
       1
     } else {
-      rowSums(as.matrix(Distance(tree)))
+      .NonZeroWeights(rowSums(as.matrix(Distance(tree))))
     }
   }
   
@@ -203,7 +204,7 @@ TaxonInfluence <- function(
     }
     dwMean <- if (calcWeighted) {
       resWeights <- if (length(result) > 1) {
-        colSums(as.matrix(Distance(result)))
+        .NonZeroWeights(colSums(as.matrix(Distance(result))))
       } else {
         1
       }
@@ -213,4 +214,14 @@ TaxonInfluence <- function(
     }
     c(min(d), dwMean, max(d))
   }, c(min = 0, dwMean = 0, max = 0))
+}
+
+# Weight trees equally if no tree is distant from any other, in which case
+# distance-derived weights are all zero and a weighted mean would be undefined.
+.NonZeroWeights <- function(weights) {
+  if (all(weights == 0)) {
+    rep_len(1, length(weights))
+  } else {
+    weights
+  }
 }

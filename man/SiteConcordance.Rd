@@ -47,15 +47,21 @@ split–character pair.
 \item If \code{FALSE}, zero corresponds to zero MI.
 \item If \code{TRUE}, zero is the value expected when each character's tokens are
 reassigned at random across the leaves, holding its state frequencies and the
-split sizes fixed: \code{QuartetConcordance()} computes this expectation exactly,
-whereas \code{ClusteringConcordance()} approximates it, accurately for large trees
-(~200+ taxa) but neglecting correlation between splits.
-\item If a positive integer \code{n}, the expectation is sampled over \code{n} random
-reassignments of each character's tokens (\code{QuartetConcordance()}), or against
-\code{n} uniformly random trees (\code{ClusteringConcordance()}).
+split sizes fixed. This expectation is computed exactly for each
+split–character pair.
+\item If a positive integer \code{n}, the same expectation is instead estimated by
+sampling \code{n} random reassignments of each character's tokens, so results
+approach those of \code{TRUE} as \code{n} increases.
+}
+
+\code{ClusteringConcordance(return = "char")} differs, because it compares each
+character with the whole tree rather than with individual splits, and no exact
+expectation is available. Here, \code{TRUE} has no effect: results are identical to
+those of \code{FALSE}. To correct for chance, specify a positive integer \code{n},
+which sets zero to the mean value obtained from \code{n} uniformly random trees.
+
 \emph{Hint: Clamp chance-corrected values to \eqn{[-1, 1]} before plotting with \code{\link[=QCol]{QCol()}} /
-\code{\link[=QACol]{QACol()}}}.
-}}
+\code{\link[=QACol]{QACol()}}}.}
 
 \item{weight}{Logical specifying whether to weight sites according to the
 quartet content that they share with each split.}
@@ -89,15 +95,18 @@ expectation. \code{NA} is returned when \code{hBest = 0} (no information potenti
 corresponds to a split (an edge of the tree) and gives the normalized mutual
 information between that split and the character data, averaged across all
 characters.
-When \code{chanceCorrect = TRUE} (default), values are scaled relative to random
-expectation; when \code{FALSE}, raw mutual information normalized by \code{hBest} is
-returned.
+When \code{chanceCorrect} is \code{TRUE} (default) or a positive integer, values are
+scaled relative to random expectation; when \code{FALSE}, raw mutual information
+normalized by \code{hBest} is returned.
+\code{NA} is returned for a split about which no character is informative.
 
 \code{ClusteringConcordance(return = "char")} returns a vector where each element
 corresponds to a character (site) and gives the entropy-weighted average
 normalized mutual information between that character and all tree splits.
 Characters with higher information content receive proportionally more weight
 from splits that can potentially convey more information about them.
+Values are corrected for chance only if \code{chanceCorrect} is a positive integer;
+the default, \code{TRUE}, returns uncorrected values.
 
 \code{ClusteringConcordance(return = "tree")} returns a single value representing
 the overall concordance between the tree topology and the character data.
@@ -105,12 +114,13 @@ This averages the fit of the best-matching split for each character.
 This is included for completeness, though it is not clear that this is a useful
 or meaningful measure.
 
-\code{MutualClusteringConcordance()} returns the mutual clustering
-concordance of each character in \code{dataset} with \code{tree}.
+\code{MutualClusteringConcordance()} returns a numeric vector giving the
+mutual clustering concordance of each split in \code{tree} with the characters in
+\code{dataset}, in the sequence of \code{as.Splits(tree)}.
 The attribute \code{weighted.mean} gives the mean value, weighted by the
-information content of each character.
-\code{NaN} is returned for a character that no split in \code{tree} is informative
-about (zero possible information, a 0 / 0 division).
+summed entropy of each split.
+\code{NaN} is returned for a split that contains no information when reduced to
+the leaves of any character (zero possible information, a 0 / 0 division).
 
 \code{QuartetConcordance(return = "edge")} returns a numeric vector giving the
 concordance index at each split across all sites; names specify the number of
@@ -130,13 +140,16 @@ phylogenetic information of each split in \code{tree}, named according to the
 split's internal numbering.
 \code{NaN} is returned for a split that no character is informative about
 (zero possible information, a 0 / 0 division).
+If \code{tree} contains no resolved splits, \code{NULL} is returned with a warning.
 
-\code{SharedPhylogeneticConcordance()} returns the shared phylogenetic
-concordance of each character in \code{dataset} with \code{tree}.
+\code{SharedPhylogeneticConcordance()} returns a numeric vector giving the
+shared phylogenetic concordance of each split in \code{tree} with the characters
+in \code{dataset}, in the sequence of \code{as.Splits(tree)}.
 The attribute \code{weighted.mean} gives the mean value, weighted by the
-information content of each character.
-\code{NaN} is returned for a character that no split in \code{tree} is informative
-about (zero possible information, a 0 / 0 division).
+summed information content of each split.
+\code{NaN} is returned for a split that contains no information when reduced to
+the leaves of any character (zero possible information, a 0 / 0 division).
+If \code{tree} contains no resolved splits, \code{NULL} is returned with a warning.
 }
 \description{
 Concordance measures the strength of support that characters in a dataset
@@ -152,12 +165,17 @@ is quantified using mutual information (MI). All reported values are scaled
 so that 1 corresponds to the maximum possible mutual information for each
 split–character pair (\code{hBest}).
 
-\code{MutualClusteringConcordance()} provides a character‑wise summary that
-emphasises each character’s best‑matching split(s). It treats each character
-as a simple tree and computes the mutual clustering information between this
-character‑tree and the supplied phylogeny. High values identify characters
-whose signal is well represented anywhere in the tree, even if concentrated
-on a single edge.
+\code{MutualClusteringConcordance()} treats each character as a simple tree, in
+which leaves that share a token form a clade.
+For each split in \code{tree}, it sums the mutual clustering information between
+the split and each of these character trees, and divides this by the
+clustering entropy of the split, summed over the same characters.
+In each case, the split is first reduced to the leaves for which the
+character has an unambiguous token that is shared with another leaf.
+High values identify splits that are well reflected by the characters;
+a split attains a value of 1 if every character matches it exactly.
+Characters that do not group leaves, such as invariant characters, share no
+information with any split, and so reduce the value.
 
 \code{QuartetConcordance()} measures the agreement between each character and each
 split in the currency of quartets (sets of four leaves).
@@ -215,13 +233,18 @@ A value of 1 indicates that all characters informative for that subset of
 taxa support the split; a value of 0 indicates that none do. Characters that
 contain only ambiguous or uninformative states for the relevant taxa do not
 affect the result.
+Where a character cannot distinguish multiple splits, because the leaves that
+separate them are ambiguous, it contributes equally to each of those splits.
 
 \code{SharedPhylogeneticConcordance()} treats each character as a simple tree.
 Each token in the character corresponds to a node whose pendant edges are the
 taxa with that token.
-The Shared Phylogenetic Concordance for each character in \code{dataset} is then
-the Shared Phylogenetic Information \insertCite{Smith2020}{TreeSearch} of
-this tree and \code{tree}.
+For each split in \code{tree}, the function sums the Shared Phylogenetic
+Information \insertCite{Smith2020}{TreeSearch} between the split and each of
+these character trees, and divides this by the clustering information of the
+split, summed over the same characters.
+In each case, the split is first reduced to the leaves for which the
+character has an unambiguous token that is shared with another leaf.
 }
 \examples{
 \dontshow{

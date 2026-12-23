@@ -13,6 +13,8 @@
 #' @param plot Logical specifying whether to plot the output.
 #' @param tokenCol Palette specifying colours to associate with each token in
 #' turn, in the sequence listed in `attr(dataset, "levels")`.
+#' If elements are named after tokens, colours are matched by name instead;
+#' tokens that are not named take their default colour.
 #' @param ambigCol,ambigLty,inappCol,inappLty,plainLty Colours and line types
 #' to apply to ambiguous, inapplicable and applicable tokens.  See the `lty` 
 #' [graphical parameter] for details of line styles.  Overrides `tokenCol`.
@@ -20,6 +22,8 @@
 #' @param unitEdge Logical: Should all edges be plotted with a unit length?
 #' @param Display Function that takes argument `tree` and returns a tree
 #' of class `phylo`, formatted as it will be plotted.
+#' If this changes the position of the root, characters are reconstructed on the
+#' tree with its new root.
 #' @param \dots Further arguments to pass to `plot.phylo()`.
 #' 
 #' @return `PlotCharacter()` invisibly returns a matrix in which each row
@@ -404,7 +408,9 @@ PlotCharacter.phylo <- function(tree, dataset, char = 1L,
   anywhere <- as.logical(colSums(state[hasToken, , drop = FALSE]))
   slimState <- state[, anywhere, drop = FALSE]
   
-  if (is.null(tokenCol)) {
+  userCol <- tokenCol
+  matchNames <- any(names(userCol) %in% tokens)
+  if (is.null(userCol) || matchNames) {
     tokenCol <- tokens
     tokenCol[tokens != "-"] <- c("#00bfc6",
                                  "#ffd46f",
@@ -421,6 +427,13 @@ PlotCharacter.phylo <- function(tree, dataset, char = 1L,
                                  "#60b17f")[seq_along(setdiff(tokens, "-"))]
     tokenCol[tokens == "-"] <- inappCol
   }
+  if (matchNames) {
+    # Tokens that are not named retain their default colour
+    named <- tokens %in% names(userCol)
+    tokenCol[named] <- userCol[tokens[named]]
+  }
+  # Names would propagate to the row names of nodeStyle
+  tokenCol <- unname(tokenCol)
   nodeStyle <- apply(state, 1, function (tkn) {
     if (length(tkn) == 0) {
       c(col = ambigCol, lty = ambigLty)
@@ -487,10 +500,10 @@ PlotCharacter.multiPhylo <- function(tree, dataset, char = 1L,
   tipLabels <- tipLabels[[1]]
   nTip <- length(tipLabels)
   tokens <- attr(dataset, "levels")
-  reconstructions <- lapply(tree, PlotCharacter,
-                            dataset = dataset, char = char,
-                            updateTips = updateTips, plot = FALSE,
-                            Display = function(tree) tree, ...)
+  .IsBinary <- function(tr) tr[["Nnode"]] == nTip - 1
+  if (!all(vapply(tree, .IsBinary, logical(1)))) {
+    stop("`tree` must be bifurcating. Try TreeTools::MakeTreeBinary(tree).")
+  }
   # Check labels: definitely identical, possibly in different sequence
   consTree <- Display(Consensus(tree, p = 1, check.labels = TRUE))
   consEdge <- Preorder(consTree[["edge"]])
@@ -514,13 +527,25 @@ PlotCharacter.multiPhylo <- function(tree, dataset, char = 1L,
   }
   consClades <- .TreeClades(consTree)
   .Recon <- function(i) {
-    matches <- match(consClades, .TreeClades(.MatchRooting(tree[[i]])))
-    if (any(is.na(matches))) {
+    # Reconstructions of inapplicable tokens depend on the position of the root,
+    # so reconstruct on each tree as displayed. Where that does not match the
+    # root of the consensus (e.g. because Display()'s outgroup is resolved
+    # differently), impose the consensus rooting.
+    # Nodes must be matched in the very tree used for reconstruction, as
+    # rerooting renumbers nodes.
+    tr <- Display(tree[[i]])
+    matches <- if (.IsBinary(tr)) match(consClades, .TreeClades(tr)) else NA
+    if (anyNA(matches)) {
+      tr <- .MatchRooting(tree[[i]])
+      matches <- match(consClades, .TreeClades(tr))
+    }
+    if (anyNA(matches)) {
       stop("Clades from consensus tree not in tree ", i, ":\n  ",
            paste0(gsub(fixed = TRUE, " @||@ ", ", ",
                          consClades[is.na(matches)]), collapse = ";\n  "))
     }
-    reconstructions[[i]][matches, , drop = FALSE]
+    PlotCharacter(tr, dataset = dataset, char = char, updateTips = updateTips,
+                  plot = FALSE, ...)[matches, , drop = FALSE]
   }
   recon <- matrix(FALSE, nrow = length(consClades), ncol = length(tokens),
                   dimnames = list(NULL, tokens))

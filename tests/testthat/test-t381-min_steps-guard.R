@@ -9,26 +9,26 @@ test_that("T-381: min_steps < precomputed_steps raises error", {
   mat <- matrix(c(
     0, 0, 0, 0, 1, 1, 1, 1,  # informative binary
     2, 0, 0, 0, 0, 0, 0, 0   # autapomorphy in tip 1 -> will have precomputed_steps = 1
-  ), nrow = 8, byrow = TRUE, dimnames = list(paste0("t", 1:8), NULL))
+  ), nrow = 8, dimnames = list(paste0("t", 1:8), NULL))
 
   dataset <- TreeTools::MatrixToPhyDat(mat)
   attrs <- attributes(dataset)
 
-  # Broken min_steps: set min_steps[1] = 0, but char 2 will have precomputed_steps = 1
-  # This violates the invariant: min_steps_r[1] (0) < precomputed_steps[1] (1)
+  # Broken min_steps: char 2 has min_steps = 0, but precomputed_steps = 1
   broken_min_steps <- c(10L, 0L)
 
-  # Call ts_resample_search with invalid min_steps.
+  # Call ts_fitch_score with invalid min_steps.
   # This triggers build_dataset internally and should raise an error
   # instead of silently mis-scoring.
+  # Avoid functions that resample: they may drop the offending character.
   expect_error(
-    TreeSearch:::ts_resample_search(
+    TreeSearch:::ts_fitch_score(
+      edge = TreeTools::Preorder(TreeTools::PectinateTree(names(dataset)))$edge,
       contrast = attrs$contrast,
       tip_data = matrix(as.integer(unlist(dataset, use.names = FALSE)),
-                        nrow = length(dataset)),
+                        nrow = length(dataset), byrow = TRUE),
       weight = attrs$weight,
       levels = attrs$levels,
-      maxReplicates = 1L, targetHits = 1L,
       min_steps = broken_min_steps
     ),
     "Internal invariant violation.*precomputed_steps.*min_steps"

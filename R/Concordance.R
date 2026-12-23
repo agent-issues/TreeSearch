@@ -73,12 +73,18 @@ NULL
 #' - If `FALSE`, zero corresponds to zero MI.
 #' - If `TRUE`, zero is the value expected when each character's tokens are
 #' reassigned at random across the leaves, holding its state frequencies and the
-#' split sizes fixed: `QuartetConcordance()` computes this expectation exactly,
-#' whereas `ClusteringConcordance()` approximates it, accurately for large trees
-#' (~200+ taxa) but neglecting correlation between splits.
-#' - If a positive integer `n`, the expectation is sampled over `n` random
-#' reassignments of each character's tokens (`QuartetConcordance()`), or against
-#' `n` uniformly random trees (`ClusteringConcordance()`).
+#' split sizes fixed. This expectation is computed exactly for each
+#' split–character pair.
+#' - If a positive integer `n`, the same expectation is instead estimated by
+#' sampling `n` random reassignments of each character's tokens, so results
+#' approach those of `TRUE` as `n` increases.
+#'
+#' `ClusteringConcordance(return = "char")` differs, because it compares each
+#' character with the whole tree rather than with individual splits, and no exact
+#' expectation is available. Here, `TRUE` has no effect: results are identical to
+#' those of `FALSE`. To correct for chance, specify a positive integer `n`,
+#' which sets zero to the mean value obtained from `n` uniformly random trees.
+#'
 #' _Hint: Clamp chance-corrected values to \eqn{[-1, 1]} before plotting with [QCol()] /
 #' [QACol()]_.
 #' 
@@ -101,15 +107,18 @@ NULL
 #' corresponds to a split (an edge of the tree) and gives the normalized mutual
 #' information between that split and the character data, averaged across all
 #' characters.
-#' When `chanceCorrect = TRUE` (default), values are scaled relative to random
-#' expectation; when `FALSE`, raw mutual information normalized by `hBest` is
-#' returned.
+#' When `chanceCorrect` is `TRUE` (default) or a positive integer, values are
+#' scaled relative to random expectation; when `FALSE`, raw mutual information
+#' normalized by `hBest` is returned.
+#' `NA` is returned for a split about which no character is informative.
 #'
 #' `ClusteringConcordance(return = "char")` returns a vector where each element
 #' corresponds to a character (site) and gives the entropy-weighted average
 #' normalized mutual information between that character and all tree splits.
 #' Characters with higher information content receive proportionally more weight
 #' from splits that can potentially convey more information about them.
+#' Values are corrected for chance only if `chanceCorrect` is a positive integer;
+#' the default, `TRUE`, returns uncorrected values.
 #'
 #' `ClusteringConcordance(return = "tree")` returns a single value representing
 #' the overall concordance between the tree topology and the character data.
@@ -154,6 +163,20 @@ ClusteringConcordance <- function(
     warning("Cannot calculate concordance without `tree`.")
     return(NULL)
   }
+  options <- c("all", "edge", "char", "tree")
+  returnType <- pmatch(sub("^character$", "char", tolower(trimws(return))),
+                       options, nomatch = NA_integer_)
+  if (length(returnType) != 1L || is.na(returnType)) {
+    stop("`return` must (partially) match one of ",
+         paste(sQuote(options), collapse = ", "))
+  }
+  returnType <- options[[returnType]]
+  if (!isTRUE(chanceCorrect) && !isFALSE(chanceCorrect) &&
+      (!is.numeric(chanceCorrect) || length(chanceCorrect) != 1L ||
+       !is.finite(chanceCorrect) || chanceCorrect < 1 ||
+       chanceCorrect != round(chanceCorrect))) {
+    stop("`chanceCorrect` must be FALSE, TRUE, or a positive integer.")
+  }
 
   keep <- MatchStrings(TipLabels(tree), names(dataset), warning)
   if (length(keep) == 0) {
@@ -185,7 +208,7 @@ ClusteringConcordance <- function(
 
   mat <- matrix(as.integer(unlist(dataset)), length(dataset), byrow = TRUE)
   mat[mat %in% which(ambiguous)] <- NA_integer_
-  maxToken <- max(mat, na.rm = TRUE)
+  maxToken <- max(1L, mat, na.rm = TRUE) # 1L: `mat` may be entirely ambiguous
   tokens <- as.character(seq_len(maxToken))
   mat <- apply(mat, 2, function(x) {
     uniques <- tabulate(x, maxToken) == 1
@@ -223,6 +246,13 @@ ClusteringConcordance <- function(
       }
     })
     
+    if (is.numeric(chanceCorrect) && returnType != "char" && n > 0) {
+      # Pairs with an uninformative split retain miRand = 0
+      informative <- hh["hSplit", ] > 0
+      hh["miRand", informative] <- .SampledMI(
+        splits[informative, aChar, drop = FALSE], ch, chanceCorrect)
+    }
+    
     rbind(hChar = hChar, hh)
   }, simplify = FALSE))
   
@@ -246,9 +276,7 @@ ClusteringConcordance <- function(
     ifelse(hBest == 0, NA, .Rezero(mi / hBest, miRand / hBest))
   }
 
-  returnType <- pmatch(tolower(return), c("all", "edge", "character", "tree"),
-                       nomatch = 1L)
-  if (returnType %in% 3:4) { # character / tree
+  if (returnType == "char") {
     charSplits <- apply(mat, 2, simplify = FALSE, function(x)
       as.Splits(x[!is.na(x)], tipLabels = keep[!is.na(x)]))
     charMax <- vapply(charSplits, ClusteringEntropy, double(1))[
@@ -270,39 +298,33 @@ ClusteringConcordance <- function(
       randMean <- colMeans(randInfo)
       var <- rowSums((t(randInfo) - randMean) ^ 2) / (chanceCorrect - 1)
       mcse <- sqrt(var / chanceCorrect)
-      randTreeInfo <- rowSums(randInfo)
-      randTreeMean <- mean(randTreeInfo)
-      treeVar <- var(randTreeInfo)
-      mcseTree <- sqrt(treeVar / chanceCorrect)
     }
   }
 
   # Return:
   switch(returnType,
-         # all
-         abind(
+         all = abind(
            along = 1,
            normalized = norm,
            hh,
            hBest = hBest,
            mi = mi,
            miRand = miRand
-         ), {
-           # edge
+         ),
+         edge = {
            best <- rowSums(hBest[1, , , drop = FALSE], dims = 2)
            ifelse(!is.na(best) & best == 0,
                   NA_real_,
-                  if (isTRUE(chanceCorrect)) {
+                  if (isFALSE(chanceCorrect)) {
+                    rowSums(mi[1, , , drop = FALSE], dims = 2) / best
+                  } else {
                     .Rezero(
                       rowSums(mi[1, , , drop = FALSE], dims = 2) / best,
                       rowSums(miRand[1, , , drop = FALSE], dims = 2) / best
                     )
-                  } else {
-                    rowSums(mi[1, , , drop = FALSE], dims = 2) / best
                   })[1, ]
-         }, {
-           # char
-         
+         },
+         char = {
            # one <- hh["hChar", 1, , drop = TRUE] # All rows equal
            one <- charMax
            zero <- if (isFALSE(chanceCorrect)) {
@@ -331,8 +353,9 @@ ClusteringConcordance <- function(
              # implementation (#205).
              structure(charInfo / charMax, hMax = charMax)
            }
-         }, {
-           # tree: Entropy-weighted mean across best character-split pairs
+         },
+         tree = {
+           # Entropy-weighted mean across best character-split pairs
            warning("I'm not aware of a situation in which this is a useful measure.")
            # Random normalization doesn't work if we pick the best matching
            # split; one will be randomly better than another, even in the
@@ -340,27 +363,36 @@ ClusteringConcordance <- function(
            norm[is.na(norm)] <- 0
            bestMatch <- apply(norm, 3, which.max)
            idx <- cbind(1, bestMatch, seq_along(bestMatch))
-           return(weighted.mean(norm[idx], hBest[idx]))
-          
-           if (isFALSE(chanceCorrect)) {
-           } else {
-             one <- sum(hh["hChar", 1, ])
-             zero <- if (isTRUE(chanceCorrect)) {
-               sum(apply(hh["miRand", , ], 2, max))
-             } else {
-               randTreeMean
-             }
-             ret <- (sum(charInfo) - zero) / (one - zero)
-             if (is.numeric(chanceCorrect)) {
-               mcseInfo <- ((one - sum(charInfo)) / (one - zero) ^ 2) * mcseTree
-               mcseInfo[mcseInfo < sqrt(.Machine$double.eps)] <- 0
-               structure(ret, mcse = mcseInfo)
-             } else {
-               ret
-             }
-           }
+           weighted.mean(norm[idx], hBest[idx])
          }
   )
+}
+
+# Monte-Carlo counterpart of `.ExpectedMI()`: mean mutual information between
+# each split and `n` random reassignments of `char`'s tokens among its leaves.
+# @param splits Logical matrix: rows, splits; columns, leaves scored in `char`.
+# @param char Integer vector of tokens, without missing values.
+.SampledMI <- function(splits, char, n) {
+  nLeaf <- length(char)
+  nIn <- rowSums(splits)
+  stateSize <- tabulate(char)
+  XLogX <- c(0, seq_len(nLeaf) * log2(seq_len(nLeaf))) # XLogX[[x + 1]]
+
+  total <- 0
+  for (i in seq_len(n)) {
+    shuffled <- char[sample.int(nLeaf)]
+    inCount <- vapply(which(stateSize > 0), function(state) {
+      rowSums(splits[, shuffled == state, drop = FALSE])
+    }, double(nrow(splits)))
+    dim(inCount) <- c(nrow(splits), sum(stateSize > 0))
+    outCount <- rep(stateSize[stateSize > 0], each = nrow(splits)) - inCount
+    total <- total + rowSums(matrix(
+      XLogX[inCount + 1] + XLogX[outCount + 1], nrow(splits)))
+  }
+
+  # Return:
+  (total / n - XLogX[nIn + 1] - XLogX[nLeaf - nIn + 1] -
+     sum(XLogX[stateSize + 1]) + XLogX[[nLeaf + 1]]) / nLeaf
 }
 
 #' Generate colour to depict the amount and quality of observations
@@ -434,7 +466,8 @@ QCol <- function(quality, amount) {
 #' @inheritParams ConcordanceTable
 #' @export
 QALegend <- function(where = c(0.1, 0.3, 0.1, 0.3), n = 5, Col = QACol,
-                     xlab = "Amount \U2192", ylab = "Quality \U2192", ...) {
+                     xlab = expression(Amount %->% ""),
+                     ylab = expression(Quality %->% ""), ...) {
   oPar <- par(fig = where, new = TRUE, mar = rep(0, 4), xpd = NA)
   on.exit(par(oPar))
   n <- rep(n, length.out = 2)
@@ -688,21 +721,44 @@ ConcordanceTable <- function(tree, dataset, Col = QACol, largeClade = 0,
   invisible(list(info = info, relInfo = amount, quality = quality, col = col))
 }
 
+# Matrix specifying whether each split in `a` (row) is compatible with each split
+# in `b` (column), i.e. whether any of the four intersections is empty.
+# Used in place of `TreeTools::CompatibleSplits()`, which in TreeTools <= 2.5.0
+# depends on the orientation of splits if there are more than eight leaves.
+.CompatibleSplits <- function(a, b) {
+  a <- as.logical(a)
+  b <- as.logical(b)
+  tcrossprod(a, b) == 0 | tcrossprod(a, !b) == 0 |
+    tcrossprod(!a, b) == 0 | tcrossprod(!a, !b) == 0
+}
+
+# A character that is ambiguous in every leaf has no labelled leaves when
+# converted to a tree by `as.multiPhylo()`: its sole tip label is empty.
+.NoLeaves <- function(char) {
+  !any(nzchar(TipLabels(char)))
+}
+
 #' @rdname SiteConcordance
 #' @details
-#' `MutualClusteringConcordance()` provides a character‑wise summary that
-#' emphasises each character’s best‑matching split(s). It treats each character
-#' as a simple tree and computes the mutual clustering information between this
-#' character‑tree and the supplied phylogeny. High values identify characters
-#' whose signal is well represented anywhere in the tree, even if concentrated
-#' on a single edge.
+#' `MutualClusteringConcordance()` treats each character as a simple tree, in
+#' which leaves that share a token form a clade.
+#' For each split in `tree`, it sums the mutual clustering information between
+#' the split and each of these character trees, and divides this by the
+#' clustering entropy of the split, summed over the same characters.
+#' In each case, the split is first reduced to the leaves for which the
+#' character has an unambiguous token that is shared with another leaf.
+#' High values identify splits that are well reflected by the characters;
+#' a split attains a value of 1 if every character matches it exactly.
+#' Characters that do not group leaves, such as invariant characters, share no
+#' information with any split, and so reduce the value.
 #'
-#' @return `MutualClusteringConcordance()` returns the mutual clustering
-#' concordance of each character in `dataset` with `tree`.
+#' @return `MutualClusteringConcordance()` returns a numeric vector giving the
+#' mutual clustering concordance of each split in `tree` with the characters in
+#' `dataset`, in the sequence of `as.Splits(tree)`.
 #' The attribute `weighted.mean` gives the mean value, weighted by the
-#' information content of each character.
-#' `NaN` is returned for a character that no split in `tree` is informative
-#' about (zero possible information, a 0 / 0 division).
+#' summed entropy of each split.
+#' `NaN` is returned for a split that contains no information when reduced to
+#' the leaves of any character (zero possible information, a 0 / 0 division).
 #' @importFrom TreeTools MatchStrings
 #' @importFrom TreeDist ClusteringEntropy MutualClusteringInfo
 #' @export
@@ -715,8 +771,13 @@ MutualClusteringConcordance <- function(tree, dataset) {
   dataset <- dataset[MatchStrings(TipLabels(tree), names(dataset))]
   splits <- as.multiPhylo(as.Splits(tree))
   characters <- as.multiPhylo(dataset)
+  blankRet <- matrix(0, length(splits), 2,
+                     dimnames = list(names(splits), c("mi", "possible")))
   
   support <- rowSums(vapply(characters, function (char) {
+    if (.NoLeaves(char)) {
+      return(blankRet)
+    }
     trimmed <- KeepTip(splits, TipLabels(char))
     cbind(mi = MutualClusteringInfo(char, trimmed),
           possible = ClusteringEntropy(trimmed))
@@ -1333,15 +1394,18 @@ QuartetConcordance <- function(
 #' taxa support the split; a value of 0 indicates that none do. Characters that
 #' contain only ambiguous or uninformative states for the relevant taxa do not
 #' affect the result.
+#' Where a character cannot distinguish multiple splits, because the leaves that
+#' separate them are ambiguous, it contributes equally to each of those splits.
 #' 
 #' @return `PhylogeneticConcordance()` returns a numeric vector giving the
 #' phylogenetic information of each split in `tree`, named according to the
 #' split's internal numbering.
 #' `NaN` is returned for a split that no character is informative about
 #' (zero possible information, a 0 / 0 division).
+#' If `tree` contains no resolved splits, `NULL` is returned with a warning.
 #'
-#' @importFrom TreeTools as.multiPhylo CladisticInfo CompatibleSplits
-#' @importFrom TreeTools MatchStrings
+#' @importFrom TreeTools as.multiPhylo as.Splits CladisticInfo KeepTip
+#' @importFrom TreeTools MatchStrings Subsplit
 #' @export
 PhylogeneticConcordance <- function(tree, dataset) {
   if (is.null(dataset)) {
@@ -1350,6 +1414,10 @@ PhylogeneticConcordance <- function(tree, dataset) {
   }
   dataset <- dataset[MatchStrings(TipLabels(tree), names(dataset))]
   splits <- as.Splits(tree)
+  if (length(splits) == 0L) {
+    warning("Cannot calculate concordance: `tree` contains no resolved splits.")
+    return(NULL)
+  }
   if (is.null(names(splits))) {
     names(splits) <- paste0("sp", seq_along(splits))
   }
@@ -1362,9 +1430,17 @@ PhylogeneticConcordance <- function(tree, dataset) {
   support <- rowSums(vapply(characters, function (char) {
     ret <- blankRet
     if (NTip(char) > 3L) {
-      thinned <- Subsplit(splits, TipLabels(char))
-      compatible <- CompatibleSplits(thinned, char)
-      if (length(compatible)) {
+      # `Subsplit()` loses the labels of a single split in TreeTools <= 2.5.0.
+      # `KeepTip()` does not, but it discards duplicates: `unique = FALSE`
+      # credits every split that becomes identical once leaves are removed.
+      thinned <- if (length(splits) == 1L) {
+        KeepTip(splits, TipLabels(char))
+      } else {
+        Subsplit(splits, TipLabels(char), unique = FALSE)
+      }
+      charSplits <- as.Splits(char, thinned)
+      if (length(thinned) && length(charSplits)) {
+        compatible <- .CompatibleSplits(thinned, charSplits)
         ci <- CladisticInfo(thinned)
         ret[names(thinned), "concordant"] <- ci * apply(compatible, 1, all)
         ret[names(thinned), "possible"] <- ci
@@ -1375,7 +1451,8 @@ PhylogeneticConcordance <- function(tree, dataset) {
   }, blankRet), dims = 2)
   
   # Return:
-  support[, 1] / support[, 2]
+  # `[` drops names if there is only one split
+  setNames(support[, 1] / support[, 2], names(splits))
 }
 
 #' @rdname SiteConcordance
@@ -1383,15 +1460,20 @@ PhylogeneticConcordance <- function(tree, dataset) {
 #' `SharedPhylogeneticConcordance()` treats each character as a simple tree.
 #' Each token in the character corresponds to a node whose pendant edges are the
 #' taxa with that token.
-#' The Shared Phylogenetic Concordance for each character in `dataset` is then
-#' the Shared Phylogenetic Information \insertCite{Smith2020}{TreeSearch} of
-#' this tree and `tree`.
-#' @return `SharedPhylogeneticConcordance()` returns the shared phylogenetic
-#' concordance of each character in `dataset` with `tree`.
+#' For each split in `tree`, the function sums the Shared Phylogenetic
+#' Information \insertCite{Smith2020}{TreeSearch} between the split and each of
+#' these character trees, and divides this by the clustering information of the
+#' split, summed over the same characters.
+#' In each case, the split is first reduced to the leaves for which the
+#' character has an unambiguous token that is shared with another leaf.
+#' @return `SharedPhylogeneticConcordance()` returns a numeric vector giving the
+#' shared phylogenetic concordance of each split in `tree` with the characters
+#' in `dataset`, in the sequence of `as.Splits(tree)`.
 #' The attribute `weighted.mean` gives the mean value, weighted by the
-#' information content of each character.
-#' `NaN` is returned for a character that no split in `tree` is informative
-#' about (zero possible information, a 0 / 0 division).
+#' summed information content of each split.
+#' `NaN` is returned for a split that contains no information when reduced to
+#' the leaves of any character (zero possible information, a 0 / 0 division).
+#' If `tree` contains no resolved splits, `NULL` is returned with a warning.
 #' @importFrom TreeTools as.multiPhylo MatchStrings
 #' @importFrom TreeDist ClusteringInfo SharedPhylogeneticInfo
 #' @export
@@ -1401,10 +1483,20 @@ SharedPhylogeneticConcordance <- function(tree, dataset) {
     return(NULL)
   }
   dataset <- dataset[MatchStrings(TipLabels(tree), names(dataset))]
-  splits <- as.multiPhylo(as.Splits(tree))
+  splits <- as.Splits(tree)
+  if (length(splits) == 0L) {
+    warning("Cannot calculate concordance: `tree` contains no resolved splits.")
+    return(NULL)
+  }
+  splits <- as.multiPhylo(splits)
   characters <- as.multiPhylo(dataset)
+  blankRet <- matrix(0, length(splits), 2,
+                     dimnames = list(names(splits), c("mi", "possible")))
   
   support <- rowSums(vapply(characters, function (char) {
+    if (.NoLeaves(char)) {
+      return(blankRet)
+    }
     trimmed <- lapply(splits, keep.tip, TipLabels(char))
     cbind(mi = SharedPhylogeneticInfo(char, trimmed),
           possible = ClusteringInfo(trimmed))

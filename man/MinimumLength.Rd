@@ -9,6 +9,7 @@
 \alias{MinimumSteps}
 \alias{MaximumLength}
 \alias{MaximumLength.numeric}
+\alias{MaximumLength.phyDat}
 \title{Minimum and Maximum lengths possible for a character}
 \usage{
 MinimumLength(x, compress = FALSE)
@@ -26,6 +27,8 @@ MinimumSteps(x)
 MaximumLength(x, compress = FALSE)
 
 \method{MaximumLength}{numeric}(x, compress = NA)
+
+\method{MaximumLength}{phyDat}(x, compress = FALSE)
 }
 \arguments{
 \item{x}{An object of class \code{phyDat};
@@ -48,15 +51,24 @@ minimum number of steps that each character must contain.
 
 \code{MaximumLength()} returns a vector of integers specifying the
 maximum number of steps that each character can attain in a parsimonious
-reconstruction on a tree.  Inapplicable tokens are not yet supported.
+reconstruction on a tree.
 }
 \description{
 The smallest and largest length that a phylogenetic character can attain on
 any tree.
 }
 \details{
-Ambiguous inapplicable states (e.g. \verb{\{0, -\}}) are currently replaced with the
-plain inapplicable token \code{-}.
+Lengths are those calculated by \code{\link[=TreeLength]{TreeLength()}} under its default treatment
+of inapplicable tokens \insertCite{Brazeau2019}{TreeSearch}.
+A leaf whose applicability is ambiguous (e.g. \verb{\{0, -\}}) is thus treated as
+inapplicable only where a tree can reconstruct it as such.
+
+\code{MinimumLength()} is exact: some tree attains the length returned.
+
+No tree is longer than \code{MaximumLength()}, and some tree usually attains it.
+It may be an overestimate where tokens overlap without all sharing a state
+(e.g. \code{{01}}, \code{{12}} and \code{{02}}), if the character also includes inapplicable
+tokens or has six or more states.
 }
 \examples{
 data("inapplicable.datasets")
@@ -78,6 +90,9 @@ MinimumLength(myPhyDat, compress = TRUE)
 # Calculate length of a single character from its textual representation
 MinimumLength("-{-1}{-2}{-3}2233")
 MaximumLength("----0011")
+}
+\references{
+\insertAllCited{}
 }
 \seealso{
 Other tree scoring:

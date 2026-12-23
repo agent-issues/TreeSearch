@@ -24,5 +24,6 @@ There were no ERRORs or WARNINGs or NOTEs.
 Reverse dependencies have been checked using "revdepcheck" on
 [GitHub Actions](https://github.com/ms609/TreeSearch/actions/workflows/revdep.yml).
 
-There are currently two downstream dependencies for this package
-(and I maintain both).
+There are currently four downstream dependencies for this package, each of which
+lists it under "Suggests" (and I maintain all four):
+CongreveLamsdell2016, ConsTree, TreeDist and TreeTools.

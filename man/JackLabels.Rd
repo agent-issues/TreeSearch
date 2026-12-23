@@ -22,7 +22,8 @@ JackLabels(
 \item{tree}{A tree of class \code{\link[ape:read.tree]{phylo}}.}
 
 \item{jackTrees}{A list or \code{multiPhylo} object containing trees generated
-by \code{\link[=Resample]{Resample()}} or \code{\link[=Jackknife]{Jackknife()}}.}
+by \code{\link[=Resample]{Resample()}} or \code{\link[=Jackknife]{Jackknife()}}.  A single tree of class \code{phylo} is
+treated as a single iteration.}
 
 \item{plot}{Logical specifying whether to plot results; if \code{FALSE},
 returns blank labels for nodes near the root that do not correspond to a

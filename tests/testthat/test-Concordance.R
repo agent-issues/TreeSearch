@@ -520,6 +520,89 @@ test_that("ClusteringConcordance(return = 'char') Monte-Carlo handles ambiguity"
   expect_true(all(cc[finite] <= bare[finite] + 1e-8))
 })
 
+test_that("ClusteringConcordance() applies sampled chance correction", {
+  tree <- BalancedTree(8)
+  dat <- MatrixToPhyDat(matrix(
+    c(0, 0, 0, 0, 1, 1, 1, 1,
+      0, 0, 1, 1, 1, 1, 1, 1,
+      0, 1, 0, 1, 0, 1, 0, 1,
+      0, 0, 1, 1, 2, 2, "?", "?"), 8, dimnames = list(TipLabels(tree), NULL)))
+  CC <- function(...) ClusteringConcordance(tree, dat, ...)
+
+  set.seed(1)
+  # Previously identical to chanceCorrect = FALSE
+  sampled <- CC(chanceCorrect = 4000)
+  expect_equal(sampled, CC(chanceCorrect = TRUE), tolerance = 0.03)
+  expect_true(all(sampled < CC(chanceCorrect = FALSE)))
+
+  # Previously identical to chanceCorrect = TRUE
+  sampledAll <- CC(return = "all", chanceCorrect = 4000)
+  exactAll <- CC(return = "all", chanceCorrect = TRUE)
+  expect_false(identical(sampledAll, exactAll))
+  expect_equal(sampledAll["miRand", , ], exactAll["miRand", , ],
+               tolerance = 0.03)
+  expect_equal(is.na(sampledAll), is.na(exactAll))
+  unsampled <- setdiff(rownames(exactAll), c("normalized", "miRand"))
+  expect_equal(sampledAll[unsampled, , ], exactAll[unsampled, , ])
+
+  suppressWarnings({ # "not a useful measure"
+    expect_equal(CC(return = "tree", chanceCorrect = 4000),
+                 CC(return = "tree", chanceCorrect = TRUE), tolerance = 0.03)
+  })
+
+  # A single sample, split and character
+  tree4 <- BalancedTree(4)
+  dat4 <- MatrixToPhyDat(matrix(c(0, 0, 1, 1), 4,
+                                dimnames = list(TipLabels(tree4), NULL)))
+  expect_length(ClusteringConcordance(tree4, dat4, chanceCorrect = 1), 1)
+
+  # Documented: no analytic correction is available by character
+  expect_identical(CC(return = "char", chanceCorrect = TRUE),
+                   CC(return = "char", chanceCorrect = FALSE))
+  expect_false(isTRUE(all.equal(
+    as.numeric(CC(return = "char", chanceCorrect = 20)),
+    as.numeric(CC(return = "char", chanceCorrect = FALSE)))))
+})
+
+test_that("ClusteringConcordance() validates arguments", {
+  tree <- BalancedTree(6)
+  dat <- MatrixToPhyDat(matrix(c(0, 0, 1, 1, 0, 1,
+                                 0, 0, 0, 1, 1, 1), 6, 2,
+                               dimnames = list(TipLabels(tree), NULL)))
+  # Previously returned the "all" array
+  for (bad in list("egde", "", NA_character_, c("edge", "char"))) {
+    expect_error(ClusteringConcordance(tree, dat, return = bad),
+                 "`return` must .* match")
+  }
+  expect_equal(ClusteringConcordance(tree, dat, return = "Edge"),
+               ClusteringConcordance(tree, dat))
+  char <- ClusteringConcordance(tree, dat, return = "char")
+  expect_equal(ClusteringConcordance(tree, dat, return = "ch"), char)
+  expect_equal(ClusteringConcordance(tree, dat, return = "character"), char)
+
+  for (bad in list(0, -3, 2.5, NA, Inf, "x", c(1, 2), NULL)) {
+    expect_error(ClusteringConcordance(tree, dat, chanceCorrect = bad),
+                 "positive integer")
+  }
+})
+
+test_that("ClusteringConcordance() handles entirely ambiguous data", {
+  tree <- BalancedTree(8)
+  # Previously: "argument must be coercible to non-negative integer"
+  dat <- MatrixToPhyDat(matrix("?", 8, 2,
+                               dimnames = list(TipLabels(tree), NULL)))
+  for (correct in list(TRUE, FALSE, 5)) {
+    edge <- ClusteringConcordance(tree, dat, chanceCorrect = correct)
+    expect_equal(edge, setNames(rep(NA_real_, 5), names(as.Splits(tree))))
+    all <- ClusteringConcordance(tree, dat, "all", chanceCorrect = correct)
+    expect_equal(dim(all)[2:3], c(5, 2))
+    expect_true(all(is.na(all["normalized", , ])))
+    expect_true(all(all["n", , ] == 0))
+    char <- ClusteringConcordance(tree, dat, "char", chanceCorrect = correct)
+    expect_equal(is.na(as.numeric(char)), c(TRUE, TRUE))
+  }
+})
+
 test_that("ConcordantInformation() works", {
   data(congreveLamsdellMatrices)
   dat <- congreveLamsdellMatrices[[10]]
@@ -704,8 +787,7 @@ test_that("Concordance functions document NaN for uninformative pairs (#110)", {
   tools::Rd2txt(rd, out = rdConn)
   close(rdConn)
   rdText <- gsub("\\s+", " ", paste(rdLines, collapse = " "))
-  expect_match(rdText, "NaN.*is returned for a character")
-  expect_match(rdText, "NaN.*is returned for a split")
+  expect_match(rdText, "NaN.{0,3} is returned for a split")
   # One mention for each of MutualClusteringConcordance, PhylogeneticConcordance
   # and SharedPhylogeneticConcordance.
   expect_length(regmatches(rdText, gregexpr("NaN", rdText))[[1]], 3L)
@@ -779,4 +861,113 @@ test_that("QACol() handles input", {
                  FALSE, # No data = black, quality NA by definition
                  TRUE))
   expect_equal(is.na(QCol(c(0, 1, NA, NA), NA)), c(FALSE, FALSE, TRUE, TRUE))
+})
+
+test_that("PhylogeneticConcordance() handles a single surviving split", {
+  # Tree contains one split
+  leaves <- letters[1:8]
+  AsChar <- function(x) {
+    MatrixToPhyDat(matrix(x, 8, dimnames = list(leaves, NULL)))
+  }
+  oneSplit <- ape::read.tree(text = "((a, b, c, d), (e, f, g, h));")
+  splitName <- names(as.Splits(oneSplit))
+  match <- rep(0:1, each = 4)
+  clash <- rep(0:1, 4)
+  expect_equal(PhylogeneticConcordance(oneSplit, AsChar(match)),
+               setNames(1, splitName))
+  expect_equal(PhylogeneticConcordance(oneSplit, AsChar(clash)),
+               setNames(0, splitName))
+  expect_equal(PhylogeneticConcordance(oneSplit, AsChar(cbind(match, clash))),
+               setNames(0.5, splitName))
+  # Character comprises multiple splits, one of which conflicts
+  expect_equal(
+    PhylogeneticConcordance(oneSplit, AsChar(c(0, 0, 1, 1, 1, 1, 2, 2))),
+    setNames(0, splitName)
+  )
+
+  # Missing data leaves one split
+  tree <- BalancedTree(leaves)
+  sparse <- PhylogeneticConcordance(
+    tree, AsChar(c("0", "?", "?", "0", "1", "?", "?", "1")))
+  expect_equal(names(sparse), names(as.Splits(tree)))
+  expect_equal(sum(!is.nan(sparse)), 1)
+  expect_equal(unname(sparse[!is.nan(sparse)]), 1)
+})
+
+test_that("Tree-character concordances return one value per split", {
+  data("congreveLamsdellMatrices", package = "TreeSearch")
+  dataset <- congreveLamsdellMatrices[[1]][, 1:5]
+  tree <- TreeSearch::referenceTree
+  nSplits <- length(as.Splits(tree))
+  expect_length(MutualClusteringConcordance(tree, dataset), nSplits)
+  expect_length(SharedPhylogeneticConcordance(tree, dataset), nSplits)
+})
+
+test_that("PhylogeneticConcordance() credits all indistinguishable splits", {
+  leaves <- letters[1:8]
+  tree <- PectinateTree(leaves)
+  AsChar <- function(x) {
+    MatrixToPhyDat(matrix(x, 8, dimnames = list(leaves, NULL)))
+  }
+  splitNames <- names(as.Splits(tree))
+  # Each split separates ab from gh
+  match <- c("0", "0", "?", "?", "?", "?", "1", "1")
+  clash <- c("0", "1", "?", "?", "?", "?", "0", "1")
+  expect_equal(PhylogeneticConcordance(tree, AsChar(match)),
+               setNames(rep(1, 5), splitNames))
+  expect_equal(PhylogeneticConcordance(tree, AsChar(clash)),
+               setNames(rep(0, 5), splitNames))
+
+  # Split 11 separates ab from cgh; all others separate abc from gh
+  some <- PhylogeneticConcordance(
+    tree, AsChar(c("0", "0", "1", "?", "?", "?", "1", "1")))
+  expect_equal(unname(some), rep(1, 5))
+})
+
+test_that("PhylogeneticConcordance() is independent of leaf order", {
+  # Compatibility was misreported for certain split orientations where the
+  # number of unambiguous leaves was more than, and not a multiple of, eight
+  for (nTip in c(8, 9, 11, 16, 17)) {
+    tree <- PectinateTree(nTip + 2)
+    leaves <- tree$tip.label
+    # Character matches a split of the tree; first and third leaves ambiguous
+    token <- rep(c("0", "1"), c(5, nTip - 3))
+    token[c(1, 3)] <- "?"
+    dataset <- MatrixToPhyDat(matrix(token, dimnames = list(leaves, NULL)))
+    nSplits <- length(as.Splits(tree))
+    for (root in leaves[c(1, 2, nTip)]) {
+      pc <- PhylogeneticConcordance(RootTree(tree, root), dataset)
+      expect_length(pc, nSplits)
+      expect_equal(unname(pc[!is.nan(pc)]), rep(1, sum(!is.nan(pc))))
+    }
+  }
+})
+
+test_that("Wholly ambiguous characters do not influence concordance", {
+  tree <- BalancedTree(8)
+  informative <- cbind(rep(c("0", "1"), each = 4), rep(c("0", "1"), 4))
+  AsChar <- function(x) {
+    MatrixToPhyDat(matrix(x, 8, dimnames = list(tree$tip.label, NULL)))
+  }
+  without <- AsChar(informative)
+  with <- AsChar(cbind("?", informative, "?"))
+  onlyAmbiguous <- AsChar(rep("?", 8))
+  for (Concordance in list(MutualClusteringConcordance,
+                           SharedPhylogeneticConcordance,
+                           PhylogeneticConcordance)) {
+    expect_equal(Concordance(tree, with), Concordance(tree, without))
+    allNaN <- Concordance(tree, onlyAmbiguous)
+    expect_length(allNaN, 5)
+    expect_true(all(is.nan(allNaN)))
+  }
+})
+
+test_that("Phylogenetic concordances handle trees without splits", {
+  tree <- StarTree(8)
+  dataset <- MatrixToPhyDat(matrix(rep(0:1, each = 4),
+                                   dimnames = list(tree$tip.label, NULL)))
+  expect_warning(expect_null(PhylogeneticConcordance(tree, dataset)),
+                 "no resolved splits")
+  expect_warning(expect_null(SharedPhylogeneticConcordance(tree, dataset)),
+                 "no resolved splits")
 })
