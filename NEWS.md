@@ -70,6 +70,10 @@
 - `ConcordantInformation()` respects character weights, and no longer counts
   ambiguous tokens such as `{01}` as character states when calculating the
   amount of information `ignored`.
+- `StepInformation()` returns correct values for characters in which more than
+  32 tokens each occur more than once; steps were previously undercounted.
+  The internal function `mc_fitch_scores()` now reports an error if given
+  negative or missing counts, which could corrupt memory.
 
 - `WideSample(effort = 1)` on tree sets too large for a distance matrix
   converts the trees to splits once, rather than once per selected tree,

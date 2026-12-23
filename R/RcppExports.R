@@ -99,8 +99,10 @@ all_tbr <- function(edge, break_order) {
 #' @param state_counts Integer vector giving the number of tips in each
 #'   state.  Length determines the number of states (k); sum determines
 #'   the number of tips (n).  For example, `c(13, 13, 12)` defines a
-#'   3-state character with 38 tips.
-#' @param mcSamples Number of random trees to generate and score.
+#'   3-state character with 38 tips.  Counts must not be negative or `NA`.
+#'   There is no limit on the number of states.
+#' @param mcSamples Non-negative integer: number of random trees to generate
+#'   and score.
 #' @param fixedSeed Logical.  If `FALSE`, trees are drawn using R's random
 #'   number stream, so vary between calls unless [set.seed()] is used.
 #'   If `TRUE`, the seed is derived from `state_counts`: the same character
