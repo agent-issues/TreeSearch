@@ -31,8 +31,11 @@ Bremer(
 \item{method}{Character: \code{"constraint"} for negative-constraint searches,
 or \code{"pool"} for approximation via the suboptimal pool.}
 
-\item{maxBremer}{Numeric specifying the largest decay value to resolve when
-\code{method = "pool"}. Ignored under \code{method = "constraint"}.}
+\item{maxBremer}{Numeric: under \code{method = "pool"}, trees more than
+\code{maxBremer} steps longer than the best tree found are excluded from the pool.
+This caps the values that can be reported; it does not guarantee that support
+values up to \code{maxBremer} will be resolved.
+Ignored under \code{method = "constraint"}.}
 
 \item{optimalScore}{Optional numeric: the score of the optimal tree,
 \eqn{L^*}{L*}. If \code{NULL}, it is read from \code{attr(tree, "score")}, or computed
@@ -58,8 +61,11 @@ resolved clade in \code{tree}, named by node number (the row names of
 \code{\link[TreeTools:as.Splits]{TreeTools::as.Splits()}}).
 Annotate a plot with \code{\link[TreeTools:LabelSplits]{TreeTools::LabelSplits()}}, or assign to
 \code{tree$node.label}.
-Under \code{method = "pool"} the numeric result carries a logical \code{censored}
-attribute marking clades whose support exceeds \code{maxBremer}.
+The result carries a logical \code{censored} attribute.  Under \code{method = "pool"},
+this marks clades that were present in every pooled tree, whose value is given
+as \code{Inf}.  This denotes that the pool contains no evidence with which to
+estimate support, \strong{not} that support is high, or exceeds \code{maxBremer}: use
+\code{method = "constraint"} to evaluate such clades.
 }
 \description{
 \code{Bremer()} calculates the Bremer support (decay index)
@@ -82,8 +88,11 @@ the score of the shortest resulting tree.}
 a pool of suboptimal trees with \code{\link[=SuboptimalTrees]{SuboptimalTrees()}}, then for each
 clade, take the best score found in a tree that lacks that clade.
 Provides an upper bound on the support: better trees that lack the clade
-may exist outside the sampled trees. Useful for exploration, but not
-recommended for publication values.}
+may exist outside the sampled trees. The search does not seek out
+suboptimal trees, so the pool may contain few or none; a clade that is
+present in every pooled tree has no estimate, and is reported as \code{Inf}
+with a warning, however low its true support. Useful for exploration, but
+not recommended for publication values.}
 }
 
 Ensure that search options (\code{concavity}, \code{inapplicable}, ...) match those

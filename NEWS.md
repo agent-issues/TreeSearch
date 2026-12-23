@@ -230,12 +230,15 @@
   (ms609/TreeTools#287). Requires TreeTools > 2.4.1.
 
 - New `Bremer()` calculates Bremer (decay) support for each clade of a reference
-  tree.
+  tree.  The approximate `method = "pool"` warns when a clade occurs in every
+  sampled tree: such clades are reported as `Inf` because their support could not
+  be estimated, not because it is high.
 
 - New `SuboptimalTrees()` returns every tree the search retained within a given
   number of steps of the optimum, each annotated with its parsimony score, for
-  landscape analysis.  `MaximizeParsimony(collapse = FALSE)` now surfaces the
-  per-tree scores of the retained pool via a `scores` attribute (and a `score`
+  landscape analysis.  This is a sample, not an exhaustive list: the search does
+  not seek out suboptimal trees.  `MaximizeParsimony(collapse = FALSE)` now
+  surfaces the per-tree scores of the retained pool via a `scores` attribute (and a `score`
   attribute on each tree), so `Suboptimality()` works on the result directly.
 
 - `QuartetConcordance()` gains `unit`, selecting the currency in which quartets

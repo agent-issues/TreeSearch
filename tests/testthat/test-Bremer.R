@@ -72,8 +72,11 @@ test_that("Bremer(method = 'pool') returns node-keyed non-negative support", {
       TreeTools::Consensus(trees, p = 1)
     }
 
-  decay <- Bremer(trees, vinther, method = "pool", maxBremer = 6,
-                  maxReplicates = 6L, targetHits = 2L, verbosity = 0L)
+  # Clades present in every pooled tree raise a warning (tested separately).
+  decay <- suppressWarnings(
+    Bremer(trees, vinther, method = "pool", maxBremer = 6,
+           maxReplicates = 6L, targetHits = 2L, verbosity = 0L)
+  )
 
   expect_type(decay, "double")
   # One value per resolved clade of the consensus reference.
@@ -91,6 +94,45 @@ test_that("Bremer(method = 'pool') returns node-keyed non-negative support", {
   expect_equal(unname(cens), unname(!is.finite(decay)))
 })
 
+test_that("Bremer(method = 'pool') warns where the pool cannot inform support", {
+  # Five mutually compatible characters, two of them supporting ABC: a unique
+  # optimal tree, on which every replicate finishes, so the pool holds no
+  # tree that lacks any clade -- though each clade has low support.
+  dat <- StringToPhyDat("1100000 1110000 1110000 1111000 1111100", 1:7,
+                        byTaxon = FALSE)
+  names(dat) <- c(LETTERS[1:6], "out")
+  ref <- ape::read.tree(text = "(out,(F,(E,(D,(C,(A,B))))));")
+  truth <- oracleBremer(ref, dat)
+  expect_equal(sort(unname(truth)), c(1, 1, 1, 2))
+
+  set.seed(1)
+  expect_warning(
+    pool <- Bremer(ref, dat, method = "pool", maxBremer = 8,
+                   maxReplicates = 5L, nThreads = 1L, verbosity = 0L),
+    "4 of 4 clades occur in every tree in the pool \\(1 tree.*constraint")
+  expect_true(all(is.infinite(pool)))
+  expect_true(all(attr(pool, "censored")))
+
+  # The recommended alternative resolves the same clades.
+  con <- Bremer(ref, dat, maxReplicates = 5L, verbosity = 0L)
+  expect_equal(as.numeric(con[names(truth)]), as.numeric(truth))
+  expect_false(any(attr(con, "censored")))
+})
+
+test_that("Bremer(method = 'pool') is silent when every clade is estimated", {
+  # Conflicting characters leave several optimal trees, which between them
+  # contradict every clade.
+  dat <- StringToPhyDat("11000 01100", 1:5, byTaxon = FALSE)
+  names(dat) <- c(LETTERS[1:4], "out")
+  ref <- ape::read.tree(text = "(out,D,(C,(A,B)));")
+  set.seed(1)
+  expect_no_warning(
+    pool <- Bremer(ref, dat, method = "pool", maxBremer = 8,
+                   maxReplicates = 20L, nThreads = 1L, verbosity = 0L))
+  expect_equal(as.numeric(pool), as.numeric(oracleBremer(ref, dat)[names(pool)]))
+  expect_false(any(attr(pool, "censored")))
+})
+
 test_that("Bremer(format = 'character') yields a node.label-shaped vector", {
   set.seed(3418)
   trees <- MaximizeParsimony(vinther, maxReplicates = 6L, targetHits = 2L,
@@ -101,9 +143,12 @@ test_that("Bremer(format = 'character') yields a node.label-shaped vector", {
     TreeTools::Consensus(trees, p = 1)
   }
 
-  lab <- Bremer(trees, vinther, method = "pool", maxBremer = 6,
-                format = "character", maxReplicates = 6L, targetHits = 2L,
-                verbosity = 0L)
+  # Clades present in every pooled tree raise a warning (tested separately).
+  lab <- suppressWarnings(
+    Bremer(trees, vinther, method = "pool", maxBremer = 6,
+           format = "character", maxReplicates = 6L, targetHits = 2L,
+           verbosity = 0L)
+  )
   expect_type(lab, "character")
   expect_length(lab, refCons[["Nnode"]])
   # Assignable straight onto the reference tree.
@@ -116,9 +161,12 @@ test_that("Bremer accepts a single phylo reference with an explicit L*", {
   trees <- MaximizeParsimony(vinther, maxReplicates = 6L, targetHits = 2L,
                              verbosity = 0L)
   Lstar <- attr(trees, "score")
-  decay <- Bremer(trees[[1]], vinther, method = "pool", maxBremer = 6,
-                  optimalScore = Lstar,
-                  maxReplicates = 6L, targetHits = 2L, verbosity = 0L)
+  # Clades present in every pooled tree raise a warning (tested separately).
+  decay <- suppressWarnings(
+    Bremer(trees[[1]], vinther, method = "pool", maxBremer = 6,
+           optimalScore = Lstar,
+           maxReplicates = 6L, targetHits = 2L, verbosity = 0L)
+  )
   expect_type(decay, "double")
   expect_length(decay, NSplits(trees[[1]]))
   expect_true(all(decay[is.finite(decay)] >= 0))
@@ -228,8 +276,11 @@ test_that("constraint is the default and never looser than an uncensored pool", 
   expect_true(all(con >= 0))
   expect_true(all(is.finite(con)))
 
-  pool <- Bremer(ref, dat, method = "pool", optimalScore = Lstar, maxBremer = 10,
-                 maxReplicates = 50L, verbosity = 0L)
+  # Clades present in every pooled tree raise a warning (tested separately).
+  pool <- suppressWarnings(
+    Bremer(ref, dat, method = "pool", optimalScore = Lstar, maxBremer = 10,
+           maxReplicates = 50L, verbosity = 0L)
+  )
   shared <- intersect(names(con), names(pool))
   uncensored <- shared[is.finite(pool[shared])]
   expect_gt(length(uncensored), 0L)   # the pool broke at least one clade
@@ -474,8 +525,11 @@ test_that("constraint Bremer on >= 12 tips is non-negative and <= pool", {
   expect_true(any(is.finite(con)))               # the sector path did not strand
   expect_true(all(con[is.finite(con)] >= 0))     # correct L* (no negative decay)
 
-  pool <- Bremer(ref, dat, method = "pool", optimalScore = Lstar, maxBremer = 12,
-                 maxReplicates = 30L, verbosity = 0L)
+  # Clades present in every pooled tree raise a warning (tested separately).
+  pool <- suppressWarnings(
+    Bremer(ref, dat, method = "pool", optimalScore = Lstar, maxBremer = 12,
+           maxReplicates = 30L, verbosity = 0L)
+  )
   shared <- intersect(names(con), names(pool))
   uncensored <- shared[is.finite(pool[shared]) & is.finite(con[shared])]
   # Both are upper bounds on the true decay; the directed constraint search is
