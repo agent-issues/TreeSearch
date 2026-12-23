@@ -120,6 +120,8 @@ server <- function(input, output, session) {
     silThreshold = silThreshold,
     scores = scores,
     concavity = concavity,
+    hierarchyCode = se$hierarchyCode,
+    extendedIw = se$extendedIw,
     distMeth = reactive(input$distMeth),
     plotFormat = reactive(input$plotFormat),
     distances = distances,
@@ -192,7 +194,8 @@ server <- function(input, output, session) {
     lastFile      = LastFile,
     mainPlot      = co$MainPlot,
     rCode         = co$RCode,
-    saveDetails   = saveDetails
+    saveDetails   = saveDetails,
+    plottedTree   = co$DisplayedTree
   )
   references_server("refs", weighting = se$weighting)
   
@@ -202,26 +205,21 @@ server <- function(input, output, session) {
       unlink(cmdLogFile)
     }
     # Clean cached input files from tempdir (data, tree, and excel).
-    # Filenames are namespaced by session token (T-356), so this only
+    # Filenames are namespaced by session (T-356), so this only
     # touches the ending session's own files, not other tabs' in-progress
     # uploads sharing the same process-wide tempdir().
     unlink(list.files(
       tempdir(),
-      pattern = paste0(
-        "^(data|tree|excel)File-",
-        gsub("[^A-Za-z0-9]", "", session$token), "-"
-      ),
+      pattern = paste0("^(data|tree|excel)File-", sessionTag, "-"),
       full.names = TRUE
     ))
-    # T-312: also remove search/profile cancel + progress signal files; the
-    # pattern above does not match them, so they otherwise leak on error /
-    # interrupt / disconnect paths and accumulate across searches.
-    unlink(list.files(tempdir(),
-                      pattern = "^ts_(cancel|progress|profile_prog|profile_cancel)_",
-                      full.names = TRUE))
+    # Don't remove search / profile signal files (ts_cancel_*, etc.) here.
+    # mod_search.R has just created a cancel file to stop this session's worker,
+    # which must survive until the worker reads it; and other sessions share this
+    # tempdir(), so may be using files of their own. Workers remove their own
+    # files as they finish (T-312).
     if (logging) {
       LogMsg("Session has ended")
-      on.exit(close(logMsgFile))
     }
   })
 }

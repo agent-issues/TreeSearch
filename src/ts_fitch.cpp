@@ -73,7 +73,9 @@ static bool uppass_node(TreeState& tree, const DataSet& ds, int node) {
 // --- Full passes ---
 
 int fitch_downpass(TreeState& tree, const DataSet& ds) {
-  int total_steps = 0;
+  // Unsigned, so that wrapping is well defined.  Implied weights and profile
+  // parsimony ignore this total, so accept weights with which it can overflow.
+  unsigned total_steps = 0;
 
   for (int node : tree.postorder) {
     int ni = node - tree.n_tip;
@@ -98,7 +100,7 @@ int fitch_downpass(TreeState& tree, const DataSet& ds) {
       uint64_t needs_union = ~any_intersect & blk.active_mask;
       int nu = popcount64(needs_union);
       if (blk.upweight_mask) nu += popcount64(needs_union & blk.upweight_mask);
-      total_steps += blk.weight * nu;
+      total_steps += static_cast<unsigned>(blk.weight) * nu;
 
       // Store local cost
       tree.local_cost[static_cast<size_t>(node) * tree.n_blocks + b] =
@@ -110,7 +112,7 @@ int fitch_downpass(TreeState& tree, const DataSet& ds) {
     }
   }
 
-  return total_steps;
+  return static_cast<int>(total_steps);
 }
 
 void fitch_uppass(TreeState& tree, const DataSet& ds) {

@@ -23,13 +23,16 @@ PrethinIndex <- function(nTrees, nTree, maxTrees = fastSampleAbove) {
 
 # R code reproducing the WideSample() thinning of `treesVar[range]`,
 # including any pre-thinning by PrethinIndex().
+# If the range spans all `nAll` trees, it is omitted, so that the code runs if a
+# repeated search happens to find fewer trees.
 WideSampleCode <- function(treesVar, range, nTree,
-                           maxTrees = fastSampleAbove) {
+                           maxTrees = fastSampleAbove, nAll = Inf) {
   nRanged <- range[2] - range[1] + 1L
   keep <- max(maxTrees, nTree)
   # Return:
   paste0(
-    "trees <- WideSample(", treesVar, "[", range[1], ":", range[2], "]",
+    "trees <- WideSample(", treesVar,
+    if (nRanged < nAll) paste0("[", range[1], ":", range[2], "]"),
     if (nRanged > keep) {
       paste0("[round(seq(1, ", nRanged, ", length.out = ", keep, "))]")
     },
@@ -84,6 +87,44 @@ data_ui <- function(id) {
   )
 }
 
+# Number of taxa that a Nexus file declares for its matrix; NA if none
+NexusNTax <- function(filepath) {
+  lines <- readLines(filepath, warn = FALSE)
+  lines <- toupper(iconv(lines, to = "ASCII", sub = "?"))
+  matrixStart <- grep("^\\s*MATRIX\\b", lines)
+  if (length(matrixStart)) {
+    lines <- lines[seq_len(matrixStart[1])]
+  }
+  pattern <- "^.*\\bNTAX\\s*=\\s*(\\d+).*$"
+  declared <- grep(pattern, lines, value = TRUE, perl = TRUE)
+  if (length(declared)) {
+    as.integer(sub(pattern, "\\1", declared[length(declared)], perl = TRUE))
+  } else {
+    NA_integer_
+  }
+}
+
+# Read trees from a Newick file; stop if it holds something else.
+# From ape 5.8, read.tree() no longer fails on Nexus, TNT and data files, but
+# returns a meaningless "tree" for each semicolon.
+ReadNewick <- function(filepath) {
+  lines <- suppressWarnings(readLines(filepath, warn = FALSE))
+  if (any(grepl("^\\s*(#NEXUS|TREAD|XREAD)\\b", lines, ignore.case = TRUE,
+                useBytes = TRUE))) {
+    stop("Not a Newick file")
+  }
+  trees <- read.tree(filepath)
+  if (inherits(trees, "phylo")) {
+    nTip <- length(trees$tip.label)
+  } else {
+    nTip <- lengths(lapply(trees, `[[`, "tip.label"))
+  }
+  if (any(nTip < 2)) {
+    stop("Not a Newick file")
+  }
+  trees
+}
+
 #' @param id Module namespace id.
 #' @param r AppState reactiveValues.
 #' @param parent_session The top-level Shiny session (for cross-module
@@ -105,6 +146,21 @@ data_server <- function(id, r, parent_session, callbacks, log_fns) {
     LogCode     <- log_fns$LogCode
     CacheInput  <- log_fns$CacheInput
     LastFile    <- log_fns$LastFile
+
+    # Log the code that loads `dataset`, and record it so that exported plot
+    # scripts load the same file in the same way.
+    # `code` reads `dataset` from `dataFile`: the copy that CacheInput(type) made,
+    # unless `fileCode` gives an expression that locates it for the session log.
+    LogLoadData <- function(type, code, fileCode = NULL) {
+      cached <- LastFile(type)
+      r$loadedFile <- cached
+      r$loadDataCode <- code
+      LogCode(c(
+        paste0("dataFile <- ",
+               if (is.null(fileCode)) paste0("\"", cached, "\"") else fileCode),
+        code
+      ))
+    }
 
     # Unpack callbacks (from events.R / consensus.R — use isolate-safe pattern)
     DisplayTreeScores      <- callbacks$DisplayTreeScores
@@ -176,7 +232,8 @@ data_server <- function(id, r, parent_session, callbacks, log_fns) {
       } else {
         LogMsg("UpdateNTree(", r$nTree, " -> ", n, ")")
         r$nTree <- n
-        if (input$nTree != n) {
+        # isTRUE(): input$nTree is NA if its box has been cleared
+        if (!isTRUE(input$nTree == n)) {
           updateNumericInput(session, "nTree", value = n)
         }
         TRUE
@@ -245,7 +302,8 @@ data_server <- function(id, r, parent_session, callbacks, log_fns) {
         if (!is.null(r$allTrees) && !identical(r$trees, thinnedTrees)) {
           r$thinningSeed <- thinningSeed
           LogCode(paste0("set.seed(", thinningSeed, ")"))
-          LogCode(WideSampleCode("allTrees", r$treeRange, r$nTree))
+          LogCode(WideSampleCode("allTrees", r$treeRange, r$nTree,
+                                 nAll = nTrees))
           if (!is.null(prethin)) {
             Notification(paste0(
               "Sampled ", r$nTree, " trees from ", length(prethin),
@@ -288,7 +346,8 @@ data_server <- function(id, r, parent_session, callbacks, log_fns) {
       oldNTrees <- length(r$allTrees)
 
       if (!identical(r$allTrees, newTrees)) {
-        LogCode("allTrees <- newTrees")
+        # c() gives a list of trees even if newTrees is a single tree
+        LogCode("allTrees <- c(newTrees)")
         r$allTrees <- newTrees
       }
       nTrees <- length(newTrees)
@@ -304,7 +363,9 @@ data_server <- function(id, r, parent_session, callbacks, log_fns) {
                             value = r$treeRange)
 
           r$oldNTree <- input$nTree
-          UpdateNTree(min(max(input$nTree, aFewTrees), nTrees))
+          # A cleared box gives NA: retain the sample size in use
+          nRequested <- if (anyNA(input$nTree)) r$nTree else input$nTree
+          UpdateNTree(min(max(nRequested, aFewTrees), nTrees))
           updateNumericInput(session, "nTree", max = nTrees,
                              value = r$nTree)
         }
@@ -354,6 +415,12 @@ data_server <- function(id, r, parent_session, callbacks, log_fns) {
     # Data loading (from data.R + events.R bindings)
     ############################################################################
 
+    # First row / column of data in a spreadsheet. A cleared box gives NA, which
+    # would otherwise unload the dataset: use the default until it is refilled.
+    SheetStart <- function(value) {
+      if (anyNA(value)) 2L else value
+    }
+
     UpdateData <- reactive({
       source <- input$dataSource
       if (source == "file") {
@@ -373,6 +440,7 @@ data_server <- function(id, r, parent_session, callbacks, log_fns) {
         fileInput <- input$dataFile
         r$dataset <- NULL
         r$chars <- NULL
+        r$charNotes <- NULL # Not every format has notes to replace these
         if (is.null(fileInput)) {
           Notification(type = "error", "No data file selected")
           return("No data file selected.")
@@ -386,6 +454,8 @@ data_server <- function(id, r, parent_session, callbacks, log_fns) {
         LogMsg("UpdateData(): from file")
         r$sortTrees <- FALSE
         r$readDataFile <- NULL
+        r$loadedFile <- NULL
+        r$loadDataCode <- NULL
         r$bestSearchScore <- NULL
 
         if (length(grep("\\.xlsx?$", dataFile))) {
@@ -408,14 +478,16 @@ data_server <- function(id, r, parent_session, callbacks, log_fns) {
             tibble <- readxl::read_excel(
               path = dataFile,
               sheet = match(input$readxl_sheet, sheets, nomatch = 1L),
-              skip = max(0L, input$readxlSkip - 2L),
+              skip = max(0L, SheetStart(input$readxlSkip) - 2L),
               .name_repair = "minimal",
               col_types = "text"
             )
 
-            firstCol <- input$readxlSkipCols - 1L
+            firstCol <- SheetStart(input$readxlSkipCols) - 1L
             chars <- colnames(tibble)[-seq_len(firstCol)]
-            taxNames <- gsub(" ", "_", trimws(unlist(tibble[, firstCol])))
+            # `[[`, not unlist(): MatrixToPhyDat() would use the names that
+            # unlist() adds ("Taxon1", "Taxon2", ...) as the leaf labels
+            taxNames <- gsub(" ", "_", trimws(tibble[[firstCol]]))
             output$readxl_taxa <- renderUI(HTML(paste(
               "<em>Taxon names</em>:",
               paste(head(taxNames, 3), collapse = ", "), "...\n")))
@@ -437,20 +509,20 @@ data_server <- function(id, r, parent_session, callbacks, log_fns) {
                 tools::md5sum(paste0(tempdir(), "/", LastFile("excel")))) {
               CacheInput("excel", dataFile)
             }
-            LogCode(c(
-              paste0("dataFile <- \"", LastFile("excel"), "\""),
+            LogLoadData("excel", c(
               "excelSheet <- readxl::read_excel(",
               "  path = dataFile,",
               paste0("  sheet = ",
                      match(input$readxl_sheet, sheets, 1L), ","),
-              paste0("  skip = ", max(0L, input$readxlSkip - 2L), ","),
+              paste0("  skip = ", max(0L, SheetStart(input$readxlSkip) - 2L),
+                     ","),
               "  .name_repair = \"minimal\",",
               "  col_types = \"text\"",
               ")",
               paste0("dat <- as.matrix(excelSheet[, -seq_len(",
                      firstCol, ")])"),
-              paste0("rownames(dat) <- unlist(excelSheet[, ",
-                     firstCol, "])"),
+              paste0("rownames(dat) <- gsub(\" \", \"_\", trimws(excelSheet[[",
+                     firstCol, "]]))"),
               "dataset <- MatrixToPhyDat(dat)"
             ))
 
@@ -482,7 +554,28 @@ data_server <- function(id, r, parent_session, callbacks, log_fns) {
               })
 
             r$readDataFile <- "ReadAsPhyDat(dataFile)"
-            ReadAsPhyDat(dataFile)
+            repeated <- NULL
+            dat <- withCallingHandlers(
+              ReadAsPhyDat(dataFile),
+              warning = function(w) {
+                # Reported by TreeTools > 2.5.0
+                if (grepl("listed more than once", conditionMessage(w))) {
+                  repeated <<- conditionMessage(w)
+                }
+              })
+            if (is.null(repeated)) {
+              # Earlier versions of TreeTools merge repeated taxa silently
+              nTax <- NexusNTax(dataFile)
+              if (!is.na(nTax) && nTax != length(dat)) {
+                repeated <- paste0(
+                  "File specifies ", nTax, " taxa (NTAX), but ", length(dat),
+                  " were loaded. Is a taxon missing, or listed twice?")
+              }
+            }
+            if (!is.null(repeated)) {
+              Notification(type = "warning", repeated)
+            }
+            dat
           }, error = function(e) {
             r$readDataFile <- NULL
             NULL
@@ -491,10 +584,7 @@ data_server <- function(id, r, parent_session, callbacks, log_fns) {
           if (!is.null(r$dataset)) {
             LogComment("Load data from file", 2)
             CacheInput("data", dataFile)
-            LogCode(c(
-              paste0("dataFile <- \"", LastFile("data"), "\""),
-              paste0("dataset <- ", r$readDataFile)
-            ))
+            LogLoadData("data", paste0("dataset <- ", r$readDataFile))
           }
         })
       } else {
@@ -514,11 +604,9 @@ data_server <- function(id, r, parent_session, callbacks, log_fns) {
         r$readDataFile <- "ReadAsPhyDat(dataFile)"
         r$dataset <- ReadAsPhyDat(dataFile)
         LogComment("Load dataset file from TreeSearch package")
-        LogCode(c(
-          paste0("dataFile <- system.file(\"datasets/", source,
-                 ".nex\", package = \"TreeSearch\")"),
-          "dataset <- ReadAsPhyDat(dataFile)"
-        ))
+        LogLoadData("data", "dataset <- ReadAsPhyDat(dataFile)",
+                    paste0("system.file(\"datasets/", source,
+                           ".nex\", package = \"TreeSearch\")"))
       }
 
       if (is.null(r$dataset)) {
@@ -567,7 +655,7 @@ data_server <- function(id, r, parent_session, callbacks, log_fns) {
       newTrees <- tryCatch({
         r$readTreeFile <- "read.tree(treeFile)"
         LogMsg("Trying read.tree()")
-        read.tree(tmpFile)
+        ReadNewick(tmpFile)
       },
       error = function(x) tryCatch({
         r$readTreeFile <- "read.nexus(treeFile)"
@@ -582,7 +670,10 @@ data_server <- function(id, r, parent_session, callbacks, log_fns) {
           # suppressWarnings: readLines emits "incomplete final line" warning
           # for files without trailing newline; benign, does not affect parsing.
           writeLines(c(suppressWarnings(readLines(tmpFile)), "\nEND;"), withEnd)
-          read.nexus(withEnd)
+          terminated <- read.nexus(withEnd)
+          # Exported scripts read a copy of this file
+          file.copy(withEnd, tmpFile, overwrite = TRUE)
+          terminated
         } else {
           stop("Next handler, please")
         }
@@ -622,13 +713,13 @@ data_server <- function(id, r, parent_session, callbacks, log_fns) {
         # No trees found: check whether the file is a data file uploaded to
         # the wrong input.  Mirror the data-loader fallback chain
         # (ReadTntAsPhyDat → ReadAsPhyDat).
-        autoData <- tryCatch(
-          suppressWarnings(ReadTntAsPhyDat(tmpFile)),
-          error = function(e) tryCatch(
-            suppressWarnings(ReadAsPhyDat(tmpFile)),
-            error = function(e) NULL
-          )
-        )
+        autoData <- tryCatch({
+          r$readDataFile <- "ReadTntAsPhyDat(dataFile)"
+          suppressWarnings(ReadTntAsPhyDat(tmpFile))
+        }, error = function(e) tryCatch({
+          r$readDataFile <- "ReadAsPhyDat(dataFile)"
+          suppressWarnings(ReadAsPhyDat(tmpFile))
+        }, error = function(e) NULL))
         if (!is.null(autoData)) {
           # Treat as a data file: load it as the active dataset.
           # observeEvent(r$dataset) handles tree-clearing + hash update.
@@ -637,7 +728,9 @@ data_server <- function(id, r, parent_session, callbacks, log_fns) {
                                         error = function(e) NULL)
           r$charNotes       <- tryCatch(suppressWarnings(ReadNotes(tmpFile)),
                                         error = function(e) NULL)
-          r$readDataFile    <- "ReadAsPhyDat(dataFile)"
+          LogComment("Load data from file", 2)
+          CacheInput("data", tmpFile)
+          LogLoadData("data", paste0("dataset <- ", r$readDataFile))
           r$sortTrees       <- FALSE
           r$bestSearchScore <- NULL
           Notification(
@@ -694,7 +787,12 @@ data_server <- function(id, r, parent_session, callbacks, log_fns) {
     observeEvent(input$readxlSkip, UpdateData(), ignoreInit = TRUE)
     observeEvent(input$readxlSkipCols, UpdateData(), ignoreInit = TRUE)
 
-    observeEvent(r$dataset, {
+    # ignoreNULL: `r$dataset` becomes NULL if a file could not be read
+    observeEvent(r$dataset, ignoreNULL = FALSE, {
+      if (is.null(r$dataset)) {
+        r$dataHash <- NULL
+        return()
+      }
       r$dataHash <- rlang::hash(r$dataset)
       # Clear stale trees only when they are incompatible with the new dataset.
       # UpdateData() may call UpdateAllTrees() *before* this observer fires, so

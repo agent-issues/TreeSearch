@@ -492,9 +492,16 @@ jobs:
         with:
           r-version: ${{ matrix.config.r }}
 
+      # Homebrew no longer provides Intel binaries of most formulae.  Building
+      # libgit2 and ghostscript took over an hour and then failed.  R packages
+      # come as binaries, and need neither.
       - name: Install brew packages
         run: |
-          brew install libgit2 xquartz ghostscript
+          if [[ "$RUNNER_ARCH" == "X64" ]]; then
+            brew install --cask xquartz
+          else
+            brew install libgit2 xquartz ghostscript
+          fi
 
       - name: Set up R dependencies
         uses: r-lib/actions/setup-r-dependencies@v2

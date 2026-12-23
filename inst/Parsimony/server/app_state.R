@@ -20,6 +20,8 @@ AppState <- function() {
     dataHash      = NULL,          # rlang::hash() of dataset (change trigger)
     dataFileVisible = TRUE,        # whether file-upload UI is shown
     readDataFile  = NULL,          # string: R expression used to read data file
+    loadedFile    = NULL,          # string: cached copy of the file `dataset` was read from
+    loadDataCode  = NULL,          # character: R code that reads `dataset` from loadedFile
 
     # -- File tracking (logging) --
     # Counters for unique file uploads per session (used by logging)
@@ -66,7 +68,6 @@ AppState <- function() {
     # -- Consensus / plotting domain --
     outgroup      = NULL,          # character: selected outgroup taxa
     keepNTips     = NULL,          # integer: tips retained in consensus
-    plottedTree   = NULL,          # phylo or list: tree(s) currently plotted
     concordance   = list(),        # list: cached concordance results
     plotLog       = NULL,          # character vector: R code log for plot
 

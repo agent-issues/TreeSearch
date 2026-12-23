@@ -295,6 +295,9 @@ test_that("PrethinIndex() and WideSampleCode() agree", {
   # Small ranges log the unchanged pre-fix expression (download snapshots)
   expect_equal(WideSampleCode("trees", c(77, 125), 48, maxTrees = 512),
                "trees <- WideSample(trees[77:125], 48)")
+  expect_equal(WideSampleCode("allTrees", c(1, 125), 48, maxTrees = 512,
+                              nAll = 125),
+               "trees <- WideSample(allTrees, 48)")
   code <- WideSampleCode("allTrees", c(11, 10010), 48, maxTrees = 512)
   expect_equal(code, paste0("trees <- WideSample(allTrees[11:10010]",
                             "[round(seq(1, 10000, length.out = 512))], 48)"))
@@ -383,7 +386,7 @@ test_that("large uploaded tree sets are thinned from evenly spaced trees", {
 
   # Logged code reproduces the selection
   logged <- grep("WideSample(", out$code, fixed = TRUE, value = TRUE)
-  expect_equal(logged, paste0("trees <- WideSample(allTrees[1:60]",
+  expect_equal(logged, paste0("trees <- WideSample(allTrees",
                               "[round(seq(1, 60, length.out = 48))], 48)"))
   allTrees <- out$allTrees
   eval(parse(text = logged))
@@ -403,7 +406,7 @@ test_that("tree sets within the cap are thinned from every tree", {
   expect_equal(nGiven, 60)
   expect_length(out$trees, 48)
   expect_equal(grep("WideSample(", out$code, fixed = TRUE, value = TRUE),
-               "trees <- WideSample(allTrees[1:60], 48)")
+               "trees <- WideSample(allTrees, 48)")
 })
 
 test_that("errors processing uploaded trees are shown, not swallowed", {
@@ -416,4 +419,247 @@ test_that("errors processing uploaded trees are shown, not swallowed", {
                fixed = TRUE)
   # Forgotten, so that a re-upload is not skipped as "unchanged"
   expect_null(out$newTrees)
+})
+
+test_that("Loading new data clears notes and hash from the old", {
+  matrixLines <- c("t1 0011", "t2 0011", "t3 0101", "t4 1100", "t5 1100")
+  tntFile <- tempfile(fileext = ".tnt")
+  junkFile <- tempfile(fileext = ".txt")
+  on.exit(unlink(c(tntFile, junkFile)))
+  writeLines(c("xread", "4 5", matrixLines, ";", "proc /;"), tntFile)
+  writeLines("this is not a data file", junkFile)
+
+  r <- make_data_state(readTreeFile = NULL)
+  shiny::testServer(
+    data_server,
+    args = list(r = r, parent_session = shiny::MockShinySession$new(),
+                callbacks = stub_callbacks, log_fns = stub_log_fns),
+    {
+      session$setInputs(nTree = 1L, dataSource = "file")
+      session$setInputs(dataSource = "Sun2018")
+      expect_gt(length(r$charNotes), 0L)
+      sunHash <- r$dataHash
+      expect_false(is.null(sunHash))
+
+      session$setInputs(dataSource = "file")
+      session$setInputs(dataFile = data.frame(name = "new.tnt",
+                                              datapath = tntFile))
+      expect_length(r$dataset, 5L)
+      expect_null(r$charNotes)
+      expect_equal(r$dataHash, rlang::hash(r$dataset))
+
+      session$setInputs(dataFile = data.frame(name = "junk.txt",
+                                              datapath = junkFile))
+      expect_null(r$dataset)
+      expect_null(r$dataHash)
+    }
+  )
+})
+
+test_that("Cleared number boxes are tolerated", {
+  r <- reactiveValues(
+    trees = NULL, allTrees = NULL, treeHash = NULL, newTrees = NULL,
+    dataset = NULL, dataHash = NULL, nTree = 5L, treeRange = c(1L, 60L),
+    oldNTree = NULL, oldTreeRange = NULL, updatingTrees = TRUE,
+    dataFileVisible = FALSE
+  )
+  shiny::testServer(
+    data_server,
+    args = list(
+      r              = r,
+      parent_session = NULL,
+      callbacks      = stub_callbacks,
+      log_fns        = stub_log_fns
+    ),
+    {
+      session$setInputs(nTree = NA_integer_, treeRange = c(1L, 60L))
+      r$allTrees <- structure(rep(list(TreeTools::BalancedTree(8)), 60),
+                              class = "multiPhylo")
+      # Was "missing value where TRUE/FALSE needed"
+      expect_true(UpdateNTree(20L))
+      expect_equal(r$nTree, 20L)
+      expect_false(UpdateNTree(NA_integer_))
+
+      # A new set of trees is sampled despite the cleared box
+      UpdateAllTrees(structure(rep(list(TreeTools::PectinateTree(8)), 50),
+                               class = "multiPhylo"))
+      expect_equal(r$nTree, 48L)
+
+      expect_equal(SheetStart(NA_integer_), 2L)
+      expect_equal(SheetStart(4L), 4L)
+    }
+  )
+})
+
+# Load sheet `sheet` of testdata/taxa.xlsx, whose taxa are "Sp 1" ... "Sp 5",
+# through the module.  Returns the dataset it settles on, and the dataset
+# obtained by running the code that it logs for the user.
+upload_excel <- function(sheet, skipCols = 2L) {
+  xlFile <- normalizePath(test_path("testdata", "taxa.xlsx"))
+  code <- character(0)
+  log_fns <- stub_log_fns
+  log_fns$LogCode <- function(...) code <<- c(code, ...)
+  log_fns$LastFile <- function(type) basename(xlFile)
+
+  # The module compares the upload with the copy cached in tempdir()
+  cached <- file.path(tempdir(), basename(xlFile))
+  file.copy(xlFile, cached, overwrite = TRUE)
+  on.exit(unlink(cached))
+
+  r <- make_data_state()
+  r$dataFileVisible <- TRUE
+  dataset <- NULL
+  shiny::testServer(
+    data_server,
+    args = list(r = r, parent_session = shiny::MockShinySession$new(),
+                callbacks = stub_callbacks, log_fns = log_fns),
+    {
+      session$setInputs(dataSource = "file", readxl_sheet = sheet,
+                        readxlSkip = 2L, readxlSkipCols = skipCols)
+      code <<- character(0)
+      session$setInputs(dataFile = data.frame(name = "taxa.xlsx",
+                                              datapath = xlFile))
+      dataset <<- r$dataset
+    }
+  )
+  logEnv <- new.env()
+  oldWd <- setwd(dirname(xlFile))
+  on.exit(setwd(oldWd), add = TRUE)
+  eval(parse(text = code), logEnv)
+  list(dataset = dataset, logged = logEnv$dataset)
+}
+
+test_that("Excel imports keep taxon names", {
+  skip_if_not_installed("readxl")
+  taxa <- paste0("Sp_", 1:5)
+
+  headed <- upload_excel("Headed")
+  expect_equal(names(headed$dataset), taxa)
+  expect_equal(PhyDatToMatrix(headed$logged), PhyDatToMatrix(headed$dataset))
+
+  # Header cell above the taxon names is empty
+  blank <- upload_excel("Blank")
+  expect_equal(names(blank$dataset), taxa)
+  expect_equal(PhyDatToMatrix(blank$logged), PhyDatToMatrix(blank$dataset))
+
+  # Taxon names are in the second column
+  offset <- upload_excel("Offset", skipCols = 3L)
+  expect_equal(names(offset$dataset), taxa)
+  expect_equal(PhyDatToMatrix(offset$logged), PhyDatToMatrix(offset$dataset))
+})
+
+# Load a Nexus matrix through the module; return the dataset and notifications
+upload_nexus <- function(rows, nTax = length(rows)) {
+  nexFile <- tempfile(fileext = ".nex")
+  modEnv <- environment(data_server)
+  oldNotification <- get("Notification", modEnv)
+  on.exit({
+    unlink(nexFile)
+    assign("Notification", oldNotification, envir = modEnv)
+  })
+  writeLines(c("#NEXUS", "BEGIN DATA;",
+               paste0("DIMENSIONS ", if (!is.null(nTax)) paste0("NTAX=", nTax),
+                      " NCHAR=4;"),
+               "FORMAT DATATYPE=STANDARD MISSING=? GAP=-;",
+               "MATRIX", rows, ";", "END;"), nexFile)
+  notes <- character(0)
+  assign("Notification", function(ui, ..., type = "default") {
+    notes <<- c(notes, setNames(ui, type))
+  }, envir = modEnv)
+
+  r <- make_data_state()
+  r$dataFileVisible <- TRUE
+  dataset <- NULL
+  shiny::testServer(
+    data_server,
+    args = list(r = r, parent_session = shiny::MockShinySession$new(),
+                callbacks = stub_callbacks, log_fns = stub_log_fns),
+    {
+      session$setInputs(dataSource = "file")
+      notes <<- character(0)
+      session$setInputs(dataFile = data.frame(name = "matrix.nex",
+                                              datapath = nexFile))
+      dataset <<- r$dataset
+    }
+  )
+  list(dataset = dataset, warnings = unname(notes[names(notes) == "warning"]))
+}
+
+test_that("Repeated taxa in Nexus files prompt a warning", {
+  rows <- c("t1 0101", "t2 0011", "t2 1111", "t3 1110")
+  repeated <- upload_nexus(rows)
+  expect_equal(names(repeated$dataset), c("t1", "t2", "t3"))
+  expect_length(repeated$warnings, 1)
+  expect_match(repeated$warnings, "twice|more than once")
+
+  expect_length(upload_nexus(rows[-3])$warnings, 0)
+  expect_length(upload_nexus(rows[-3], nTax = NULL)$warnings, 0)
+})
+
+test_that("ReadNewick() only reads Newick files", {
+  newick_file <- function(...) {
+    path <- tempfile(fileext = ".txt")
+    withr::defer(unlink(path), envir = parent.frame())
+    writeLines(c(...), path)
+    path
+  }
+  bal <- "(a,(b,(c,d)));"
+  expect_equal(ReadNewick(newick_file(bal)), ape::read.tree(text = bal))
+  expect_length(ReadNewick(newick_file("[&R] (a,(b,(c,d)));", bal)), 2)
+  expect_equal(names(ReadNewick(newick_file(paste("tr1", bal),
+                                            paste("tr2", bal)))),
+               c("tr1", "tr2"))
+
+  # read.tree() of ape 5.8-1 returns meaningless trees from each of these
+  expect_error(ReadNewick(newick_file("#NEXUS", "BEGIN TREES;",
+                                      paste("TREE a =", bal), "END;")),
+               "Not a Newick file")
+  expect_error(ReadNewick(newick_file("tread 'tree(s) from TNT'",
+                                      "(0 (1 (2 3 )))*", "(0 (2 (1 3 )));",
+                                      "proc-;")),
+               "Not a Newick file")
+  expect_error(ReadNewick(newick_file("xread", "4 2", "t1 01", "t2 00",
+                                      "t3 11", "t4 10", ";", "proc /;")),
+               "Not a Newick file")
+  expect_error(ReadNewick(newick_file("t1 01", "t2 00;")))
+})
+
+test_that("Data loaded through the tree box are logged and exported", {
+  # Forward slashes, as this path is pasted into code below.  The app itself
+  # logs a file name with no directory.
+  nexFile <- gsub("\\", "/", tempfile(fileext = ".nex"), fixed = TRUE)
+  on.exit(unlink(nexFile))
+  writeLines(c("#NEXUS", "BEGIN DATA;", "DIMENSIONS NTAX=4 NCHAR=4;",
+               "FORMAT DATATYPE=STANDARD MISSING=? GAP=-;", "MATRIX",
+               "t1 0101", "t2 0011", "t3 1111", "t4 1110", ";", "END;"),
+             nexFile)
+  code <- character(0)
+  copied <- NULL
+  log_fns <- stub_log_fns
+  log_fns$LogCode <- function(...) code <<- c(code, ...)
+  log_fns$CacheInput <- function(type, fileName) copied <<- type
+  log_fns$LastFile <- function(type) nexFile
+
+  r <- make_data_state(readTreeFile = NULL)
+  out <- NULL
+  shiny::testServer(
+    data_server,
+    args = list(r = r, parent_session = shiny::MockShinySession$new(),
+                callbacks = stub_callbacks, log_fns = log_fns),
+    {
+      session$setInputs(treeFile = data.frame(name = "matrix.nex",
+                                              datapath = nexFile))
+      out <<- list(dataset = r$dataset, file = r$loadedFile,
+                   code = r$loadDataCode)
+    }
+  )
+  expect_equal(copied, "data")
+  expect_equal(out$file, nexFile)
+
+  logEnv <- new.env()
+  eval(parse(text = code), logEnv)
+  expect_equal(logEnv$dataset, out$dataset)
+  plotEnv <- list2env(list(dataFile = out$file))
+  eval(parse(text = out$code), plotEnv)
+  expect_equal(plotEnv$dataset, out$dataset)
 })

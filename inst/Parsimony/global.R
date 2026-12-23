@@ -26,7 +26,7 @@ library("TreeSearch") # load now: inapplicable.datasets required within ui
 
 local({
   needed <- c("cluster", "future", "PlotTools", "promises",
-              "protoclust", "Rogue", "shinyjs")
+              "protoclust", "Rogue", "shinyjs", "zip")
   miss <- needed[!vapply(needed, requireNamespace, logical(1L), quietly = TRUE)]
   if (length(miss)) {
     message("Installing packages required by EasyTrees(): ",
@@ -47,6 +47,8 @@ library("promises")
 
 if (logging) {
   logMsgFile <- file("log.lg", open = "w+")
+  # Sessions share this file: close it when the app stops, not when one ends
+  onStop(function() close(logMsgFile))
   LogMsg <- function (...) {
     message(.DateTime(), ": ", ...)
     writeLines(.DateTime(), con = logMsgFile)

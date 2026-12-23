@@ -184,6 +184,62 @@
   `PrepareData()` and others previously returned equal-weights results.
   Numbers given as text (`"10"`) and abbreviations of `"profile"` are accepted
   throughout.
+- In `EasyTrees()`, emptying the "Exclude taxa" box restores all taxa to the
+  next search; clearing a number box, such as "Keep if suboptimal by", no
+  longer ends the session; emptying the "Root on" and "Never drop" boxes takes
+  effect; and the maximum search duration defaults to a value suited to the
+  size of the dataset.
+
+- Repeating a search in `EasyTrees()` no longer adds second copies of trees
+  already in memory.
+
+- Closing an `EasyTrees()` browser tab reliably stops its search, which could
+  previously continue in the background.
+
+- `HierarchyFromNames()` recognizes character names in which underscores have
+  been replaced with spaces, as in the output of `ReadCharacters()`.
+
+- The Hopkins & St. John and x-transformation methods now work in
+  `EasyTrees()`: hierarchies are detected in NEXUS files; trees are scored, and
+  the results of repeated searches merged, using the selected method; the session
+  log includes the `hierarchy`; and the app explains why a method can't be used
+  with the current data or settings.
+- R scripts exported from `EasyTrees()` run, and reproduce the plot shown, in
+  cases where they failed or differed:
+  - they load the data file currently in use, including data given in the
+    "Load trees" box or as an Excel spreadsheet;
+  - tree space plots can be mapped in one dimension, or use symbols that denote
+    clusters;
+  - legends, tip colours, node order and score colours match the app.
+
+- The session log saved by `EasyTrees()` records how trees from repeated searches
+  are combined, respects excluded taxa when building a starting tree, and sets the
+  random seed of each search, so that single-threaded searches can be repeated.
+
+- `EasyTrees()` shows split support on trees when no character is mapped.
+
+- `EasyTrees()` no longer misreads some NEXUS and TNT files as Newick trees when
+  they are given in the "Load trees" box and 'ape' 5.8-1 is installed.
+
+- `EasyTrees()` offers to install the 'zip' package, which its log and script
+  downloads require, and supports several sessions at once when logging.
+
+- `EasyTrees()` offers to colour trees by "When first found" only if the trees
+  record this information, which searches no longer provide.
+
+- The legend for tree space plots coloured by parsimony score in `EasyTrees()` is
+  no longer upside down: the best (lowest) scores are green.
+
+- `EasyTrees()` retains taxon names when loading data from an Excel
+  spreadsheet, instead of naming taxa after the column header (`Taxon1`,
+  `Taxon2`, ...); the R script that it logs now does the same.
+
+- `EasyTrees()` warns if a Nexus file lists a taxon more than once, or if the
+  number of taxa loaded does not match that specified in the file.
+- `EasyTrees()` no longer locks up when the loaded trees share no taxa with the
+  dataset, and can display clusters and tree space when the loaded trees include
+  few distinct topologies, as posterior and bootstrap samples often do.
+
 - `PlotCharacter()` accepts a named `tokenCol`, matching colours to tokens by
   name, instead of failing with an error.
 - `WideSample()` no longer selects similar trees when `dist` is a measure of
@@ -259,6 +315,29 @@
 
 - `MaximizeParsimony(collapse = FALSE)` no longer returns the same tree more
   than once, with different root positions, which inflated `n_topologies`.
+- `EasyTrees()` saves the tree shown on screen. "Save plot" as Newick or Nexus
+  could write a previously viewed tree instead, when returning to a plot that
+  had already been drawn.
+
+- "Never drop" in `EasyTrees()` no longer removes additional taxa from the
+  consensus: protected taxa were left out of the number of taxa to show.
+
+- `EasyTrees()` lists dropped tips when more than one is dropped; the list
+  previously failed to appear.
+
+- `EasyTrees()` no longer shows results from the previous dataset once new data
+  are loaded: split support values, character notes and "runs hit best score"
+  are now updated or cleared.
+
+- `EasyTrees()` shows split support on each cluster's consensus tree, and on
+  trees from which taxa have been dropped, where it is calculated from the
+  remaining taxa. A message explains when a measure cannot be calculated.
+- `EasyTrees()`: improvements to searches under profile parsimony.
+  Clicking "Search" again while profile scores are being prepared no longer
+  cancels the search, and "Stop" now does; loading a new dataset at this point
+  cancels the search, rather than starting one on the new data; and the app no
+  longer freezes when starting a search with no trees loaded, because it
+  no longer prepares profile scores a second time in the main process.
 
 - C++ code no longer executes the x86 POPCNT instruction on CPUs that lack
   it, which crashed R with "illegal operation" on some virtual machines
