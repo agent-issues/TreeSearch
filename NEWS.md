@@ -73,6 +73,59 @@
   32 tokens each occur more than once; steps were previously undercounted.
   The internal function `mc_fitch_scores()` now reports an error if given
   negative or missing counts, which could corrupt memory.
+- Interrupting a search or `Resample()` that uses several threads now stops the
+  threads before returning to the prompt. Previously they kept running on
+  freed memory, which could crash R.
+
+- `Resample()` with several threads now runs every replicate to completion.
+  Previously the last few searches, up to one per thread, were cut short, so
+  could return suboptimal trees and thus misstate support values.
+
+- `MaximizeParsimony(nThreads > 1)` no longer returns a random tree with a score
+  of -1 when `maxSeconds` expires before any replicate finishes: it now returns
+  the best tree that the unfinished replicates had reached, as a serial search
+  does. If a search finds no tree at all, `MaximizeParsimony()` now warns, and
+  reports the length of the starting tree that it returns.
+
+- `MaximizeParsimony()` now keeps to `maxSeconds`, and responds promptly to an
+  interrupt. Previously, sectorial searches, tree fusing and the listing of
+  equally short trees could each run on for seconds past the limit, particularly
+  with inapplicable tokens or several threads.
+
+- `MaximizeParsimony()` now sets `timed_out = TRUE` when `maxSeconds` cuts short
+  the final listing of equally short trees, as documented. Previously an
+  incomplete set of trees could be reported as though the search had converged.
+
+- The closing message of `MaximizeParsimony()` now says when a search stopped
+  because it reached `targetHits`, rather than reporting "replicate limit".
+- `MaximizeParsimony(progressCallback = )` and the `TREESEARCH_PROGRESS_FILE`
+  environment variable now report progress when `nThreads > 1`; previously,
+  they were silently ignored.
+- `MaximizeParsimony()` no longer overlooks optimal trees that are a single
+  rearrangement away from a tree it returns.  Once the search is complete, it
+  now scores exactly every subtree pruning and regrafting neighbour of each
+  optimal tree.  Previously some equally good neighbours could be missed,
+  particularly in datasets with inapplicable tokens.  Searches that find fewer
+  than `poolMaxSize` trees may take longer as a result; set `maxSeconds` to
+  limit the time available.
+- Constrained searches no longer return trees that break the constraint when
+  `constraint` also contains a character that is ignored as trivial (for
+  example, one that codes a single outgroup taxon `0` and all others `1`), or a
+  state that occurs in a single taxon.
+- `MaximizeParsimony()` no longer drops equally optimal trees whose scores
+  differ only by floating-point rounding, under implied weights, profile
+  parsimony or `inapplicable = "hsj"`. Losing these trees could leave
+  unsupported clades in the strict consensus. The hit count used by
+  `targetHits` and other stopping rules likewise now recognizes such ties, as
+  do `MultiRatchet()` and `Suboptimality()`.
+- `SuccessiveApproximations()` no longer returns poor trees, or runs
+  indefinitely, when character weights exceed the integer range. This could
+  occur with high values of `k` (e.g. `k = 6` with 100 leaves), or with the
+  default `k = 3` and several hundred leaves.
+
+- `SuccessiveApproximations()` now reports the score of its tree under the
+  specified `concavity`, matching `TreeLength()`. Under implied weights and
+  profile parsimony, it previously reported an equal weights length.
 - `TreeLength()` under implied weights no longer fails for a single tree when
   a character has a weight of zero.  `CharacterLength()` now returns the length
   of zero-weight characters, instead of reporting their length as zero, which
@@ -85,6 +138,12 @@
 
 - Character weights so large that tree scores could exceed the range of an
   integer now produce an error, instead of a wrong and often negative score.
+- `Resample()`, `BootstrapTree()` and `JackknifeTree()` now resample characters
+  that have fractional weights.  Previously, each such character was treated as
+  hundreds of identical copies, so every replicate was close to the full dataset
+  and support values were overstated.  If any weight is fractional, each
+  character is now drawn whole and keeps its weight.  Results with whole-number
+  weights are unchanged.
 - Character weights are now respected when a `hierarchy` is used
   (`inapplicable = "hsj"` or `"xform"`) in `TreeLength()`,
   `MaximizeParsimony()` and `Resample()`.  Previously, ordinary characters with
@@ -152,65 +211,6 @@
   Such a character is now carried as a single unobserved state, contributing
   nothing to any tree's length while still counting towards its block's gain
   cost -- which the hierarchy fixes, not the taxa that happen to be sampled.
-- Interrupting a search or `Resample()` that uses several threads now stops the
-  threads before returning to the prompt. Previously they kept running on
-  freed memory, which could crash R.
-
-- `Resample()` with several threads now runs every replicate to completion.
-  Previously the last few searches, up to one per thread, were cut short, so
-  could return suboptimal trees and thus misstate support values.
-
-- `MaximizeParsimony(nThreads > 1)` no longer returns a random tree with a score
-  of -1 when `maxSeconds` expires before any replicate finishes: it now returns
-  the best tree that the unfinished replicates had reached, as a serial search
-  does. If a search finds no tree at all, `MaximizeParsimony()` now warns, and
-  reports the length of the starting tree that it returns.
-
-- `MaximizeParsimony()` now keeps to `maxSeconds`, and responds promptly to an
-  interrupt. Previously, sectorial searches, tree fusing and the listing of
-  equally short trees could each run on for seconds past the limit, particularly
-  with inapplicable tokens or several threads.
-
-- `MaximizeParsimony()` now sets `timed_out = TRUE` when `maxSeconds` cuts short
-  the final listing of equally short trees, as documented. Previously an
-  incomplete set of trees could be reported as though the search had converged.
-
-- The closing message of `MaximizeParsimony()` now says when a search stopped
-  because it reached `targetHits`, rather than reporting "replicate limit".
-- `MaximizeParsimony(progressCallback = )` and the `TREESEARCH_PROGRESS_FILE`
-  environment variable now report progress when `nThreads > 1`; previously,
-  they were silently ignored.
-- `MaximizeParsimony()` no longer overlooks optimal trees that are a single
-  rearrangement away from a tree it returns.  Once the search is complete, it
-  now scores exactly every subtree pruning and regrafting neighbour of each
-  optimal tree.  Previously some equally good neighbours could be missed,
-  particularly in datasets with inapplicable tokens.  Searches that find fewer
-  than `poolMaxSize` trees may take longer as a result; set `maxSeconds` to
-  limit the time available.
-- Constrained searches no longer return trees that break the constraint when
-  `constraint` also contains a character that is ignored as trivial (for
-  example, one that codes a single outgroup taxon `0` and all others `1`), or a
-  state that occurs in a single taxon.
-- `MaximizeParsimony()` no longer drops equally optimal trees whose scores
-  differ only by floating-point rounding, under implied weights, profile
-  parsimony or `inapplicable = "hsj"`. Losing these trees could leave
-  unsupported clades in the strict consensus. The hit count used by
-  `targetHits` and other stopping rules likewise now recognizes such ties, as
-  do `MultiRatchet()` and `Suboptimality()`.
-- `SuccessiveApproximations()` no longer returns poor trees, or runs
-  indefinitely, when character weights exceed the integer range. This could
-  occur with high values of `k` (e.g. `k = 6` with 100 leaves), or with the
-  default `k = 3` and several hundred leaves.
-
-- `SuccessiveApproximations()` now reports the score of its tree under the
-  specified `concavity`, matching `TreeLength()`. Under implied weights and
-  profile parsimony, it previously reported an equal weights length.
-- `Resample()`, `BootstrapTree()` and `JackknifeTree()` now resample characters
-  that have fractional weights.  Previously, each such character was treated as
-  hundreds of identical copies, so every replicate was close to the full dataset
-  and support values were overstated.  If any weight is fractional, each
-  character is now drawn whole and keeps its weight.  Results with whole-number
-  weights are unchanged.
 
 - `WideSample(effort = 1)` on tree sets too large for a distance matrix
   converts the trees to splits once, rather than once per selected tree,
@@ -1023,10 +1023,6 @@
   Update your code to call `Morphy()` directly, or adopt the new
   `MaximizeParsimony()` parameters.
   This compatibility shim will be removed in a future release.
-- `SuccessiveApproximations()` returns only the best tree from its final
-  iteration.  It no longer retains suboptimal trees or trees from earlier
-  iterations, or starts its search from `tree`.  The `suboptimal` argument has
-  no effect, and now produces a warning if set.
 
 ## C++ search engine
 
