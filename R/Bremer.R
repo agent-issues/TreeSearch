@@ -98,6 +98,7 @@ Bremer <- function(tree, dataset,
                    hsj_alpha = 1.0,
                    ...) {
   method <- match.arg(method)
+  concavity <- .NormalizeConcavity(concavity)
 
   # `optimalScore = NULL` is "not supplied" sentinel.
   # A non-NULL value must be a single finite number.

@@ -95,6 +95,11 @@
   scored against the wrong rows of the dataset, giving incorrect scores.
   `EdgeListScore()` likewise requires a tree with as many leaves as `dataset`
   has taxa; larger trees caused it to read beyond the end of the data.
+- All functions that take `concavity` now check it in the same way.  Invalid
+  values such as `NA` or a misspelt `"profle"` produce an error; `TreeLength()`,
+  `PrepareData()` and others previously returned equal-weights results.
+  Numbers given as text (`"10"`) and abbreviations of `"profile"` are accepted
+  throughout.
 
 - `WideSample(effort = 1)` on tree sets too large for a distance matrix
   converts the trees to splits once, rather than once per selected tree,
