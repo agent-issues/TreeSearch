@@ -56,6 +56,13 @@
 - The documentation of `MutualClusteringConcordance()` and
   `SharedPhylogeneticConcordance()` now states that they return a value for each
   split in `tree`, not for each character.
+- `cSPR()` no longer corrupts memory on Windows and macOS when a tree has more
+  than around 100 leaves.
+
+- `cNNI()`, `cSPR()`, `SPRMoves()` and `TBRMoves()` now give an error, rather
+  than reading or writing outside allocated memory or crashing R, when a tree
+  is not bifurcating, `cSPR()` is given a tree with fewer than four leaves, or
+  `edgeToBreak`, `whichSwitch` or `whichMove` is negative or `NA`.
 - `TreeSearch()`, `Ratchet()` and `Jackknife()` now stop with an error if the
   starting tree lacks some of the taxa in `dataset`.  Leaves were previously
   scored against the wrong rows of the dataset, giving incorrect scores.
@@ -165,6 +172,13 @@
   character weights (e.g. set using `TreeTools::Reweight()`) when taxa are
   dropped from `dataset` to match a tree.  Previously, every character's weight
   was silently reset to 1.
+- `SearchControl()` fields passed directly to `MaximizeParsimony()`, for example
+  `MaximizeParsimony(dataset, poolMaxSize = 0)`, are now checked as they are in
+  `SearchControl()`, instead of reaching the search engine unchecked.
+
+- Missing or negative values of `nThreads`, `targetHits` and `maxSeconds`, and
+  values of `xpiwe_r` and `xpiwe_max_f` outside their documented ranges, now
+  give an error instead of being silently accepted.
 - All functions that take `concavity` now check it in the same way.  Invalid
   values such as `NA` or a misspelt `"profle"` produce an error; `TreeLength()`,
   `PrepareData()` and others previously returned equal-weights results.
@@ -211,20 +225,6 @@
   Such a character is now carried as a single unobserved state, contributing
   nothing to any tree's length while still counting towards its block's gain
   cost -- which the hierarchy fixes, not the taxa that happen to be sampled.
-- `cSPR()` no longer corrupts memory on Windows and macOS when a tree has more
-  than around 100 leaves.
-
-- `cNNI()`, `cSPR()`, `SPRMoves()` and `TBRMoves()` now give an error, rather
-  than reading or writing outside allocated memory or crashing R, when a tree
-  is not bifurcating, `cSPR()` is given a tree with fewer than four leaves, or
-  `edgeToBreak`, `whichSwitch` or `whichMove` is negative or `NA`.
-- `SearchControl()` fields passed directly to `MaximizeParsimony()`, for example
-  `MaximizeParsimony(dataset, poolMaxSize = 0)`, are now checked as they are in
-  `SearchControl()`, instead of reaching the search engine unchecked.
-
-- Missing or negative values of `nThreads`, `targetHits` and `maxSeconds`, and
-  values of `xpiwe_r` and `xpiwe_max_f` outside their documented ranges, now
-  give an error instead of being silently accepted.
 
 - `WideSample(effort = 1)` on tree sets too large for a distance matrix
   converts the trees to splits once, rather than once per selected tree,
@@ -1099,6 +1099,10 @@
     an implied weights search with a concavity constant of 5, without warning.
     Name every argument after `tree`.
 - `Suboptimality(proportional = )` is deprecated; use `normalize` instead.
+- `SuccessiveApproximations()` returns only the best tree from its final
+  iteration.  It no longer retains suboptimal trees or trees from earlier
+  iterations, or starts its search from `tree`.  The `suboptimal` argument has
+  no effect, and now produces a warning if set.
 
 ## C++ search engine
 
