@@ -66,7 +66,6 @@ AppState <- function() {
     # -- Consensus / plotting domain --
     outgroup      = NULL,          # character: selected outgroup taxa
     keepNTips     = NULL,          # integer: tips retained in consensus
-    plottedTree   = NULL,          # phylo or list: tree(s) currently plotted
     concordance   = list(),        # list: cached concordance results
     plotLog       = NULL,          # character vector: R code log for plot
 

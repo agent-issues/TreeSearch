@@ -7,6 +7,7 @@
 # Reactive args (passed from server.R top-level input):
 #   dataSource  reactive(input$dataSource)
 #   plotSize    reactive(input$plotSize)
+#   plottedTree reactive: tree(s) in the current plot (consensus.R)
 #
 # Callback args (functions/values from sourced server files):
 #   cmdLogFile    character — path to session R-script log
@@ -43,7 +44,7 @@ downloads_ui <- function(id) {
 downloads_server <- function(id, state, dataSource, plotSize,
                               cmdLogFile, stashTrees,
                               dataFileName, excelFileName, treeFileName, lastFile,
-                              mainPlot, rCode, saveDetails) {
+                              mainPlot, rCode, saveDetails, plottedTree) {
   moduleServer(id, function(input, output, session) {
 
     output$saveZip <- downloadHandler(
@@ -154,14 +155,14 @@ downloads_server <- function(id, state, dataSource, plotSize,
     output$savePlotNwk <- downloadHandler(
       filename = "TreeSearch-consensus.nwk",
       content = function(file) {
-        write.tree(state$plottedTree, file = file)
+        write.tree(req(plottedTree()), file = file)
       }
     )
 
     output$savePlotNex <- downloadHandler(
       filename = "TreeSearch-consensus.nex",
       content = function(file) {
-        write.nexus(state$plottedTree, file = file)
+        write.nexus(req(plottedTree()), file = file)
       }
     )
 
