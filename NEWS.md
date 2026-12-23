@@ -73,6 +73,59 @@
   32 tokens each occur more than once; steps were previously undercounted.
   The internal function `mc_fitch_scores()` now reports an error if given
   negative or missing counts, which could corrupt memory.
+- Interrupting a search or `Resample()` that uses several threads now stops the
+  threads before returning to the prompt. Previously they kept running on
+  freed memory, which could crash R.
+
+- `Resample()` with several threads now runs every replicate to completion.
+  Previously the last few searches, up to one per thread, were cut short, so
+  could return suboptimal trees and thus misstate support values.
+
+- `MaximizeParsimony(nThreads > 1)` no longer returns a random tree with a score
+  of -1 when `maxSeconds` expires before any replicate finishes: it now returns
+  the best tree that the unfinished replicates had reached, as a serial search
+  does. If a search finds no tree at all, `MaximizeParsimony()` now warns, and
+  reports the length of the starting tree that it returns.
+
+- `MaximizeParsimony()` now keeps to `maxSeconds`, and responds promptly to an
+  interrupt. Previously, sectorial searches, tree fusing and the listing of
+  equally short trees could each run on for seconds past the limit, particularly
+  with inapplicable tokens or several threads.
+
+- `MaximizeParsimony()` now sets `timed_out = TRUE` when `maxSeconds` cuts short
+  the final listing of equally short trees, as documented. Previously an
+  incomplete set of trees could be reported as though the search had converged.
+
+- The closing message of `MaximizeParsimony()` now says when a search stopped
+  because it reached `targetHits`, rather than reporting "replicate limit".
+- `MaximizeParsimony(progressCallback = )` and the `TREESEARCH_PROGRESS_FILE`
+  environment variable now report progress when `nThreads > 1`; previously,
+  they were silently ignored.
+- `MaximizeParsimony()` no longer overlooks optimal trees that are a single
+  rearrangement away from a tree it returns.  Once the search is complete, it
+  now scores exactly every subtree pruning and regrafting neighbour of each
+  optimal tree.  Previously some equally good neighbours could be missed,
+  particularly in datasets with inapplicable tokens.  Searches that find fewer
+  than `poolMaxSize` trees may take longer as a result; set `maxSeconds` to
+  limit the time available.
+- Constrained searches no longer return trees that break the constraint when
+  `constraint` also contains a character that is ignored as trivial (for
+  example, one that codes a single outgroup taxon `0` and all others `1`), or a
+  state that occurs in a single taxon.
+- `MaximizeParsimony()` no longer drops equally optimal trees whose scores
+  differ only by floating-point rounding, under implied weights, profile
+  parsimony or `inapplicable = "hsj"`. Losing these trees could leave
+  unsupported clades in the strict consensus. The hit count used by
+  `targetHits` and other stopping rules likewise now recognizes such ties, as
+  do `MultiRatchet()` and `Suboptimality()`.
+- `SuccessiveApproximations()` no longer returns poor trees, or runs
+  indefinitely, when character weights exceed the integer range. This could
+  occur with high values of `k` (e.g. `k = 6` with 100 leaves), or with the
+  default `k = 3` and several hundred leaves.
+
+- `SuccessiveApproximations()` now reports the score of its tree under the
+  specified `concavity`, matching `TreeLength()`. Under implied weights and
+  profile parsimony, it previously reported an equal weights length.
 - `TreeLength()` under implied weights no longer fails for a single tree when
   a character has a weight of zero.  `CharacterLength()` now returns the length
   of zero-weight characters, instead of reporting their length as zero, which
@@ -85,6 +138,12 @@
 
 - Character weights so large that tree scores could exceed the range of an
   integer now produce an error, instead of a wrong and often negative score.
+- `Resample()`, `BootstrapTree()` and `JackknifeTree()` now resample characters
+  that have fractional weights.  Previously, each such character was treated as
+  hundreds of identical copies, so every replicate was close to the full dataset
+  and support values were overstated.  If any weight is fractional, each
+  character is now drawn whole and keeps its weight.  Results with whole-number
+  weights are unchanged.
 - Character weights are now respected when a `hierarchy` is used
   (`inapplicable = "hsj"` or `"xform"`) in `TreeLength()`,
   `MaximizeParsimony()` and `Resample()`.  Previously, ordinary characters with
@@ -163,17 +222,23 @@
   in the selected range, with a notification saying so, and errors that arise
   while processing loaded trees are now shown instead of ending the session.
 
+- `MaximizeParsimony(collapse = FALSE)` no longer returns the same tree more
+  than once, with different root positions, which inflated `n_topologies`.
+
 - C++ code no longer executes the x86 POPCNT instruction on CPUs that lack
   it, which crashed R with "illegal operation" on some virtual machines
   (ms609/TreeTools#287). Requires TreeTools > 2.4.1.
 
 - New `Bremer()` calculates Bremer (decay) support for each clade of a reference
-  tree.
+  tree.  The approximate `method = "pool"` warns when a clade occurs in every
+  sampled tree: such clades are reported as `Inf` because their support could not
+  be estimated, not because it is high.
 
 - New `SuboptimalTrees()` returns every tree the search retained within a given
   number of steps of the optimum, each annotated with its parsimony score, for
-  landscape analysis.  `MaximizeParsimony(collapse = FALSE)` now surfaces the
-  per-tree scores of the retained pool via a `scores` attribute (and a `score`
+  landscape analysis.  This is a sample, not an exhaustive list: the search does
+  not seek out suboptimal trees.  `MaximizeParsimony(collapse = FALSE)` now
+  surfaces the per-tree scores of the retained pool via a `scores` attribute (and a `score`
   attribute on each tree), so `Suboptimality()` works on the result directly.
 
 - `QuartetConcordance()` gains `unit`, selecting the currency in which quartets
@@ -936,6 +1001,14 @@
 
 ## Breaking changes
 
+- `MaximizeParsimony()` now collapses unsupported branches by default, so may
+  return trees that contain polytomies.  `TreeLength()`, `CharacterLength()`,
+  `Consistency()` and other functions that score trees require binary trees, and
+  will produce an error if given such a tree.
+  Read the score of the trees returned from `attr(trees, "score")`; or search
+  with `collapse = FALSE` to obtain fully-resolved trees for scoring.
+  Continue to use the default when building consensus trees: fully-resolved trees
+  may share arbitrary groupings that the data do not support.
 - Implied weighting now applies the missing-entries correction of
   Goloboff (2014) by default (`extended_iw = TRUE`).  Characters with
   many missing entries receive a reduced effective concavity, compensating

@@ -338,7 +338,14 @@ Note that supplying a callback \emph{replaces} the per-replicate console line
 rather than adding to it, and that the callback fires only when a replicate
 or a fuse completes -- so on a dataset whose replicates take many minutes,
 nothing arrives until the first one finishes.  The heartbeat described under
-\code{verbosity} is independent of the callback and reports throughout.}
+\code{verbosity} is independent of the callback and reports throughout.
+
+When \code{nThreads > 1}, the callback runs in the main R session, which checks
+for finished replicates several times per second.  \code{replicate} then gives the
+number of replicates completed; replicates that finish at about the same
+time are reported in a single call, so some values may be skipped;
+\code{phase_score} is \code{-1} except in the final \code{"done"} call; and \code{"fuse"}
+events are not reported.  An error in the callback stops the search.}
 
 \item{control}{A \code{\link{SearchControl}} object (or a named list) of low-level
 search parameters.  Most users can rely on \code{effort} and
@@ -358,7 +365,11 @@ zero-length branch asserts a grouping the data do not support, and a single
 soft polytomy can otherwise inflate the apparent number of optimal trees by
 orders of magnitude.  Set \code{FALSE} to return fully-resolved trees instead
 (one arbitrary resolution per distinct collapsed topology), e.g. when a
-downstream step requires binary trees.
+downstream step requires binary trees, as \code{\link[=TreeLength]{TreeLength()}} does.
+Do not build consensus trees from such a set: because the other
+resolutions are omitted, even its strict consensus can contain clades that
+some optimal trees contradict.  Summarize the trees returned with
+\code{collapse = TRUE} instead.
 Collapsing is applied to the best-score trees (the MPTs); any suboptimal
 pool trees retained via \code{poolSuboptimal} are omitted from the collapsed set.
 When a \code{constraint} is supplied, its enforced splits are protected from
@@ -388,8 +399,9 @@ scoring arguments and warns on a mismatch.}
 \item{\code{scores}}{Present only when \code{collapse = FALSE}: a numeric vector of
 the parsimony score of each returned tree, aligned with the returned
 \code{multiPhylo} (the same values are attached as a \code{score} attribute on
-each individual tree).  With \code{poolSuboptimal > 0} this exposes the
-retained suboptimal pool for landscape analysis (see
+each individual tree).  With \code{poolSuboptimal > 0} this exposes
+whichever suboptimal trees the search happened to retain -- not all
+trees within the threshold -- for landscape analysis (see
 \code{\link[=SuboptimalTrees]{SuboptimalTrees()}}, \code{\link[=Suboptimality]{Suboptimality()}}).}
 \item{\code{replicates}}{Number of replicates completed.}
 \item{\code{hits_to_best}}{Number of independent discoveries of the best
@@ -402,7 +414,8 @@ the best score.}
 \item{\code{last_improved_rep}}{1-based index of the replicate that last
 improved the best score (0 if not tracked, e.g. parallel search).}
 \item{\code{timed_out}}{Logical: \code{TRUE} if the search stopped because
-\code{maxSeconds} was exceeded.}
+\code{maxSeconds} was exceeded, or if the time limit cut short the final
+enumeration of equally short trees, so that some may be missing.}
 \item{\code{consensus_stable}}{Logical: \code{TRUE} if the search stopped
 because the strict consensus was unchanged for
 \code{consensusStableReps} consecutive replicates.}
@@ -455,9 +468,10 @@ The search stops when the best score has been independently discovered
 }
 \section{Completeness of the returned tree set}{
 
-\code{MaximizeParsimony()} returns the distinct, fully-resolved optimal
-topologies held in its tree pool; it does not guarantee that every
-most-parsimonious tree (\acronym{MPT}) is recovered.
+\code{MaximizeParsimony()} returns the distinct optimal topologies held in its
+tree pool, by default with unsupported branches collapsed (see below);
+it does not guarantee that every most-parsimonious tree (\acronym{MPT}) is
+recovered.
 The size of the returned set is bounded by, in order:
 \enumerate{
 \item \strong{\code{enumMaxTrees}}, falling back to \strong{\code{poolMaxSize}} (default \code{100})
@@ -468,11 +482,13 @@ search is over, so it cannot alter which trees are visited, whereas
 \code{poolMaxSize} also sizes the working set that fusing and sectorial search
 read.  From \code{effort} rung 5 the ladder raises \code{enumMaxTrees} for you.
 \item \strong{MPT-enumeration time.} After the main search, a TBR plateau walk
-enumerates equal-score neighbours of each pool tree, within a time
-reserve of \code{maxSeconds * enumTimeFraction}.  If this phase times out it
+looks for further equal-score trees; then every \acronym{SPR} neighbour
+of each optimal tree is scored exactly, and any that is also optimal is
+added.  Both steps share a time reserve of
+\code{maxSeconds * enumTimeFraction}.  If this phase times out it
 returns a \emph{partial} set (the run reports \code{stop = "timeout"}); allow more
 \code{maxSeconds}, or raise \code{enumTimeFraction}, for a more complete set.
-\item \strong{TBR-island coverage.} The plateau walk only explores islands of
+\item \strong{Island coverage.} Enumeration only explores islands of
 equal-score trees that a main-loop replicate actually landed on.  MPTs
 in unvisited islands are never enumerated, however large \code{poolMaxSize}
 is; increase \code{maxReplicates} to seed more islands.
@@ -489,6 +505,10 @@ inflate the apparent number of optimal trees by orders of magnitude without
 adding any biological information.  Set \code{collapse = FALSE} to return
 fully-resolved trees instead (one arbitrary resolution per distinct collapsed
 topology).
+Functions that score trees, such as \code{\link[=TreeLength]{TreeLength()}}, \code{\link[=CharacterLength]{CharacterLength()}}
+and \code{\link[=Consistency]{Consistency()}}, require fully-resolved trees.
+The score of the trees returned is recorded in the \code{score} attribute of the
+result.
 
 Implied weighting is supported natively: set \code{concavity} to a numeric
 value (e.g.\sspace{}10).

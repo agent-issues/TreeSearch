@@ -7,6 +7,7 @@
 #include "ts_fuse.h"
 #include "ts_tbr.h"
 
+#include <Rcpp.h>
 #include <R.h>
 #include <Rmath.h>
 
@@ -37,13 +38,67 @@
 #include <limits>
 #include <memory>
 #include <string>
+#include <utility>
 
 namespace ts {
+
+namespace {
+
+// Stops and joins the workers on every exit from the enclosing scope,
+// exceptional or not.  Workers hold references to the spawning function's
+// locals, so none may outlive that frame.  Declare after everything the
+// workers refer to: destruction runs in reverse order.
+class WorkerGroup {
+public:
+  WorkerGroup(std::atomic<bool>& stop_flag, int n_threads)
+    : stop_flag_(stop_flag) {
+    workers_.reserve(n_threads);
+  }
+  ~WorkerGroup() { stop_and_join(); }
+  WorkerGroup(const WorkerGroup&) = delete;
+  WorkerGroup& operator=(const WorkerGroup&) = delete;
+
+  template <class... Args>
+  void spawn(Args&&... args) {
+    workers_.emplace_back(std::forward<Args>(args)...);
+  }
+
+  void stop_and_join() {
+    stop_flag_.store(true, std::memory_order_relaxed);
+    for (auto& w : workers_) {
+      if (w.joinable()) w.join();
+    }
+  }
+
+private:
+  std::atomic<bool>& stop_flag_;
+  std::vector<std::thread> workers_;
+};
+
+// Call the R API from the main thread while workers are running.
+//
+// R signals interrupts and errors by longjmp, which skips C++ destructors and
+// is not caught by `catch (...)`: a bare call would abandon this frame with the
+// workers still using it.  unwindProtect() turns the jump into a C++ exception,
+// so WorkerGroup joins first; Rcpp's generated wrapper then resumes R's jump.
+//
+// This applies to printing too: Rprintf() polls for interrupts itself (every
+// 100th call), and can raise an error from a sink connection.
+template <class F>
+void r_call_with_workers(F&& f) {
+  Rcpp::unwindProtect([&]() -> SEXP {
+    f();
+    return R_NilValue;
+  });
+}
+
+} // anonymous namespace
 
 // --- ThreadSafePool ---
 
 void ThreadSafePool::fuse_round(DataSet& ds, const DrivenParams& params,
-                                ConstraintData* cd) {
+                                ConstraintData* cd,
+                                const std::function<bool()>& check_timeout) {
   std::lock_guard<std::mutex> lock(mu_);
   if (pool_.size() < 2) return;
 
@@ -66,22 +121,21 @@ void ThreadSafePool::fuse_round(DataSet& ds, const DrivenParams& params,
   const bool fuse_pairwise = fp_env && fp_env[0] == '1';
 
   TreeState fused = pool_.best().tree;
-  tree_fuse(fused, ds, pool_, fp);
+  tree_fuse(fused, ds, pool_, fp, check_timeout);
   double fused_score = score_tree(fused, ds);
 
   if (fuse_pairwise) {
     const auto& entries = pool_.all();
-    const double bs = pool_.best_score();
     std::vector<int> recip;
     for (int ei = 0; ei < static_cast<int>(entries.size()); ++ei) {
-      if (entries[ei].score > bs) recip.push_back(ei);
+      if (!pool_.at_best(entries[ei].score)) recip.push_back(ei);
     }
     std::sort(recip.begin(), recip.end(),
               [&](int a, int b) { return entries[a].score > entries[b].score; });
     const int n_recip = std::min<int>(recip.size(), 4);
     for (int ri = 0; ri < n_recip; ++ri) {
       TreeState cand = entries[recip[ri]].tree;
-      tree_fuse(cand, ds, pool_, fp);
+      tree_fuse(cand, ds, pool_, fp, check_timeout);
       double cs = score_tree(cand, ds);
       if (cs < fused_score) { fused = std::move(cand); fused_score = cs; }
     }
@@ -106,7 +160,7 @@ void ThreadSafePool::fuse_round(DataSet& ds, const DrivenParams& params,
     pool_.add_collapsed(fused, fused_score, fused_collapsed);
   }
 
-  if (fused_ok && fused_score < best_before) {
+  if (fused_ok && score_improves(fused_score, best_before)) {
     pool_.set_hits_to_best(0);
   } else {
     pool_.set_hits_to_best(hits_before);
@@ -129,6 +183,16 @@ void ThreadSafePool::extract_into(TreePool& out) {
 // --- Worker thread function ---
 
 namespace {
+
+// Tree of a replicate that was stopped before it finished.  Each worker abandons
+// at most one.  The main thread decides after joining whether to pool it, as
+// only it knows whether the search ran out of time or met a stopping rule.
+struct UnfinishedTree {
+  bool present = false;
+  TreeState tree;
+  double score = 1e18;
+  std::vector<uint8_t> collapsed;
+};
 
 struct WorkerContext {
   const DataSet* ds_prototype;
@@ -155,6 +219,9 @@ struct WorkerContext {
 
   // Per-thread count of replicates dropped by the constraint capture gate
   int* thread_constraint_discards;
+
+  // Per-thread slot for the tree of a replicate that was cut short
+  UnfinishedTree* thread_unfinished;
 
   // Wall-clock deadline for sector phases (only meaningful when use_timeout)
   bool use_timeout;
@@ -228,10 +295,24 @@ void worker_thread(WorkerContext ctx) {
         ds_local, *ctx.params, cd_ptr, worker_check_timeout, 0, start_ptr,
         nullptr, rep_strat, nullptr);
 
-    if (ctx.stop_flag->load(std::memory_order_relaxed)) break;
-
     // Accumulate phase timings for this thread
     ctx.thread_timings[ctx.thread_id] += rep_result.timings;
+
+    // Cut short, by the stop flag or by the deadline -- which a worker can see
+    // before the main thread's next poll raises the flag.  The replicate is not
+    // complete, so it must not count as one; and starting another would only
+    // overrun the deadline.  Set the tree aside: if no replicate finishes in
+    // time, it is all the search has to show.
+    if (rep_result.interrupted) {
+      if (interrupted_tree_usable(rep_result, cd_ptr)) {
+        UnfinishedTree& slot = ctx.thread_unfinished[ctx.thread_id];
+        compute_collapsed_flags(rep_result.tree, ds_local, slot.collapsed);
+        slot.tree = std::move(rep_result.tree);
+        slot.score = rep_result.score;
+        slot.present = true;
+      }
+      break;
+    }
 
     // Add to shared pool with collapsed-topology dedup, gated on the
     // constraint exactly as the serial driver's capture is.
@@ -262,7 +343,8 @@ void worker_thread(WorkerContext ctx) {
     if (ctx.params->fuse_interval > 0 &&
         done > 0 && done % ctx.params->fuse_interval == 0
         && ctx.shared_pool->size() >= 2) {
-      ctx.shared_pool->fuse_round(ds_local, *ctx.params, cd_ptr);
+      ctx.shared_pool->fuse_round(ds_local, *ctx.params, cd_ptr,
+                                  worker_check_timeout);
     }
   }
 
@@ -325,10 +407,17 @@ DrivenResult parallel_driven_search(
   double last_known_best = 1e18;
   int reps_at_last_improvement = 0;
 
+  // The progress callback wraps an R function.  Even copying it touches R's
+  // precious list, so workers get parameters without it: only this (main)
+  // thread may hold, copy or call it.
+  const bool has_callback = static_cast<bool>(params.progress_callback);
+  DrivenParams worker_params = params;
+  worker_params.progress_callback = nullptr;
+
   // Prepare worker context
   WorkerContext ctx;
   ctx.ds_prototype = &ds_prototype;
-  ctx.params = &params;
+  ctx.params = &worker_params;
   ctx.cd_prototype = cd;
   ctx.shared_pool = &shared_pool;
   ctx.stop_flag = &stop_flag;
@@ -372,17 +461,39 @@ DrivenResult parallel_driven_search(
   std::vector<PhaseTimings> thread_timings(n_threads);
   std::vector<std::vector<double>> thread_scores(n_threads);
   std::vector<int> thread_constraint_discards(n_threads, 0);
+  std::vector<UnfinishedTree> thread_unfinished(n_threads);
 
   // Spawn worker threads
-  std::vector<std::thread> workers;
-  workers.reserve(n_threads);
+  WorkerGroup workers(stop_flag, n_threads);
   for (int t = 0; t < n_threads; ++t) {
     ctx.thread_timings = thread_timings.data();
     ctx.thread_scores = thread_scores.data();
     ctx.thread_constraint_discards = thread_constraint_discards.data();
+    ctx.thread_unfinished = thread_unfinished.data();
     ctx.thread_id = t;
-    workers.emplace_back(worker_thread, ctx);
+    workers.spawn(worker_thread, ctx);
   }
+
+  // Call the progress callback (main thread only).  Rcpp::Function turns an R
+  // error or interrupt raised by the callback into a C++ exception, so
+  // `workers` is joined before it propagates; no r_call_with_workers() needed.
+  auto report = [&](const char* phase, int done,
+                    const ThreadSafePool::PoolStatus& st,
+                    double phase_score) {
+    ProgressInfo pi;
+    pi.replicate = done;
+    pi.max_replicates = params.max_replicates;
+    pi.best_score = st.pool_size > 0 ? st.best_score : 1e18;
+    pi.hits_to_best = st.hits_to_best;
+    pi.target_hits = params.target_hits;
+    pi.pool_size = st.pool_size;
+    pi.phase = phase;
+    pi.elapsed_seconds = std::chrono::duration<double>(
+        std::chrono::steady_clock::now() - start_time).count();
+    pi.phase_score = phase_score;
+    params.progress_callback(pi);
+  };
+  int last_reported_done = 0; // replicate count at the last callback
 
   // Main thread: poll for interrupt and timeout
   int last_stab_done = 0;     // replicates_done at last consensus check
@@ -416,12 +527,7 @@ DrivenResult parallel_driven_search(
     }
 
     // Check user interrupt (R API — main thread only)
-    try {
-      R_CheckUserInterrupt();
-    } catch (...) {
-      stop_flag.store(true, std::memory_order_relaxed);
-      break;
-    }
+    r_call_with_workers([] { R_CheckUserInterrupt(); });
 
     // Check timeout (main loop deadline, reserving time for MPT enum)
     if (use_timeout) {
@@ -459,10 +565,12 @@ DrivenResult parallel_driven_search(
           stop_flag.store(true, std::memory_order_relaxed);
           result.consensus_stable = true;
           if (params.verbosity >= 1) {
-            if (progress_on_line) { Rprintf("\n"); progress_on_line = false; }
-            Rprintf("Consensus stable for %d replicates (score %.5g, "
-                    "pool %d trees)\n",
-                    unchanged, st.best_score, st.pool_size);
+            r_call_with_workers([&] {
+              if (progress_on_line) { Rprintf("\n"); progress_on_line = false; }
+              Rprintf("Consensus stable for %d replicates (score %.5g, "
+                      "pool %d trees)\n",
+                      unchanged, st.best_score, st.pool_size);
+            });
           }
           break;
         }
@@ -480,7 +588,7 @@ DrivenResult parallel_driven_search(
     if (params.perturb_stop_factor > 0 || params.stop_patience > 0) {
       int done = replicates_done.load(std::memory_order_relaxed);
       double cur_best = shared_pool.best_score();
-      if (cur_best < last_known_best) {
+      if (score_improves(cur_best, last_known_best)) {
         last_known_best = cur_best;
         reps_at_last_improvement = done;
       }
@@ -491,9 +599,11 @@ DrivenResult parallel_driven_search(
         stop_flag.store(true, std::memory_order_relaxed);
         result.perturb_stop = true;
         if (params.verbosity >= 1) {
-          if (progress_on_line) { Rprintf("\n"); progress_on_line = false; }
-          Rprintf("Stopped: %d consecutive unsuccessful replicates "
-                  "(stopPatience %d)\n", dry_spell, params.stop_patience);
+          r_call_with_workers([&] {
+            if (progress_on_line) { Rprintf("\n"); progress_on_line = false; }
+            Rprintf("Stopped: %d consecutive unsuccessful replicates "
+                    "(stopPatience %d)\n", dry_spell, params.stop_patience);
+          });
         }
         break;
       }
@@ -516,18 +626,30 @@ DrivenResult parallel_driven_search(
             stop_flag.store(true, std::memory_order_relaxed);
             result.perturb_stop = true;
             if (params.verbosity >= 1) {
-              if (progress_on_line) { Rprintf("\n"); progress_on_line = false; }
-              Rprintf("Stopped: %d consecutive unsuccessful replicates "
-                      "(perturbStopFactor %d, limit %d = %d tips x %d x %d/%d hits)\n",
-                      dry_spell, params.perturb_stop_factor, limit,
-                      ds_prototype.n_tips, params.perturb_stop_factor,
-                      params.target_hits, hits);
+              r_call_with_workers([&] {
+                if (progress_on_line) { Rprintf("\n"); progress_on_line = false; }
+                Rprintf("Stopped: %d consecutive unsuccessful replicates "
+                        "(perturbStopFactor %d, limit %d = %d tips x %d x %d/%d hits)\n",
+                        dry_spell, params.perturb_stop_factor, limit,
+                        ds_prototype.n_tips, params.perturb_stop_factor,
+                        params.target_hits, hits);
+              });
             }
             break;
           }
         }
       }
     }
+    // Progress callback.  Replicates finish on worker threads, so report from
+    // here; several that finish within one poll share a single call.
+    if (has_callback) {
+      const int done = replicates_done.load(std::memory_order_relaxed);
+      if (done > last_reported_done) {
+        last_reported_done = done;
+        report("replicate", done, shared_pool.status(), -1.0);
+      }
+    }
+
     // Progress reporting.  In an interactive session use \r to overwrite the
     // same console line; R_FlushConsole() is required there so the buffered
     // output is shown between event-loop ticks.  In non-interactive mode
@@ -538,7 +660,9 @@ DrivenResult parallel_driven_search(
     if (params.verbosity >= 1) {
       const bool isTty = TS_ISATTY();
       int done = replicates_done.load(std::memory_order_relaxed);
-      const bool repFinished = (done != last_progress_done);
+      // A callback replaces the per-replicate line, as in the serial driver; the
+      // time-driven heartbeat below is independent of it.
+      const bool repFinished = !has_callback && (done != last_progress_done);
       // Heartbeat: a replicate on a large matrix can run for hours, so reporting
       // only when `done` changes leaves a batch log silent for that whole time
       // and indistinguishable from a hung job.  Re-emit on a wall-clock cadence
@@ -556,17 +680,21 @@ DrivenResult parallel_driven_search(
         const double elapsedS =
             std::chrono::duration<double>(pollNow - start_time).count();
         if (isTty) {
-          Rprintf("\r[%d threads] Replicates: %d/%d | Best: %.5g | Pool: %d | Hits: %d | %.0fs   ",
-                  n_threads, done, params.max_replicates,
-                  st.best_score, st.pool_size, st.hits_to_best, elapsedS);
-          R_FlushConsole();
+          r_call_with_workers([&] {
+            Rprintf("\r[%d threads] Replicates: %d/%d | Best: %.5g | Pool: %d | Hits: %d | %.0fs   ",
+                    n_threads, done, params.max_replicates,
+                    st.best_score, st.pool_size, st.hits_to_best, elapsedS);
+            R_FlushConsole();
+          });
           progress_on_line = true;
         } else if (params.verbosity >= 2 || dueByTime) {
           // At verbosity 1 a non-tty run prints only the time-driven heartbeat,
           // keeping the previous per-replicate quiet default for batch logs.
-          Rprintf("[%d threads] Replicates: %d/%d | Best: %.5g | Pool: %d | Hits: %d | %.0fs\n",
-                  n_threads, done, params.max_replicates,
-                  st.best_score, st.pool_size, st.hits_to_best, elapsedS);
+          r_call_with_workers([&] {
+            Rprintf("[%d threads] Replicates: %d/%d | Best: %.5g | Pool: %d | Hits: %d | %.0fs\n",
+                    n_threads, done, params.max_replicates,
+                    st.best_score, st.pool_size, st.hits_to_best, elapsedS);
+          });
         }
         last_progress_done = done;
         last_progress_time = pollNow;
@@ -574,18 +702,20 @@ DrivenResult parallel_driven_search(
     }
   }
 
+  workers.stop_and_join();
+
   // Close the overwrite progress line before any subsequent output
   if (params.verbosity >= 1 && progress_on_line) {
     Rprintf("\n");
     progress_on_line = false;
   }
 
-  // Signal stop to all workers
-  stop_flag.store(true, std::memory_order_relaxed);
-
-  // Join all worker threads
-  for (auto& w : workers) {
-    if (w.joinable()) w.join();
+  // Report replicates that finished after the last poll
+  if (has_callback) {
+    const int done = replicates_done.load();
+    if (done > last_reported_done) {
+      report("replicate", done, shared_pool.status(), -1.0);
+    }
   }
 
   // Sum per-thread timings; merge per-thread replicate scores
@@ -594,6 +724,15 @@ DrivenResult parallel_driven_search(
     result.constraint_discards += thread_constraint_discards[t];
     for (double s : thread_scores[t]) {
       result.replicate_scores.push_back(s);
+    }
+  }
+
+  // Out of time (or cancelled): keep what the unfinished replicates had reached,
+  // as the serial driver does.  A search that met a stopping rule has the trees
+  // it was asked for, and drops its surplus replicates.
+  if (result.timed_out) {
+    for (const auto& u : thread_unfinished) {
+      if (u.present) shared_pool.add_unfinished(u.tree, u.score, u.collapsed);
     }
   }
 
@@ -612,13 +751,17 @@ DrivenResult parallel_driven_search(
     auto now = std::chrono::steady_clock::now();
     return std::chrono::duration<double>(now - start_time).count();
   };
+  // Whatever polls this stops when it returns true, so the set of trees is then
+  // incomplete: report it as a timeout, even if the replicates themselves ended
+  // on a stopping rule.
   auto check_enum_timeout = [&]() -> bool {
-    if (use_timeout && elapsed_now() >= full_deadline) return true;
-    if (!cancel_path.empty()) {
+    bool out_of_time = use_timeout && elapsed_now() >= full_deadline;
+    if (!out_of_time && !cancel_path.empty()) {
       FILE* cf = std::fopen(cancel_path.c_str(), "r");
-      if (cf) { std::fclose(cf); return true; }
+      if (cf) { std::fclose(cf); out_of_time = true; }
     }
-    return false;
+    if (out_of_time) result.timed_out = true;
+    return out_of_time;
   };
 
   // Raise the retention ceiling for enumeration only.  `pool_out` is already
@@ -645,6 +788,10 @@ DrivenResult parallel_driven_search(
                  check_enum_timeout);
       ++seed_idx;
     }
+    if (params.enum_neighbours) {
+      collect_equal_neighbours(pool_out, ds_prototype, tp, cd_ptr,
+                               check_enum_timeout);
+    }
   }
 
   // result.replicates_completed and result.hits_to_best already set
@@ -655,6 +802,14 @@ DrivenResult parallel_driven_search(
     result.best_score = pool_out.best_score();
   } else {
     result.best_score = -1.0;
+  }
+
+  if (has_callback) {
+    ThreadSafePool::PoolStatus st;
+    st.best_score = pool_out.best_score();
+    st.hits_to_best = pool_out.hits_to_best();
+    st.pool_size = pool_out.size();
+    report("done", result.replicates_completed, st, result.best_score);
   }
 
   if (params.verbosity >= 1) {
@@ -709,6 +864,7 @@ std::vector<ResampleResult> parallel_resample(
 
   std::vector<ResampleResult> results(n_replicates);
   std::atomic<int> next_rep(0);
+  std::atomic<int> reps_done(0);
   std::atomic<bool> stop_flag(false);
 
   auto worker = [&](int /*thread_id*/) {
@@ -746,6 +902,7 @@ std::vector<ResampleResult> parallel_resample(
           concavity, params,
           info_amounts_r, info_max_steps, cd_ptr,
           xpiwe, xpiwe_r, xpiwe_max_f, obs_count_r);
+      reps_done.fetch_add(1, std::memory_order_relaxed);
     }
 
     ts::thread_rng = nullptr;
@@ -753,30 +910,22 @@ std::vector<ResampleResult> parallel_resample(
   };
 
   // Spawn workers
-  std::vector<std::thread> workers;
-  workers.reserve(n_threads);
+  WorkerGroup workers(stop_flag, n_threads);
   for (int t = 0; t < n_threads; ++t) {
-    workers.emplace_back(worker, t);
+    workers.spawn(worker, t);
   }
 
-  // Main thread polls for interrupt
+  // Main thread polls for interrupt.  Wait until every replicate is finished,
+  // not merely claimed: joining sets stop_flag, which would cut short any
+  // search still in progress.
   while (true) {
     std::this_thread::sleep_for(std::chrono::milliseconds(200));
-    if (next_rep.load(std::memory_order_relaxed) >= n_replicates) break;
-    if (stop_flag.load(std::memory_order_relaxed)) break;
+    if (reps_done.load(std::memory_order_relaxed) >= n_replicates) break;
 
-    try {
-      R_CheckUserInterrupt();
-    } catch (...) {
-      stop_flag.store(true, std::memory_order_relaxed);
-      break;
-    }
+    r_call_with_workers([] { R_CheckUserInterrupt(); });
   }
 
-  stop_flag.store(true, std::memory_order_relaxed);
-  for (auto& w : workers) {
-    if (w.joinable()) w.join();
-  }
+  workers.stop_and_join();
 
   return results;
 }

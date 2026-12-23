@@ -153,6 +153,12 @@ struct DrivenParams {
   // equal-score topologies get returned.  See TreePool::raise_max_size().
   int enum_pool_max_size = 0;
 
+  // After the enumeration walk, exactly score every SPR neighbour of each
+  // optimal tree so that none is missed (collect_equal_neighbours()).  Off by
+  // default: callers that read only the best tree (resampling, successive
+  // approximations) have no use for the extra trees.
+  bool enum_neighbours = false;
+
   // Timeout (seconds). 0 or negative = no timeout.
   double max_seconds = 0.0;
 
@@ -414,6 +420,14 @@ ReplicateResult run_single_replicate(
 // the tree.  Inert unless a *user* constraint is active.
 bool capture_satisfies_constraint(TreeState& tree, ConstraintData* cd,
                                   const DataSet& ds, double& score);
+
+// Gate the tree of a replicate that the deadline cut short.  Such a tree is
+// complete and scored, just not fully optimized, so it is worth keeping.  Unlike
+// capture_satisfies_constraint(), a constraint violation is tested for but not
+// repaired: the deadline has already passed, and impose_constraint() is an
+// unbounded SPR loop with no interrupt check, so repairing would extend the
+// overrun.
+bool interrupted_tree_usable(ReplicateResult& rep, ConstraintData* cd);
 
 // Run the full driven search. Returns search statistics.
 // The pool contents (all retained trees) are accessible via the pool

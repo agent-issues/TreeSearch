@@ -14,7 +14,8 @@ SuboptimalTrees(dataset, tree = NULL, maxSuboptimal = 5, maxPool = 1000L, ...)
 \code{NULL}, the search begins from random addition sequence trees.}
 
 \item{maxSuboptimal}{Numeric: only trees whose score is within
-\code{maxSuboptimal} of the best score found will be retained.
+\code{maxSuboptimal} of the best score found will be retained.  This is an upper
+limit on the trees kept, not a target for the search.
 Corresponds to \code{poolSuboptimal} in \code{\link[=SearchControl]{SearchControl()}}.}
 
 \item{maxPool}{Integer: maximum number of trees to retain in the pool.
@@ -41,6 +42,14 @@ optimum, each annotated with its parsimony score.
 The retained trees represent the search engine's internal tree pool, whose
 size is bounded by \code{maxPool}. Once the pool is filled, trees are chosen for
 eviction so as to preserve topological diversity.
+
+The search looks for optimal trees; it does not seek out suboptimal ones.
+The pool receives the tree on which each search replicate finishes, any trees
+produced by fusing, and trees with equal scores found by rearranging these.
+It is thus an incomplete, and often small, sample of the trees within
+\code{maxSuboptimal} of the optimum: where every replicate finds an optimal tree,
+it may contain no suboptimal trees at all.
+Increasing \code{maxSuboptimal} does not cause the search to look further afield.
 }
 \examples{
 data("inapplicable.phyData", package = "TreeSearch")

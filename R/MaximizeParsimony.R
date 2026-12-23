@@ -222,16 +222,22 @@
     }
   }
 
-  # Constraints are enforced or not: any weights the user has set on the
-  # constraint's characters are ignored, whether or not subsetting (above)
-  # retains them.
-  consWeight <- tabulate(attr(constraint, "index"), attr(constraint, "nr"))
-  consExpectedScore <- sum(
-    MinimumLength(constraint, compress = TRUE) * consWeight
-  )
-
-  consTipData <- matrix(unlist(constraint, use.names = FALSE),
-                        nrow = length(constraint), byrow = TRUE)
+  # The C++ engine double-checks compliance by scoring a tree against the
+  # constraint, and calls the tree compliant if its length is exactly
+  # `consExpectedScore`.  Build the characters it scores from the retained splits
+  # rather than from `constraint`, so that this check asks for precisely what
+  # `consSplitMatrix` enforces.  The engine's length omits steps that every tree
+  # must pay (those of an ignored character, or of a state seen in one taxon),
+  # whereas MinimumLength() counts them: scoring `constraint` itself against its
+  # minimum length can thus reject every compliant tree and admit violating ones.
+  # Each retained split has two or more taxa per group, so it costs one step on a
+  # tree that displays it, and two or more on any other.
+  consContrast <- matrix(c(1, 0,
+                           0, 1,
+                           1, 1), ncol = 2, byrow = TRUE)
+  consTipData <- matrix(3L, nrow = ncol(consSplits), ncol = nSplits)
+  consTipData[t(consZero == 1L)] <- 1L
+  consTipData[t(consSplits == 1L)] <- 2L
 
   # Fold the two groups into the single membership matrix the C++ engine reads:
   # 1 = "together", 0 = "apart", NA = free to fall on either side.  A tip that
@@ -247,9 +253,9 @@
     consZero = consZero,
     consContrast = consContrast,
     consTipData = consTipData,
-    consWeight = as.integer(consWeight),
-    consLevels = attr(constraint, "levels"),
-    consExpectedScore = as.integer(consExpectedScore)
+    consWeight = rep(1L, nSplits),
+    consLevels = c("0", "1"),
+    consExpectedScore = nSplits
   )
 }
 
@@ -700,9 +706,10 @@
 #' `targetHits` times, or `maxReplicates` replicates have been completed.
 #'
 #' @section Completeness of the returned tree set:
-#' `MaximizeParsimony()` returns the distinct, fully-resolved optimal
-#' topologies held in its tree pool; it does not guarantee that every
-#' most-parsimonious tree (\acronym{MPT}) is recovered.
+#' `MaximizeParsimony()` returns the distinct optimal topologies held in its
+#' tree pool, by default with unsupported branches collapsed (see below);
+#' it does not guarantee that every most-parsimonious tree (\acronym{MPT}) is
+#' recovered.
 #' The size of the returned set is bounded by, in order:
 #' \enumerate{
 #'   \item **`enumMaxTrees`**, falling back to **`poolMaxSize`** (default `100`)
@@ -713,11 +720,13 @@
 #'     `poolMaxSize` also sizes the working set that fusing and sectorial search
 #'     read.  From `effort` rung 5 the ladder raises `enumMaxTrees` for you.
 #'   \item **MPT-enumeration time.** After the main search, a TBR plateau walk
-#'     enumerates equal-score neighbours of each pool tree, within a time
-#'     reserve of `maxSeconds * enumTimeFraction`.  If this phase times out it
+#'     looks for further equal-score trees; then every \acronym{SPR} neighbour
+#'     of each optimal tree is scored exactly, and any that is also optimal is
+#'     added.  Both steps share a time reserve of
+#'     `maxSeconds * enumTimeFraction`.  If this phase times out it
 #'     returns a *partial* set (the run reports `stop = "timeout"`); allow more
 #'     `maxSeconds`, or raise `enumTimeFraction`, for a more complete set.
-#'   \item **TBR-island coverage.** The plateau walk only explores islands of
+#'   \item **Island coverage.** Enumeration only explores islands of
 #'     equal-score trees that a main-loop replicate actually landed on.  MPTs
 #'     in unvisited islands are never enumerated, however large `poolMaxSize`
 #'     is; increase `maxReplicates` to seed more islands.
@@ -734,6 +743,10 @@
 #' adding any biological information.  Set `collapse = FALSE` to return
 #' fully-resolved trees instead (one arbitrary resolution per distinct collapsed
 #' topology).
+#' Functions that score trees, such as [`TreeLength()`], [`CharacterLength()`]
+#' and [`Consistency()`], require fully-resolved trees.
+#' The score of the trees returned is recorded in the `score` attribute of the
+#' result.
 #'
 #' Implied weighting is supported natively: set `concavity` to a numeric
 #' value (e.g.\sspace{}10).
@@ -1030,6 +1043,13 @@
 #'   or a fuse completes -- so on a dataset whose replicates take many minutes,
 #'   nothing arrives until the first one finishes.  The heartbeat described under
 #'   `verbosity` is independent of the callback and reports throughout.
+#'
+#'   When `nThreads > 1`, the callback runs in the main R session, which checks
+#'   for finished replicates several times per second.  `replicate` then gives the
+#'   number of replicates completed; replicates that finish at about the same
+#'   time are reported in a single call, so some values may be skipped;
+#'   `phase_score` is `-1` except in the final `"done"` call; and `"fuse"`
+#'   events are not reported.  An error in the callback stops the search.
 #' @section Progress reporting in non-interactive sessions:
 #'
 #' The automatic `cli` progress bar requires an interactive session.  Under
@@ -1081,7 +1101,11 @@
 #'   soft polytomy can otherwise inflate the apparent number of optimal trees by
 #'   orders of magnitude.  Set `FALSE` to return fully-resolved trees instead
 #'   (one arbitrary resolution per distinct collapsed topology), e.g. when a
-#'   downstream step requires binary trees.
+#'   downstream step requires binary trees, as [`TreeLength()`] does.
+#'   Do not build consensus trees from such a set: because the other
+#'   resolutions are omitted, even its strict consensus can contain clades that
+#'   some optimal trees contradict.  Summarize the trees returned with
+#'   `collapse = TRUE` instead.
 #'   Collapsing is applied to the best-score trees (the MPTs); any suboptimal
 #'   pool trees retained via `poolSuboptimal` are omitted from the collapsed set.
 #'   When a `constraint` is supplied, its enforced splits are protected from
@@ -1104,8 +1128,9 @@
 #'     \item{`scores`}{Present only when `collapse = FALSE`: a numeric vector of
 #'       the parsimony score of each returned tree, aligned with the returned
 #'       `multiPhylo` (the same values are attached as a `score` attribute on
-#'       each individual tree).  With `poolSuboptimal > 0` this exposes the
-#'       retained suboptimal pool for landscape analysis (see
+#'       each individual tree).  With `poolSuboptimal > 0` this exposes
+#'       whichever suboptimal trees the search happened to retain -- not all
+#'       trees within the threshold -- for landscape analysis (see
 #'       [`SuboptimalTrees()`], [`Suboptimality()`]).}
 #'     \item{`replicates`}{Number of replicates completed.}
 #'     \item{`hits_to_best`}{Number of independent discoveries of the best
@@ -1118,7 +1143,8 @@
 #'     \item{`last_improved_rep`}{1-based index of the replicate that last
 #'       improved the best score (0 if not tracked, e.g. parallel search).}
 #'     \item{`timed_out`}{Logical: `TRUE` if the search stopped because
-#'       `maxSeconds` was exceeded.}
+#'       `maxSeconds` was exceeded, or if the time limit cut short the final
+#'       enumeration of equally short trees, so that some may be missing.}
 #'     \item{`consensus_stable`}{Logical: `TRUE` if the search stopped
 #'       because the strict consensus was unchanged for
 #'       `consensusStableReps` consecutive replicates.}
@@ -1802,6 +1828,8 @@ MaximizeParsimony <- function(
     maxSeconds = as.double(maxSeconds),
     verbosity = as.integer(verbosity),
     nThreads = as.integer(nThreads),
+    # A converse (Bremer) search reads only the score and one tree.
+    enumNeighbours = is.null(.negativeConstraint),
     startEdge = if (userTree) lapply(startTrees, `[[`, "edge") else NULL,
     progressCallback = progressCallback
   )
@@ -1877,7 +1905,7 @@ MaximizeParsimony <- function(
     # maps to tip_data row i -- no R rerooting (which would permute tips and
     # mis-score against tip_data; see na-validation-alignment-gotcha).
     nTip <- length(treeTpl[["tip.label"]])
-    bestTrees <- resultTrees[result$scores == result$best_score]
+    bestTrees <- resultTrees[.AtBestScore(result$scores, result$best_score)]
     # Under a constraint, protect the enforced splits from collapse ("show the
     # enforced clade"): a constraint is external evidence for a grouping the
     # matrix doesn't capture, so it stays visible even at zero length, while the
@@ -1931,12 +1959,32 @@ MaximizeParsimony <- function(
     # tree the constraint gate accepted -- or, benignly, that the time limit
     # expired before the first one finished.  Check rather than assume, so a
     # short budget still returns a tree when the fallback happens to comply.
-    if (!is.null(constraintConfig) &&
+    # A purely negative constraint has no `consSplitMatrix` to check.
+    if (!is.null(constraintConfig[["consSplitMatrix"]]) &&
         .ConstraintViolated(treeTpl, constraintConfig[["consSplitMatrix"]],
                             constraintConfig[["consZero"]])) {
       stop("The search returned no tree satisfying `constraint`. Check that ",
            "the constraint is compatible with the data, and allow more search ",
            "with `maxReplicates` or `maxSeconds`.")
+    }
+    # `result$best_score` is still the engine's -1 "no tree" sentinel, which is
+    # not the score of any tree.  Score the tree that is actually returned, and
+    # say that it is not the product of a search.
+    # A converse search keeps the sentinel: Bremer() reads it as "no tree lacking
+    # the clade was found", and nothing here checks that `treeTpl` lacks it.
+    if (is.null(.negativeConstraint)) {
+      result$best_score <- TreeLength(
+        treeTpl, dataset,
+        concavity = if (useProfile) "profile" else concavity,
+        extended_iw = extended_iw, xpiwe_r = xpiwe_r,
+        xpiwe_max_f = xpiwe_max_f, hierarchy = hierarchy,
+        inapplicable = inapplicable, hsj_alpha = hsj_alpha
+      )
+      warning("The search ",
+              if (isTRUE(result$timed_out)) "timed out before it " else "never ",
+              "found a tree, so the starting tree is returned ",
+              "without being optimized. Allow more search with `maxSeconds` or ",
+              "`maxReplicates`.", call. = FALSE)
     }
     outTrees <- list(treeTpl)
     if (!isTRUE(collapse)) {
@@ -1995,6 +2043,7 @@ MaximizeParsimony <- function(
     stop_reason <- if (isTRUE(result$timed_out)) "timeout"
                    else if (isTRUE(result$consensus_stable)) "consensus stable"
                    else if (isTRUE(result$perturb_stop)) "perturbation limit"
+                   else if (result$hits_to_best >= targetHits) "target hits"
                    else "replicate limit"
     cli_alert_success(paste0(
       "Search complete: score {.strong {signif(bestScore, 7)}}, ",

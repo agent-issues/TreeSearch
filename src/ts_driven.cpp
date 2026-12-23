@@ -53,22 +53,18 @@ ProgressInfo make_progress(int rep, const DrivenParams& params,
 // coded 1 for each constraint character from those coded 0?
 //
 // violates_constraint_posthoc() answers that directly, but builds a whole
-// TreeState and scores it.  For a BINARY constraint the locked-node mapping is
-// much cheaper and asks exactly the same question: since #54 it maps a split to
-// any node holding one whole group and none of the other, with the taxa coded
-// `?` free to fall on either side, which is the separating edge itself.  So a
-// full mapping settles the case the search puts us in almost every time --
-// every rearrangement it accepts is filtered on that same mapping -- and only
-// an unmapped split pays for Fitch.
+// TreeState and scores it.  The locked-node mapping is much cheaper and asks
+// exactly the same question: since #54 it maps a split to any node holding one
+// whole group and none of the other, with the taxa coded `?` free to fall on
+// either side, which is the separating edge itself.  So a full mapping settles
+// the case the search puts us in almost every time -- every rearrangement it
+// accepts is filtered on that same mapping -- and only an unmapped split pays
+// for Fitch.
 //
-// With a third state the two tests diverge -- its taxa belong to neither group,
-// so the character can sit above its minimum length with every split mapped --
-// and the mapping is the one to follow.  It is the standard the rest
-// of the engine enforces: the locked-node filter screens rearrangements on it,
-// and impose_constraint() repairs to it and nothing more, so judging a capture
-// by the stricter Fitch check would discard every replicate of a search that
-// cannot produce anything better.  The R layer warns at input that an
-// intermediate state goes unconstrained.
+// The two agree because .PrepareConstraint() builds the post-hoc characters
+// from the split matrix itself, one two-state character per split.  Taxa in an
+// intermediate state of the user's constraint are missing data in both, as the
+// R layer warns at input.
 //
 // update_constraint(), not map_constraint_nodes(): the DFS timestamps have to
 // move with the node ids, or a consumer that reads both without re-mapping
@@ -91,9 +87,7 @@ bool capture_satisfies_constraint(TreeState& tree, ConstraintData* cd,
   // Gate on the post-hoc DataSet, which only a *user* constraint carries.  The
   // cross-replicate consensus constraint is a search heuristic, not a promise
   // about the answer, so a tree that breaks it is not a wrong result and must
-  // not be thrown away.  The post-hoc check is also the right test even for a
-  // user constraint: a tree can map every constraint node and still fail the
-  // full Fitch check, which is the case the post-hoc DataSet exists for.
+  // not be thrown away.
   if (!cd || !cd->active || !cd->has_posthoc) return true;
   if (constraint_satisfied(tree, *cd)) return true;
 
@@ -102,6 +96,13 @@ bool capture_satisfies_constraint(TreeState& tree, ConstraintData* cd,
   tree.reset_states(ds);
   score = score_tree(tree, ds);
   return constraint_satisfied(tree, *cd);
+}
+
+bool interrupted_tree_usable(ReplicateResult& rep, ConstraintData* cd)
+{
+  if (rep.score >= 1e18) return false;
+  return !cd || !cd->active || !cd->has_posthoc ||
+         constraint_satisfied(rep.tree, *cd);
 }
 
 // --- Single-replicate pipeline ---
@@ -190,6 +191,7 @@ ReplicateResult run_single_replicate(
     }
     // Additional Wagner starts: always random-order for basin diversity
     for (int ws = 1; ws < params.wagner_starts; ++ws) {
+      if (ts::check_interrupt() || check_timeout()) break;
       TreeState trial;
       random_wagner_tree(trial, ds, cd);
       double trial_score = score_tree(trial, ds);
@@ -704,7 +706,7 @@ ReplicateResult run_single_replicate(
       FuseParams fp;
       fp.accept_equal = params.fuse_accept_equal;
       fp.max_rounds = 3;  // brief: just grab low-hanging improvements
-      tree_fuse(result.tree, ds, *pool, fp);
+      tree_fuse(result.tree, ds, *pool, fp, check_timeout);
 
       // Rebuild state arrays: tree_fuse may have modified the topology
       // and the internal TBR uses a separate scoring path.
@@ -857,9 +859,15 @@ DrivenResult driven_search(TreePool& pool, DataSet& ds,
     return check_cancel();
   };
 
+  // Whatever polls this stops when it returns true, so the set of trees is then
+  // incomplete: report it as a timeout, even if the replicates themselves ended
+  // on a stopping rule.
   auto check_enum_timeout = [&]() -> bool {
-    if (use_timeout && elapsed() >= full_deadline) return true;
-    return check_cancel();
+    if ((use_timeout && elapsed() >= full_deadline) || check_cancel()) {
+      result.timed_out = true;
+      return true;
+    }
+    return false;
   };
 
   bool has_callback = static_cast<bool>(params.progress_callback);
@@ -982,12 +990,11 @@ DrivenResult driven_search(TreePool& pool, DataSet& ds,
       std::uniform_real_distribution<double> pr_draw(0.0, 1.0);
       if (pr_draw(bandit_rng) < pr_prob) {
         const auto& entries = pool.all();
-        const double pool_best = pool.best_score();
         // Collect indices of best-score entries, pick one uniformly.
         std::vector<int> best_idx;
         best_idx.reserve(entries.size());
         for (int ei = 0; ei < static_cast<int>(entries.size()); ++ei) {
-          if (entries[ei].score <= pool_best) best_idx.push_back(ei);
+          if (pool.at_best(entries[ei].score)) best_idx.push_back(ei);
         }
         if (!best_idx.empty()) {
           std::uniform_int_distribution<int> pick(
@@ -1113,7 +1120,7 @@ DrivenResult driven_search(TreePool& pool, DataSet& ds,
         result.replicates_completed >= params.consensus_constrain_min_reps &&
         pool.size() >= 3) {
       // Rebuild if pool changed score (meaning old constraints may be wrong)
-      if (pool.best_score() < auto_cd_best_score || !auto_cd.active) {
+      if (score_improves(pool.best_score(), auto_cd_best_score) || !auto_cd.active) {
         auto_cd.active = false;  // clear old constraints
         auto_cd_best_score = pool.best_score();
 
@@ -1161,12 +1168,7 @@ DrivenResult driven_search(TreePool& pool, DataSet& ds,
     result.timings += rep_result.timings;
 
     if (rep_result.interrupted) {
-      // Tested but not repaired: the deadline has already passed, and
-      // impose_constraint() is an unbounded SPR loop with no interrupt check
-      // of its own, so repairing here would extend an overrun.
-      const bool keep = !cd || !cd->active || !cd->has_posthoc ||
-                        constraint_satisfied(rep_result.tree, *cd);
-      if (keep && rep_result.score < 1e18) {
+      if (interrupted_tree_usable(rep_result, cd)) {
         std::vector<uint8_t> rep_collapsed;
         compute_collapsed_flags(rep_result.tree, ds, rep_collapsed);
         pool.add_collapsed(rep_result.tree, rep_result.score, rep_collapsed);
@@ -1200,7 +1202,7 @@ DrivenResult driven_search(TreePool& pool, DataSet& ds,
       // Add to pool with collapsed-topology dedup
       double prev_best = pool.best_score();
       pool.add_collapsed(rep_result.tree, rep_result.score, rep_collapsed);
-      score_improved = pool.best_score() < prev_best;
+      score_improved = score_improves(pool.best_score(), prev_best);
     }
     if (score_improved) {
       result.last_improved_rep = rep1;
@@ -1215,7 +1217,7 @@ DrivenResult driven_search(TreePool& pool, DataSet& ds,
     // bandit.  Together these two flags mean exactly `start_ptr == nullptr`;
     // any future warm-start source must be excluded here too.
     if (params.adaptive_start && !pr_reseeded && !user_started && rep_ok) {
-      bool hit_best = (rep_result.score <= pool.best_score());
+      bool hit_best = pool.at_best(rep_result.score);
       strategy_tracker.update(rep_strategy, hit_best);
     }
     // Decay is landscape staleness, not arm attribution: an improved best
@@ -1265,22 +1267,21 @@ DrivenResult driven_search(TreePool& pool, DataSet& ds,
 
       if (!fuse_pairwise) {
         fused = pool.best().tree;
-        fr = tree_fuse(fused, ds, pool, fp);
+        fr = tree_fuse(fused, ds, pool, fp, check_timeout);
         fused_score = score_tree(fused, ds);
       } else {
         // Start from the global best as the baseline result.
         fused = pool.best().tree;
-        fr = tree_fuse(fused, ds, pool, fp);
+        fr = tree_fuse(fused, ds, pool, fp, check_timeout);
         fused_score = score_tree(fused, ds);
         // Then try a few genuinely suboptimal recipients; keep the best fused
         // result. Recipients chosen by score, NOT by pool index (entries are
         // append-order, not sorted — picking by index could re-select only
         // tied-best trees and reduce to best-only fuse).
         const auto& entries = pool.all();
-        const double bs = pool.best_score();
         std::vector<int> recip;
         for (int ei = 0; ei < static_cast<int>(entries.size()); ++ei) {
-          if (entries[ei].score > bs) recip.push_back(ei);
+          if (!pool.at_best(entries[ei].score)) recip.push_back(ei);
         }
         // Worst-scoring suboptimal recipients first (most headroom to improve).
         std::sort(recip.begin(), recip.end(),
@@ -1290,7 +1291,7 @@ DrivenResult driven_search(TreePool& pool, DataSet& ds,
         for (int ri = 0; ri < n_recip; ++ri) {
           double pre = entries[recip[ri]].score;
           TreeState cand = entries[recip[ri]].tree;
-          FuseResult cfr = tree_fuse(cand, ds, pool, fp);
+          FuseResult cfr = tree_fuse(cand, ds, pool, fp, check_timeout);
           double cs = score_tree(cand, ds);
           pw_total_exch += cfr.n_exchanges;
           if (params.verbosity >= 2 && !has_callback) {
@@ -1352,7 +1353,7 @@ DrivenResult driven_search(TreePool& pool, DataSet& ds,
         fused_added = pool.add_collapsed(fused, fused_score, fused_collapsed);
       }
 
-      if (fused_added && fused_score < best_before) {
+      if (fused_added && score_improves(fused_score, best_before)) {
         pool.set_hits_to_best(0);
         result.last_improved_rep = rep1;
         unsuccessful_reps = 0;  // fuse found a better score; reset perturb-stop counter
@@ -1483,6 +1484,9 @@ finish:
       tbr_search(enum_tree, ds, tp, cd, nullptr, &pool, check_enum_timeout);
       ++seed_idx;
     }
+    if (params.enum_neighbours) {
+      collect_equal_neighbours(pool, ds, tp, cd, check_enum_timeout);
+    }
     // T-338: worker-thread-reachable Rprintf; inert because verbosity
     // defaults to 0 and ts_parallel_resample never wires it up.
     if (params.verbosity >= 2) {
@@ -1518,10 +1522,10 @@ finish:
       int anchors_tried = 0;
       for (int ei = 0;
            ei < static_cast<int>(entries.size()) && anchors_tried < 3; ++ei) {
-        if (entries[ei].score > best_before) continue;  // best-score anchors
+        if (!pool.at_best(entries[ei].score)) continue;  // best-score anchors
         ++anchors_tried;
         TreeState cand = entries[ei].tree;
-        tree_fuse(cand, ds, pool, fp);
+        tree_fuse(cand, ds, pool, fp, check_enum_timeout);
         double cs = score_tree(cand, ds);
         if (!have_fused || cs < best_fused_score) {
           best_fused = std::move(cand);
@@ -1540,7 +1544,7 @@ finish:
                 best_fused_score);
       }
 
-      if (have_fused && best_fused_score < best_before) {
+      if (have_fused && score_improves(best_fused_score, best_before)) {
         // Constraint repair, mirroring the in-loop fuse path.
         bool fused_ok = true;
         if (cd && cd->active) {
@@ -1560,7 +1564,7 @@ finish:
             }
           }
         }
-        if (fused_ok && best_fused_score < best_before) {
+        if (fused_ok && score_improves(best_fused_score, best_before)) {
           std::vector<uint8_t> fused_collapsed;
           compute_collapsed_flags(best_fused, ds, fused_collapsed);
           pool.add_collapsed(best_fused, best_fused_score, fused_collapsed);
@@ -1583,6 +1587,9 @@ finish:
               tbr_search(enum_tree, ds, tp, cd, nullptr, &pool,
                          check_enum_timeout);
               ++seed_idx;
+            }
+            if (params.enum_neighbours) {
+              collect_equal_neighbours(pool, ds, tp, cd, check_enum_timeout);
             }
           }
         }

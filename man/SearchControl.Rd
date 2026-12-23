@@ -266,8 +266,13 @@ sector selection and \code{consensusConstrain} both read it.  Raising it
 therefore changes the trajectory as well as the output; to keep more
 most-parsimonious trees without that side effect, use \code{enumMaxTrees}.}
 
-\item{poolSuboptimal}{Numeric; retain trees that are this many steps
-worse than the best tree.  0 (default) keeps only optimal trees.}
+\item{poolSuboptimal}{Numeric; retain trees that are up to this many steps
+(or score units) worse than the best tree.
+0 (default) keeps only optimal trees.
+This is a limit on which of the trees that the search finishes on are kept,
+not an instruction to find every tree within the threshold: the result may
+contain few suboptimal trees, or none, however high the value.
+See \code{\link[=SuboptimalTrees]{SuboptimalTrees()}}.}
 
 \item{consensusStableReps}{Integer; stop when the strict consensus of
 best-score pool trees has been unchanged for this many consecutive

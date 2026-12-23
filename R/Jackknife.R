@@ -94,6 +94,8 @@ Jackknife <- function(tree, dataset,
 #' @describeIn Jackknife Default `Resampler`: drops a random subset of
 #' characters from a [`ParsimonyData`][PrepareData] object and conducts a
 #' tree search on the reduced dataset.
+#' Characters with whole-number and fractional weights are resampled as described
+#' in [`Resample()`].
 #' @inheritParams EdgeListSearch
 #' @param maxIter Numeric specifying maximum number of iterations to perform
 #' in tree search.
@@ -108,8 +110,12 @@ JackknifeTree <- function (edgeList, dataset, resampleFreq = 2 / 3,
     stop("`dataset[[\"original_weight\"]]` sums to zero; no characters ",
          "to resample.")
   }
+  units <- dataset[["resample_units"]]
+  if (is.null(units)) {
+    units <- startWeights
+  }
   eachChar <- seq_along(startWeights)
-  deindexedChars <- rep.int(eachChar, startWeights)
+  deindexedChars <- rep.int(eachChar, units)
   charsToKeep <- ceiling(resampleFreq * length(deindexedChars))
 
   if (charsToKeep < 1L) {
@@ -123,7 +129,7 @@ JackknifeTree <- function (edgeList, dataset, resampleFreq = 2 / 3,
   resampling <- tabulate(sample(deindexedChars, charsToKeep, replace = FALSE),
                          nbins = length(startWeights))
   # R copy-on-modify: the caller's `dataset` is unchanged.
-  dataset[["weight"]] <- as.integer(resampling)
+  dataset[["weight"]] <- .DrawnWeight(resampling, units, startWeights)
 
   res <- EdgeListSearch(edgeList[1:2], dataset,
                         TreeScorer = TreeScorer, EdgeSwapper = EdgeSwapper,

@@ -123,6 +123,7 @@ Collate:
   'recode_hierarchy.R'
   'SPR.R'
   'ScoreSpectrum.R'
+  'ScoreTies.R'
   'SuboptimalTrees.R'
   'SuccessiveApproximations.R'
   'TBR.R'

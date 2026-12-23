@@ -13,6 +13,8 @@
 #' @param tree A tree of class `phylo`, a list thereof (optionally of class
 #' `multiPhylo`), or an integer -- in which case `tree` random trees will be 
 #' uniformly sampled.
+#' Trees must be binary: to score the results of [`MaximizeParsimony()`], search
+#' with `collapse = FALSE`.
 #' @inheritParams MaximizeParsimony
 #' 
 #' @return `TreeLength()` returns a numeric vector containing the score for
@@ -73,7 +75,7 @@ TreeLength.phylo <- function(tree, dataset, concavity = Inf,
   nTip <- length(tipLabels)
   edge <- tree[["edge"]]
   if (dim(edge)[1] != nTip + nTip - 2) {
-    stop("`tree` must be binary")
+    stop(.notBinaryMsg)
   }
   
   if (length(setdiff(tipLabels, names(dataset)))) {
@@ -318,14 +320,9 @@ TreeLength.list <- function(tree, dataset, concavity = Inf,
     tree[] <- RenumberTips(tree, dataset)
   }
 
-  nEdge <- unique(vapply(tree, function(tr) dim(tr[["edge"]])[1], integer(1)))
-  if (length(nEdge) > 1L) {
-    stop("Trees have different numbers of edges (",
-           paste0(nEdge, collapse = ", "),
-           "); try collapsing polytomies?)")
-  }
-  if (nEdge != nTip + nTip - 2) {
-    stop("`tree` must be binary")
+  nEdge <- vapply(tree, function(tr) dim(tr[["edge"]])[1], integer(1))
+  if (any(nEdge != nTip + nTip - 2)) {
+    stop(.notBinaryMsg)
   }
 
   if (is.null(attr(dataset, "levels")) || ncol(attr(dataset, "contrast")) == 0L) {
@@ -440,6 +437,14 @@ Fitch <- function(tree, dataset) {
   }
 }
 
+# `MaximizeParsimony()` collapses unsupported branches by default, so its output
+# is the likeliest source of a polytomy.
+.notBinaryMsg <- paste0(
+  "`tree` must be binary. If it was returned by `MaximizeParsimony()`, ",
+  "repeat the search with `collapse = FALSE` to obtain trees for scoring. ",
+  "(Use the original trees for consensus trees.)"
+)
+
 .CheckTreeCharLen <- function(tree) {
   if (!inherits(tree, "phylo")) {
     stop("Tree must be of class phylo, not ", class(tree), ".")
@@ -452,7 +457,7 @@ Fitch <- function(tree, dataset) {
   }
   nTip <- length(TipLabels(tree))
   if (dim(tree[["edge"]])[1] != nTip + nTip - 2) {
-    stop("`tree` must be binary")
+    stop(.notBinaryMsg)
   }
 }
 
@@ -585,7 +590,7 @@ TreeScore <- function(tree, dataset) {
          ") not equal to number of tips in tree")
   }
   if (dim(tree[["edge"]])[1] != nTaxa + nTaxa - 2) {
-    stop("`tree` must be binary")
+    stop(.notBinaryMsg)
   }
   tree <- RenumberTips(tree, dataset[["tip.label"]])
   el <- RenumberEdges(tree[["edge"]][, 1], tree[["edge"]][, 2])
@@ -615,7 +620,7 @@ EdgeListScore <- function(parent, child, dataset, inPostorder = FALSE, ...) {
   # same message as the other entry points; the kernel checks the rest.
   nChild <- tabulate(parent)
   if (any(nChild != 0L & nChild != 2L)) {
-    stop("`tree` must be binary")
+    stop(.notBinaryMsg)
   }
   if (!inPostorder) {
     edgeList <- Preorder(cbind(parent, child))

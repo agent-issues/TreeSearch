@@ -270,3 +270,62 @@ test_that("Resample with > 32 states errors cleanly on the main thread", {
     "exceeds MAX_STATES"
   )
 })
+
+test_that("SA weights do not overflow with many leaves or high k", {
+  # Weights span a factor of ~nTip ^ k: 1e12 where k = 6.  When these wrapped,
+  # the characters that fit the tree best lost all influence on the search.
+  nTip <- 100L
+  tree <- TreeTools::BalancedTree(nTip)
+  clean <- t(as.logical(TreeTools::as.Splits(tree))) + 0L
+  set.seed(7193)
+  noise <- matrix(sample(0:3, nTip * 20L, replace = TRUE), nTip)
+  rownames(clean) <- rownames(noise) <- TreeTools::TipLabels(tree)
+  dataset <- TreeTools::MatrixToPhyDat(cbind(clean, noise))
+  cleanData <- TreeTools::MatrixToPhyDat(clean)
+
+  # k = 200 overflows even a double
+  for (k in c(3, 6, 200)) {
+    result <- SuccessiveApproximations(
+      tree, dataset, k = k, maxSuccIter = 4, ratchetHits = 2, searchHits = 1,
+      ratchetIter = 500
+    )
+    # Upweighting perfect characters must never introduce homoplasy to them
+    expect_equal(sum(CharacterLength(result[[1]], cleanData)), ncol(clean))
+    expect_equal(attr(result, "score"), TreeLength(result[[1]], dataset))
+  }
+})
+
+test_that("SuccessiveApproximations() warns that `suboptimal` has no effect", {
+  dataset <- TreeTools::MatrixToPhyDat(
+    matrix(rep(0:1, each = 4), 8, 3, dimnames = list(paste0("t", 1:8), NULL))
+  )
+  tree <- TreeTools::BalancedTree(dataset)
+  Search <- function(...) SuccessiveApproximations(
+    tree, dataset, maxSuccIter = 2, ratchetHits = 1, searchHits = 1,
+    ratchetIter = 500, ...)
+  expect_warning(result <- Search(suboptimal = 0.2), "`suboptimal` has no effect")
+  expect_length(result, 1)
+  expect_no_warning(Search())
+})
+
+test_that("SuccessiveApproximations() score matches TreeLength()", {
+  tree <- TreeTools::BalancedTree(12)
+  set.seed(4806)
+  # Includes singletons and ambiguous tokens, which profile preparation removes
+  tokens <- matrix(sample(c(0:2, "?"), 12 * 15, TRUE, c(4, 4, 1, 1)), 12,
+                   dimnames = list(TreeTools::TipLabels(tree), NULL))
+  dataset <- TreeTools::MatrixToPhyDat(tokens)
+  ExpectScore <- function(...) {
+    result <- SuccessiveApproximations(
+      tree, dataset, ..., maxSuccIter = 3, ratchetHits = 2, searchHits = 1,
+      ratchetIter = 500, outgroup = "t3")
+    expected <- TreeLength(result[[1]], dataset, ...)
+    expect_equal(attr(result, "score"), expected)
+    expect_equal(attr(result[[1]], "score"), expected)
+  }
+  ExpectScore(concavity = Inf)
+  ExpectScore(concavity = "profile")
+  ExpectScore(concavity = 10)
+  ExpectScore(concavity = 3, xpiwe_r = 0.8, xpiwe_max_f = 2)
+  ExpectScore(concavity = 3, extended_iw = FALSE)
+})

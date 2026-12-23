@@ -10,6 +10,8 @@
 #'
 #' @return `BootstrapTree()` returns a tree that is optimal under a random
 #' sampling of the original characters.
+#' Characters with whole-number and fractional weights are resampled as described
+#' in [`Resample()`].
 #'
 #' @rdname Ratchet
 #' @export
@@ -21,14 +23,19 @@ BootstrapTree <- function (edgeList, dataset, EdgeSwapper = NNISwap,
     stop("`dataset[[\"original_weight\"]]` sums to zero; no characters ",
          "to resample.")
   }
+  units <- dataset[["resample_units"]]
+  if (is.null(units)) {
+    units <- startWeights
+  }
+  .CheckBootstrapWeight(units, startWeights)
   eachChar <- seq_along(startWeights)
-  deindexedChars <- rep.int(eachChar, startWeights)
+  deindexedChars <- rep.int(eachChar, units)
   resampling <- tabulate(
     deindexedChars[sample.int(length(deindexedChars), replace = TRUE)],
     length(startWeights)
   )
   # R copy-on-modify: the caller's `dataset` is unchanged.
-  dataset[["weight"]] <- as.integer(resampling)
+  dataset[["weight"]] <- .DrawnWeight(resampling, units, startWeights)
 
   res <- EdgeListSearch(edgeList[1:2], dataset, EdgeSwapper = EdgeSwapper,
                         maxIter = maxIter, maxHits = maxHits,

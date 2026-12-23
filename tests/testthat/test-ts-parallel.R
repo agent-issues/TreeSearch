@@ -97,6 +97,98 @@ test_that("Parallel search respects timeout", {
   expect_lt(result$replicates, 1000L)
 })
 
+test_that("Timed-out parallel search keeps its unfinished replicates", {
+  skip_on_cran()
+  # The budget is far below the time one replicate needs, so only trees that
+  # the deadline cut short are available.  They used to be dropped, and the
+  # random starting tree returned with a score of -1.
+  zhu <- inapplicable.phyData[["Zhu2013"]]
+  set.seed(1)
+  randomScore <- TreeLength(TreeTools::RandomTree(zhu, root = TRUE), zhu)
+  for (collapse in c(TRUE, FALSE)) {
+    expect_no_warning(
+      result <- MaximizeParsimony(zhu, maxSeconds = 0.05, nThreads = 2L,
+                                  collapse = collapse, verbosity = 0L)
+    )
+    expect_true(attr(result, "timed_out"))
+    # An unfinished replicate is neither a replicate nor a hit
+    expect_equal(attr(result, "replicates"), 0L)
+    expect_equal(attr(result, "hits_to_best"), 0L)
+    expect_length(attr(result, "replicate_scores"), 0L)
+    # Any Wagner tree is far shorter than a random one
+    expect_gt(attr(result, "score"), 0)
+    expect_lt(attr(result, "score"), randomScore / 2)
+  }
+  # `collapse = FALSE` returns binary trees, which can be scored directly
+  expect_equal(TreeLength(result[[1]], zhu), attr(result, "score"))
+})
+
+test_that("Timed-out parallel search respects its constraint", {
+  skip_on_cran()
+  zhu <- inapplicable.phyData[["Zhu2013"]]
+  clade <- names(zhu)[c(5, 20, 35, 50)]
+  constraint <- TreeTools::MatrixToPhyDat(
+    matrix(as.character(as.integer(names(zhu) %in% clade)),
+           dimnames = list(names(zhu), NULL))
+  )
+  set.seed(1)
+  result <- MaximizeParsimony(zhu, constraint = constraint, maxSeconds = 0.05,
+                              nThreads = 2L, collapse = FALSE, verbosity = 0L)
+  expect_true(attr(result, "timed_out"))
+  expect_equal(TreeLength(result[[1]], zhu), attr(result, "score"))
+  for (tree in result) {
+    expect_equal(TreeLength(tree, constraint), 1)
+  }
+})
+
+test_that("Sectorial searches stop at the time limit", {
+  skip_on_cran()
+  # With inapplicable tokens, solving a single sector takes seconds.
+  # The allowance is generous, as test machines may be heavily loaded.
+  zhu <- inapplicable.phyData[["Zhu2013"]]
+  for (nThreads in 1:2) {
+    set.seed(2)
+    elapsed <- system.time(
+      result <- MaximizeParsimony(zhu, maxSeconds = 0.5, nThreads = nThreads,
+                                  collapse = FALSE, verbosity = 0L)
+    )[["elapsed"]]
+    expect_lt(elapsed, 1.5)
+    expect_true(attr(result, "timed_out"))
+    expect_equal(TreeLength(result[[1]], zhu), attr(result, "score"))
+  }
+})
+
+test_that("Cutting short the listing of optimal trees is a timeout", {
+  skip_on_cran()
+  # Six unlinked groups of five leaves: optimal trees are effectively unlimited,
+  # and are found by accepting one equal-score move after another.
+  tokens <- matrix("0", 40, 6, dimnames = list(paste0("t", 1:40), NULL))
+  for (i in 1:6) {
+    tokens[5 * i - 4:0, i] <- "1"
+  }
+  dataset <- TreeTools::MatrixToPhyDat(tokens)
+  Search <- function(nThreads, maxSeconds, enumMaxTrees) {
+    set.seed(1)
+    MaximizeParsimony(dataset, maxReplicates = 2L, targetHits = 1L,
+                      maxSeconds = maxSeconds, nThreads = nThreads,
+                      collapse = FALSE, verbosity = 0L,
+                      control = SearchControl(enumMaxTrees = enumMaxTrees))
+  }
+  for (nThreads in 1:2) {
+    elapsed <- system.time(
+      cut <- Search(nThreads, maxSeconds = 1, enumMaxTrees = 1e6L)
+    )[["elapsed"]]
+    expect_lt(elapsed, 3)
+    # The replicates themselves finished
+    expect_gt(attr(cut, "replicates"), 0L)
+    expect_true(attr(cut, "timed_out"))
+
+    # Filling the pool is not a timeout
+    full <- Search(nThreads, maxSeconds = 60, enumMaxTrees = 20L)
+    expect_false(attr(full, "timed_out"))
+  }
+})
+
 # --- 4. Edge cases ---
 
 test_that("nThreads=0 (auto-detect) is capped at 2 in tests", {
@@ -293,4 +385,95 @@ test_that("nThreads = 0 dispatches to the parallel search, not serial", {
 
   expect_equal(length(r_serial$strategy_diagnostics), 0L)
   expect_gt(length(r_auto$strategy_diagnostics), 0L)
+})
+
+# --- Interrupting a parallel search ---
+
+# Interrupt a search in a child R process, so that a regression cannot take the
+# test session down with it.  `call` must run for well over a second.
+InterruptInChild <- function(call) {
+  skip_on_os("windows") # No SIGINT to send
+  libs <- .libPaths()
+  installedAt <- dirname(getNamespaceInfo("TreeSearch", "path"))
+  skip_if_not(file.exists(file.path(installedAt, "TreeSearch", "Meta")),
+              "TreeSearch is not installed")
+
+  script <- tempfile(fileext = ".R")
+  on.exit(unlink(script))
+  writeLines(c(
+    sprintf(".libPaths(%s)", paste(deparse(unique(c(installedAt, libs))),
+                                   collapse = "")),
+    "suppressPackageStartupMessages(library('TreeSearch'))",
+    "data('inapplicable.phyData', package = 'TreeSearch')",
+    "nThreads <- function() length(list.files('/proc/self/task'))",
+    "before <- nThreads()",
+    "for (i in 1:2) {",
+    "  system(sprintf('(sleep 1; kill -INT %d) &', Sys.getpid()))",
+    "  outcome <- tryCatch({",
+    call,
+    "    'finished'",
+    "  }, interrupt = function(e) 'interrupted')",
+    "  cat('outcome:', outcome, '\\n')",
+    "  cat('extra threads:', nThreads() - before, '\\n')",
+    "}",
+    # Give any orphaned worker the chance to touch its dead stack frame
+    "invisible(lapply(1:200, function(i) runif(1e4)))",
+    "gc()",
+    "cat('survived\\n')"
+  ), script)
+  suppressWarnings(
+    system2(file.path(R.home("bin"), "Rscript"), c("--vanilla", script),
+            stdout = TRUE, stderr = TRUE, timeout = 120)
+  )
+}
+
+ExpectCleanInterrupt <- function(out) {
+  info <- paste(out, collapse = "\n")
+  expect_equal(sum(grepl("outcome: interrupted", out, fixed = TRUE)), 2,
+               info = info)
+  # Without /proc the count is always zero, so this checks nothing off Linux
+  expect_equal(sum(grepl("extra threads: 0", out, fixed = TRUE)), 2,
+               info = info)
+  expect_true("survived" %in% out, info = info)
+}
+
+test_that("Interrupting a parallel search stops its workers", {
+  ExpectCleanInterrupt(InterruptInChild(
+    "MaximizeParsimony(inapplicable.phyData[['Zhu2013']], nThreads = 2L,
+                       maxReplicates = 1000L, targetHits = 1000L,
+                       verbosity = 0L)"
+  ))
+})
+
+test_that("Interrupting parallel resampling stops its workers", {
+  ExpectCleanInterrupt(InterruptInChild(
+    "Resample(inapplicable.phyData[['Vinther2008']], nThreads = 2L,
+              nReplicates = 2000L, maxReplicates = 5L)"
+  ))
+})
+
+test_that("Interrupting a progress callback stops the search's workers", {
+  ExpectCleanInterrupt(InterruptInChild(
+    "MaximizeParsimony(inapplicable.phyData[['Vinther2008']], nThreads = 2L,
+                       maxReplicates = 10000L, targetHits = 10000L,
+                       verbosity = 0L,
+                       progressCallback = function(info) Sys.sleep(5))"
+  ))
+})
+
+# --- Every resampling replicate runs to completion ---
+
+test_that("Parallel resampling does not cut short its last replicates", {
+  # Each replicate must outlast the main thread's 200 ms poll
+  ds <- make_ts_data(inapplicable.phyData[["Zhu2013"]])
+  Scores <- function(nReplicates) {
+    set.seed(1)
+    TreeSearch:::ts_parallel_resample(
+      ds$contrast, ds$tip_data, ds$weight, ds$levels,
+      nReplicates = nReplicates, nThreads = 2L, maxReplicates = 1L
+    )$scores
+  }
+  # Seeds are drawn per replicate, so a replicate's score should not depend on
+  # whether others are queued behind it
+  expect_equal(Scores(2L), Scores(4L)[1:2])
 })

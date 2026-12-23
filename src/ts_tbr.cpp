@@ -641,8 +641,13 @@ static int reroot_fragment(TreeState& tree, int frag_root,
 // enumeration as the EW path; only the scoring/acceptance differs.  Lazy
 // (convergence only).  Snapshot the clean topology once, then
 // restore->apply->rescore per candidate so each starts clean.
+//
+// `should_stop` is polled once per rooting of the left half.  When it fires, the
+// best move found so far (if any) is still applied, so tree and best_score stay
+// in step; but a false return then certifies nothing.
 static bool try_root_edge_moves_rescore(TreeState& tree, const DataSet& ds,
-                                        double& best_score) {
+                                        double& best_score,
+                                        const std::function<bool()>& should_stop) {
   const int n_tip = tree.n_tip;
   const int cL = tree.left[0];
   const int cR = tree.right[0];
@@ -682,7 +687,7 @@ static bool try_root_edge_moves_rescore(TreeState& tree, const DataSet& ds,
 
   double best_cand = best_score;
   int bestLi = -1, bestRi = -1;
-  for (int li = 0; li < nL; ++li) {
+  for (int li = 0; li < nL && !should_stop(); ++li) {
     for (int ri = 0; ri < nR; ++ri) {
       if (li == 0 && ri == 0) continue;            // identity = current tree
       if (rejoin(li, ri)) {
@@ -734,10 +739,13 @@ static bool try_root_edge_moves_rescore(TreeState& tree, const DataSet& ds,
 // current root join) via reroot_fragment on each half, rejoining at n_tip, and
 // returns true; else leaves the tree unchanged and returns false.
 static bool try_root_edge_moves(TreeState& tree, const DataSet& ds,
-                                double& best_score, bool ew_directional) {
+                                double& best_score, bool ew_directional,
+                                const std::function<bool()>& should_stop) {
   // IW/NA cannot use the additive base_split decomposition below; route them to
   // the apply+rescore variant (same enumeration, exact scoring).
-  if (!ew_directional) return try_root_edge_moves_rescore(tree, ds, best_score);
+  if (!ew_directional) {
+    return try_root_edge_moves_rescore(tree, ds, best_score, should_stop);
+  }
 
   const int n_tip = tree.n_tip;
   const int tw = tree.total_words;
@@ -963,8 +971,13 @@ uint64_t exact_verify_cache_key(const TreeState& tree, const DataSet& ds) {
 // apply_tbr_move re-clips from the original tree exactly as the scan's accept
 // path does.  EW/IW never use this (their scan is exact); the caller gates it on
 // has_na, so the default and EW/IW paths are byte-identical.
+//
+// One sweep can take seconds, so `should_stop` is polled once per fragment
+// rerooting.  When it fires, the tree is left as it was on entry (or with an
+// improving root-edge move applied), and the unfinished verdict is not memoized.
 static bool exact_verify_sweep(TreeState& tree, const DataSet& ds,
-                               double& best_score) {
+                               double& best_score,
+                               const std::function<bool()>& should_stop) {
   const double eps = std::isfinite(ds.concavity) ? 1e-9 : 0.5;
   // Plain locals (not thread_local): MinGW emutls thread_local teardown across
   // std::thread spawn/exit corrupted the heap on the parallel path.  Each worker
@@ -1045,7 +1058,8 @@ static bool exact_verify_sweep(TreeState& tree, const DataSet& ds,
   save_topology(tree, snap);
   in_sub.assign(tree.n_node, 0);
 
-  for (int clip_node = 0; clip_node < tree.n_node; ++clip_node) {
+  bool stopped = false;
+  for (int clip_node = 0; clip_node < tree.n_node && !stopped; ++clip_node) {
     if (clip_node == tree.n_tip) continue;            // display root
     int nx = tree.parent[clip_node];
     if (nx < 0 || nx == tree.n_tip) continue;         // root child (scan parity)
@@ -1071,6 +1085,7 @@ static bool exact_verify_sweep(TreeState& tree, const DataSet& ds,
 
     bool found = false;
     for (int ri = 0; ri < n_reroot && !found; ++ri) {
+      if (should_stop()) { stopped = true; break; }
       int rp = (ri == 0) ? -1 : sub_edges[ri - 1].first;   // -1 => SPR (no reroot)
       int rc = (ri == 0) ? -1 : sub_edges[ri - 1].second;
       for (int below = 0; below < tree.n_node; ++below) {
@@ -1165,6 +1180,7 @@ static bool exact_verify_sweep(TreeState& tree, const DataSet& ds,
   restore_topology(tree, snap);               // clip loop found no improver
   tree.build_postorder();
   best_score = full_rescore(tree, ds);
+  if (stopped) return false;
 
   // The clip loop skips root-child clips (the nx==n_tip guard above), so the ONE
   // unrooted edge n_tip sits on (cL-cR) is never enumerated — one blind edge with
@@ -1174,10 +1190,231 @@ static bool exact_verify_sweep(TreeState& tree, const DataSet& ds,
   // convergence) before declaring an optimum, so the verdict — and the memoized
   // FALSE — means a TRUE unrooted-TBR optimum over all 2n-3 edges, not just the
   // 2n-4 non-root ones.
-  if (try_root_edge_moves_rescore(tree, ds, best_score)) return true;
+  if (try_root_edge_moves_rescore(tree, ds, best_score,
+                                  [&] { return stopped = should_stop(); })) {
+    return true;
+  }
+  if (stopped) return false;
 
   evs_false_cache.insert(cache_key);          // memoize: true unrooted-TBR optimum
   return false;
+}
+
+// --- Exact collection of equal-score neighbours ---
+
+namespace {
+
+// Outcome of sweeping one tree's neighbourhood.
+enum class SweepOutcome { DONE, IMPROVED, STOPPED };
+
+// Score every unrooted SPR neighbour of `tree` exactly, and add to `pool` each
+// one that ties with (or beats) `tree`.  `seen` holds the hashes of resolved
+// topologies already offered to the pool, so that a neighbour reachable from
+// many trees is only processed once.  Leaves `tree` topologically unchanged
+// unless it returns IMPROVED, in which case `tree` is the better tree.
+SweepOutcome sweep_equal_neighbours(TreeState& tree, const DataSet& ds,
+                                    TreePool& pool, ConstraintData* cd,
+                                    std::unordered_set<uint64_t>& seen,
+                                    const std::function<bool()>& check_timeout) {
+  const int n_tip = tree.n_tip;
+  const bool weighted = ds.scoring_mode == ScoringMode::IW ||
+                        ds.scoring_mode == ScoringMode::XPIWE ||
+                        ds.scoring_mode == ScoringMode::PROFILE;
+  // HSJ and XFORM add terms that the dirty-set passes do not maintain.
+  const bool incremental = weighted || ds.scoring_mode == ScoringMode::EW;
+  const double eps = std::isfinite(ds.concavity) ? 1e-9 : 1e-10;
+  const bool constrained = cd && cd->active && cd->n_splits > 0;
+  const bool neg_constrained = cd && cd->neg_active;
+
+  bool has_na = false;
+  for (const auto& blk : ds.blocks) {
+    if (blk.has_inapplicable) { has_na = true; break; }
+  }
+
+  // The XFORM score depends on the position of the root.  Judge every tree at
+  // the rooting used to report scores, on the first tip.  The moves below all
+  // leave that tip attached to the root.  A tree that owes its place in the pool
+  // to a more favourable rooting is no guide to optimal neighbours, so skip it.
+  const bool root_matters = ds.scoring_mode == ScoringMode::XFORM;
+  if (root_matters) reroot_at_tip(tree, 0);
+
+  tree.build_postorder();
+  const double base_score = full_rescore(tree, ds);
+  if (root_matters && base_score > pool.best_score() + eps) {
+    return SweepOutcome::DONE;
+  }
+
+  TreeState::PreallocUndo undo;
+  undo.init(3 * tree.n_node, tree.total_words, tree.n_blocks, has_na);
+  struct UndoGuard {
+    TreeState& t; TreeState::PreallocUndo* old;
+    ~UndoGuard() { t.prealloc_undo = old; }
+  } undo_guard{tree, tree.prealloc_undo};
+  tree.prealloc_undo = &undo;
+
+  TopoSnapshot snap;
+  save_topology(tree, snap);
+  std::vector<uint8_t> collapsed;
+  std::vector<int> char_steps(ds.n_patterns, 0);
+  std::vector<int> work_stack;
+
+  // Offer the current (moved, fully scored) tree to the pool.
+  // Returns true if it is a strict improvement on the tree being swept.
+  auto offer = [&](double score) -> bool {
+    if (score > base_score + eps) return false;
+    if (!seen.insert(hash_splits(compute_splits(tree))).second) return false;
+    if (constrained) {
+      map_constraint_nodes(tree, *cd);
+      for (int s = 0; s < cd->n_splits; ++s) {
+        if (cd->constraint_node[s] < 0) return false;
+      }
+    }
+    if (neg_constrained && displays_forbidden_clade(tree, *cd)) return false;
+    compute_collapsed_flags(tree, ds, collapsed);
+    pool.add_collapsed(tree, score, collapsed);
+    return score < base_score - eps;
+  };
+
+  // Try one regraft; returns true if it improved (and leaves it applied).
+  auto try_move = [&](int clip, int nz, int nx, int rp, int rc,
+                      int above, int below) -> bool {
+    if (!apply_tbr_move(tree, clip, rp, rc, above, below)) {
+      restore_topology(tree, snap);
+      return false;
+    }
+    tree.build_postorder_prealloc(work_stack);
+    double score;
+    if (incremental) {
+      undo.clear();
+      const int third = clip >= n_tip ? clip : -1;
+      if (has_na) {
+        fitch_na_dirty_downpass(tree, ds, nz, nx, third);
+        fitch_na_dirty_uppass(tree, ds, nz, nx, third);
+        if (weighted) {
+          fitch_na_pass3_score(tree, ds, &char_steps);
+          score = compute_weighted_score(ds, char_steps);
+        } else {
+          score = fitch_na_pass3_score(tree, ds) + ds.ew_offset;
+        }
+      } else {
+        const int delta = fitch_dirty_downpass(tree, ds, nz, nx, third);
+        if (weighted) {
+          std::fill(char_steps.begin(), char_steps.end(), 0);
+          extract_char_steps(tree, ds, char_steps);
+          score = compute_weighted_score(ds, char_steps);
+        } else {
+          score = base_score + delta;
+        }
+        // Final states are only read when the tree is offered to the pool.
+        if (score <= base_score + eps) {
+          fitch_dirty_uppass(tree, ds, nz, nx, third);
+        }
+      }
+    } else {
+      score = full_rescore(tree, ds);
+    }
+    if (offer(score)) return true;
+    if (incremental) tree.restore_prealloc_undo();
+    restore_topology(tree, snap);
+    return false;
+  };
+
+  std::vector<std::pair<int,int>> sub_edges;
+  std::vector<char> in_sub(tree.n_node, 0);
+
+  for (int clip = 0; clip < tree.n_node; ++clip) {
+    const int nx = clip == n_tip ? n_tip : tree.parent[clip];
+    if (nx == n_tip) continue;            // root edge: handled below
+
+    if (check_interrupt()) return SweepOutcome::STOPPED;
+    if (pool.size() >= pool.max_size) return SweepOutcome::STOPPED;
+    // Poll last: callers may record a timeout whenever this returns true, so
+    // ask only while there is work left to do.
+    if (check_timeout && check_timeout()) return SweepOutcome::STOPPED;
+
+    const int nz = tree.parent[nx];
+    const int nxi = nx - n_tip;
+    const int ns = tree.left[nxi] == clip ? tree.right[nxi] : tree.left[nxi];
+
+    collect_subtree_edges(tree, clip, sub_edges);
+    std::fill(in_sub.begin(), in_sub.end(), 0);
+    in_sub[clip] = 1;
+    for (const auto& e : sub_edges) in_sub[e.second] = 1;
+
+    // Move the clipped subtree to every edge of the remainder ...
+    for (int below = 0; below < tree.n_node; ++below) {
+      // The root sits on an edge, so its two child edges are one unrooted edge.
+      // If one leads to the first tip, use the other, to keep the tip in place.
+      if (below == 0 && tree.parent[0] == n_tip) continue;
+      if (below == n_tip || below == nx || below == ns || in_sub[below]) continue;
+      const int above = tree.parent[below];
+      if (above == nx) continue;
+      if (try_move(clip, nz, nx, -1, -1, above, below)) {
+        return SweepOutcome::IMPROVED;
+      }
+    }
+    // ... and the remainder to every edge of the clipped subtree.
+    for (const auto& e : sub_edges) {
+      if (e.first == clip) continue;      // leaves the tree unchanged
+      if (try_move(clip, nz, nx, e.first, e.second, nz, ns)) {
+        return SweepOutcome::IMPROVED;
+      }
+    }
+  }
+
+  // The edge on which the root sits: move either half to each edge of the other.
+  const int halves[2] = {tree.left[0], tree.right[0]};
+  for (int h = 0; h < 2; ++h) {
+    const int half = halves[h];
+    collect_subtree_edges(tree, half, sub_edges);
+    for (const auto& e : sub_edges) {
+      if (e.first == half) continue;
+      const int top = reroot_fragment(tree, half, e.first, e.second);
+      if (top >= 0) {
+        (h == 0 ? tree.left[0] : tree.right[0]) = top;
+        tree.parent[top] = n_tip;
+        tree.build_postorder_prealloc(work_stack);
+        if (offer(full_rescore(tree, ds))) return SweepOutcome::IMPROVED;
+      }
+      restore_topology(tree, snap);
+    }
+  }
+  return SweepOutcome::DONE;
+}
+
+} // namespace
+
+void collect_equal_neighbours(TreePool& pool, const DataSet& ds,
+                              const TBRParams& params, ConstraintData* cd,
+                              const std::function<bool()>& check_timeout) {
+  if (ds.topology_independent()) return;
+
+  std::unordered_set<uint64_t> seen;
+  std::unordered_set<uint64_t> swept;
+  for (const auto& entry : pool.all()) {
+    seen.insert(hash_splits(compute_splits(entry.tree)));
+  }
+
+  const double eps = std::isfinite(ds.concavity) ? 1e-9 : 1e-10;
+  int idx = 0;
+  while (idx < pool.size() && pool.size() < pool.max_size) {
+    const PoolEntry& entry = pool.all()[idx];
+    ++idx;
+    if (entry.score > pool.best_score() + eps) continue;
+    if (!swept.insert(hash_tree(entry.tree)).second) continue;
+    if (check_timeout && check_timeout()) return;
+
+    TreeState tree = entry.tree;         // copy: the pool may reallocate
+    const SweepOutcome outcome =
+        sweep_equal_neighbours(tree, ds, pool, cd, seen, check_timeout);
+    if (outcome == SweepOutcome::STOPPED) return;
+    if (outcome == SweepOutcome::IMPROVED) {
+      // The pool has evicted its former contents.  Descend from the better
+      // tree, then sweep whatever the pool now holds.
+      tbr_search(tree, ds, params, cd, nullptr, &pool, check_timeout);
+      idx = 0;
+    }
+  }
 }
 
 // --- Edge length computation ---
@@ -1890,11 +2127,20 @@ TBRResult tbr_search(TreeState& tree, const DataSet& ds,
   TopoSnapshot snap;
   bool keep_going = true;
   bool need_shuffle = true;  // optimization #6: defer reshuffle
-  // Poll timeout every n_tip clips to avoid overhead on small trees
-  // while ensuring responsiveness on large ones.
+  // Poll timeout every n_tip clips to avoid overhead on small trees, or sooner
+  // once enough candidates have been scored: a clip's cost grows with the square
+  // of the tree size, so a clip count alone lets the gap reach a second or more.
   const int timeout_interval = std::max(tree.n_tip, 50);
+  const int timeout_evals = 16384;
   int clips_since_timeout_check = 0;
-  bool timed_out = false;
+  int evals_at_timeout_check = 0;
+  bool timed_out = false;               // by the clock, or by an interrupt
+  const std::function<bool()> should_stop = [&]() -> bool {
+    if (!timed_out) {
+      timed_out = ts::check_interrupt() || (check_timeout && check_timeout());
+    }
+    return timed_out;
+  };
 
   // Per-pass diagnostic counters
   int pass_index = 0;
@@ -1945,6 +2191,10 @@ TBRResult tbr_search(TreeState& tree, const DataSet& ds,
    l3b_base_current = false;
   while (keep_going && !timed_out) {
     keep_going = false;
+
+    // An accepted move ends the pass before the per-clip poll below, so a walk
+    // that accepts move after move (e.g. enumerating a plateau) must poll here.
+    if (pass_index > 0 && should_stop()) break;
 
     // Optimization #7: save state snapshot once per pass, not per candidate.
     // After a rejected move, state_snap.restore() returns the tree to exactly
@@ -3142,10 +3392,13 @@ TBRResult tbr_search(TreeState& tree, const DataSet& ds,
         ts::heartbeat(params.heartbeat_label, best_score, 64);
       }
 
-      if (ts::check_interrupt()) break;
+      if (ts::check_interrupt()) { timed_out = true; break; }
       ++clips_since_timeout_check;
-      if (check_timeout && clips_since_timeout_check >= timeout_interval) {
+      if (check_timeout &&
+          (clips_since_timeout_check >= timeout_interval ||
+           n_evaluated - evals_at_timeout_check >= timeout_evals)) {
         clips_since_timeout_check = 0;
+        evals_at_timeout_check = n_evaluated;
         if (check_timeout()) { timed_out = true; break; }
       }
     }
@@ -3217,7 +3470,7 @@ TBRResult tbr_search(TreeState& tree, const DataSet& ds,
       // candidate-based metric because it never bumps n_candidates_evaluated.
       const auto _t_evs = na_timing ? std::chrono::steady_clock::now()
                                     : std::chrono::steady_clock::time_point{};
-      improved = exact_verify_sweep(tree, ds, best_score);
+      improved = exact_verify_sweep(tree, ds, best_score, should_stop);
       // na_n_evs_improved is counted ALWAYS (only the ns bracket is
       // TS_NA_TIMING-gated): it says how often certification found a real
       // improving move rather than merely proving optimality, which is the
@@ -3226,7 +3479,8 @@ TBRResult tbr_search(TreeState& tree, const DataSet& ds,
       if (improved) ++ds.na_n_evs_improved;
       if (na_timing) ds.na_t_evs_ns += ns_since(_t_evs);
     } else {
-      improved = try_root_edge_moves(tree, ds, best_score, ew_directional);
+      improved = try_root_edge_moves(tree, ds, best_score, ew_directional,
+                                     should_stop);
     }
     if (neg_constrained && improved && displays_forbidden_clade(tree, *cd)) {
       restore_topology(tree, neg_pre_snap);
@@ -3237,6 +3491,7 @@ TBRResult tbr_search(TreeState& tree, const DataSet& ds,
     }
     if (!improved) break;
     score_fresh = true;
+    if (timed_out) break;                  // tree and best_score are in step
     if (!collapsed.empty()) {
       if (collapse_aggr) compute_collapsed_flags_aggressive(tree, ds, collapsed);
       else               compute_collapsed_flags(tree, ds, collapsed);

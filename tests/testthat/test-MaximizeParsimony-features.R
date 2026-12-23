@@ -293,6 +293,62 @@ test_that("maxSeconds stops search before maxReplicates", {
   expect_lt(attr(result, "replicates"), 1000L)
 })
 
+test_that("A search that finds no tree warns and scores the tree it returns", {
+  emptySearch <- function(timedOut) {
+    function(...) {
+      list(trees = list(), scores = numeric(0), best_score = -1,
+           replicates = 0L, hits_to_best = 0L, pool_size = 0L,
+           n_topologies = 0L, last_improved_rep = 0L, timed_out = timedOut,
+           consensus_stable = FALSE, perturb_stop = FALSE, timings = c(tbr_ms = 0))
+    }
+  }
+  start <- TreeTools::RenumberTips(
+    TreeTools::PectinateTree(names(vinther)), names(vinther))
+
+  local_mocked_bindings(ts_driven_search = emptySearch(TRUE))
+  for (concavity in list(Inf, 10, "profile")) {
+    expect_warning(
+      result <- MaximizeParsimony(vinther, tree = start, concavity = concavity,
+                                  collapse = FALSE, verbosity = 0L),
+      "timed out before it found a tree"
+    )
+    expected <- TreeLength(start, vinther, concavity = concavity)
+    expect_equal(attr(result, "score"), expected)
+    expect_equal(attr(result, "scores"), expected)
+    expect_equal(TreeLength(result[[1]], vinther, concavity = concavity),
+                 expected)
+  }
+
+  # Bremer() relies on the -1 sentinel to recognize a failed converse search
+  forbidden <- TreeTools::as.Splits(start)[[3]]
+  expect_equal(
+    attr(MaximizeParsimony(vinther, .negativeConstraint = forbidden,
+                           nThreads = 1L, verbosity = 0L), "score"),
+    -1
+  )
+
+  local_mocked_bindings(ts_driven_search = emptySearch(FALSE))
+  expect_warning(MaximizeParsimony(vinther, verbosity = 0L),
+                 "never found a tree")
+})
+
+test_that("Summary reports that `targetHits` stopped the search", {
+  for (nThreads in 1:2) {
+    set.seed(5120)
+    expect_message(
+      result <- MaximizeParsimony(vinther, maxReplicates = 96L, targetHits = 1L,
+                                  nThreads = nThreads, verbosity = 1L),
+      "stop: target hits"
+    )
+    expect_lt(attr(result, "replicates"), 96L)
+  }
+  expect_message(
+    MaximizeParsimony(vinther, maxReplicates = 1L, targetHits = 50L,
+                      nThreads = 1L, verbosity = 1L),
+    "stop: replicate limit"
+  )
+})
+
 test_that("maxSeconds = 0 means no timeout", {
   skip_on_cran() # mixed-tier exception, see tests/testing-strategy.md
   set.seed(8456)

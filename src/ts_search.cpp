@@ -501,7 +501,7 @@ SearchResult spr_search(TreeState& tree, const DataSet& ds, int maxHits,
       }
     }
 
-    if (ts::check_interrupt()) break;
+    if (ts::check_interrupt() || (check_timeout && check_timeout())) break;
   }
 
   best_score = full_rescore(tree, ds);

@@ -11,6 +11,7 @@
 #include "ts_data.h"
 #include "ts_splits.h"
 #include "ts_collapsed.h"
+#include "ts_score_tie.h"
 #include <vector>
 #include <cstdint>
 #include <unordered_set>
@@ -30,7 +31,8 @@ struct SplitFrequencyTable {
 struct PoolEntry {
   TreeState tree;
   double score;
-  uint64_t split_hash;
+  uint64_t split_hash;     // hash of `splits`, the dedup key
+  uint64_t topology_hash;  // hash of the fully resolved, unrooted topology
   SplitSet splits;
 };
 
@@ -62,6 +64,8 @@ public:
   // Add with collapsed-topology dedup: two trees that collapse to the
   // same polytomy are treated as duplicates. Uses collapsed flags to
   // filter out zero-length-edge splits before hashing.
+  // The flags depend on where the tree is rooted, so one topology can yield
+  // different collapsed splits; its resolved splits are therefore checked too.
   bool add_collapsed(const TreeState& tree, double score,
                      const std::vector<uint8_t>& collapsed);
 
@@ -101,11 +105,14 @@ public:
   // Number of entries in the pool.
   int size() const { return static_cast<int>(entries_.size()); }
 
-  // Count entries at exactly the best score.
+  // Does `score` match the best score, allowing for rounding error?
+  bool at_best(double score) const { return score_within(score, best_score_); }
+
+  // Count entries at the best score.
   int count_at_best() const {
     int count = 0;
     for (const auto& e : entries_) {
-      if (e.score == best_score_) ++count;
+      if (at_best(e.score)) ++count;
     }
     return count;
   }
@@ -150,6 +157,15 @@ private:
   int consensus_unchanged_;
 
   bool is_duplicate(uint64_t hash, const SplitSet& ss) const;
+
+  // Is the fully resolved, unrooted topology of `tree` already held?
+  bool holds_topology(uint64_t topology_hash, const TreeState& tree) const;
+
+  // Could `tree` enter the pool, going by its score and forbidden clades?
+  bool admissible(const TreeState& tree, double score) const;
+
+  // Shared body of add() and add_collapsed(); `ss` is the dedup key.
+  bool insert(const TreeState& tree, double score, SplitSet&& ss);
 };
 
 } // namespace ts

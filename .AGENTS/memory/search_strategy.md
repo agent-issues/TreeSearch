@@ -15,7 +15,8 @@
 
 Steps 2–9 are wrapped in the `outerCycles` loop (default 1).
 
-Post-search: TBR plateau enumeration from all pool seeds to find MPTs.
+Post-search: TBR plateau enumeration from all pool seeds to find MPTs, then an
+exact SPR sweep of each optimal tree (`collect_equal_neighbours()`).
 
 ### Strategy presets (auto-selected by `NTip` and signal density)
 

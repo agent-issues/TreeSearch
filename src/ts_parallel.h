@@ -21,6 +21,7 @@
 #include "ts_constraint.h"
 #include "ts_resample.h"
 
+#include <functional>
 #include <mutex>
 #include <atomic>
 #include <vector>
@@ -86,9 +87,23 @@ public:
     return s;
   }
 
+  // Add the tree of a replicate that the deadline cut short.  It never ran to
+  // completion, so it is not an independent hit: a tie leaves the count alone,
+  // and a new best score has yet to be hit by any completed replicate.
+  void add_unfinished(const TreeState& tree, double score,
+                      const std::vector<uint8_t>& collapsed) {
+    std::lock_guard<std::mutex> lock(mu_);
+    const double best_before = pool_.best_score();
+    const int hits_before = pool_.hits_to_best();
+    pool_.add_collapsed(tree, score, collapsed);
+    pool_.set_hits_to_best(
+        pool_.best_score() < best_before ? 0 : hits_before);
+  }
+
   // Perform fuse round under lock. Caller provides thread-local ds/cd.
   void fuse_round(DataSet& ds, const DrivenParams& params,
-                  ConstraintData* cd);
+                  ConstraintData* cd,
+                  const std::function<bool()>& check_timeout);
 
   // Move contents into output pool (called after all threads joined)
   void extract_into(TreePool& out);
