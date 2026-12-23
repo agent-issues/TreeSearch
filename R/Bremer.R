@@ -55,17 +55,18 @@
 #'
 #' @examples
 #' data("inapplicable.phyData", package = "TreeSearch")
-#' dataset <- inapplicable.phyData[["Vinther2008"]]
+#' dataset <- inapplicable.phyData[["Sansom2010"]]
 #' \donttest{
 #' # `set.seed()` with `nThreads = 1` makes the heuristic search reproducible
 #' set.seed(0)
-#' trees <- MaximizeParsimony(dataset, maxReplicates = 8, nThreads = 1,
+#' trees <- MaximizeParsimony(dataset, maxReplicates = 4, nThreads = 1,
 #'                            verbosity = 0)
 #'
 #' # Fast, approximate decay index for the strict consensus topology,
 #' # from the suboptimal-tree pool.
 #' decay <- Bremer(trees, dataset, method = "pool", maxBremer = 4,
-#'                 maxSeconds = 20, nThreads = 1, verbosity = 1)
+#'                 maxReplicates = 8, maxSeconds = 1, nThreads = 1,
+#'                 verbosity = 0)
 #' decay
 #'
 #' # Annotate the reference tree
@@ -76,7 +77,7 @@
 #' # `method = "constraint"` is rigorous but may be slower.
 #' # Bounding each search with `maxSeconds` increases both speed, and the chance
 #' # of over-estimating support through missing a better score.
-#' slower <- Bremer(trees, dataset, maxReplicates = 8, maxSeconds = 2,
+#' slower <- Bremer(trees, dataset, maxReplicates = 4, maxSeconds = 1,
 #'                  verbosity = 0)
 #' TreeTools::LabelSplits(reference, slower, bg = "gold", adj = c(0, 1.5))
 #' }

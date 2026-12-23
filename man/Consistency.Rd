@@ -52,9 +52,9 @@ compared between datasets \insertCite{Speed2017}{TreeSearch}.
 }
 \details{
 The \strong{consistency "index"} \insertCite{Kluge1969}{TreeSearch} is defined as the
-number of steps observed in the most parsimonious mapping of a character
-to a tree, divided by the number of steps observed on the shortest possible
-tree for that character. A value of one indicates that a character's fit to
+number of steps observed on the shortest possible tree for a character,
+divided by the number of steps observed in the most parsimonious mapping of
+that character to a given tree. A value of one indicates that a character's fit to
 the tree is optimal.
 Note that as the possible values of the consistency index do not range from
 zero to one, it is not an index in the mathematical sense of the term.

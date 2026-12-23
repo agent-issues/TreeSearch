@@ -186,3 +186,90 @@ test_that("PlotCharacter.multi()", {
     PlotCharacter(trees, invq)
   })
 })
+
+test_that("PlotCharacter.multiPhylo() is independent of node numbering", {
+  tree <- ape::read.tree(text = "(((a, b), (c, d)), ((e, f), g));")
+  renumbered <- tree
+  renumbered[["edge"]][] <- c(1:7, 8, 11, 9, 10, 13, 12)[tree[["edge"]]]
+  attr(renumbered, "order") <- NULL
+  dat <- TreeTools::StringToPhyDat("0011222", tips = letters[1:7])
+  
+  expected <- PlotCharacter(tree, dat, plot = FALSE)
+  # Nodes 10 and 11 are the ancestors of (a, b) and (c, d)
+  expect_equal(unname(expected[10:11, ]),
+               rbind(c(TRUE, FALSE, FALSE), c(FALSE, TRUE, FALSE)))
+  expect_equal(PlotCharacter(c(tree, renumbered), dat, plot = FALSE), expected)
+  expect_equal(PlotCharacter(c(renumbered, tree), dat, plot = FALSE), expected)
+  expect_equal(PlotCharacter(c(renumbered, renumbered), dat, plot = FALSE),
+               expected)
+})
+
+test_that("PlotCharacter.multiPhylo() reconstructs on trees as displayed", {
+  # Inapplicable tokens make the reconstruction depend on the root position
+  tree <- ape::read.tree(text = "(a, (b, (c, (d, (e, (f, (g, h)))))));")
+  for (outgroup in list("e", "h", c("g", "h"), c("d", "e"))) {
+    Display <- function(tr) RootTree(tr, outgroup)
+    for (char in c("0011--11", "1--0-110", "00112233")) {
+      dat <- TreeTools::StringToPhyDat(char, tips = letters[1:8])
+      expect_equal(
+        PlotCharacter(c(tree, tree), dat, plot = FALSE, Display = Display),
+        PlotCharacter(Preorder(Display(tree)), dat, plot = FALSE)
+      )
+    }
+  }
+})
+
+test_that("PlotCharacter.multiPhylo() handles conflicting displayed roots", {
+  # (a, b) is a clade in only one tree, so Display() roots the trees differently
+  trees <- c(
+    ape::read.tree(text = "((c, (a, d)), (e, (g, (f, b))));"),
+    ape::read.tree(text = "((c, (a, d)), (e, (b, (f, g))));")
+  )
+  dat <- TreeTools::StringToPhyDat("0011111", tips = letters[1:7])
+  Display <- function(tr) RootTree(tr, c("a", "b"))
+  cons <- Display(TreeTools::Consensus(trees, p = 1))
+  recon <- PlotCharacter(trees, dat, plot = FALSE, Display = Display)
+  expect_equal(nrow(recon), 7 + cons[["Nnode"]])
+  expect_equal(unname(recon[1:7, "1"]), !TipLabels(cons) %in% c("a", "b"))
+  
+  # Display() may collapse nodes of the consensus
+  Collapse <- function(tr) TreeTools::CollapseNode(tr, 10)
+  expect_equal(nrow(PlotCharacter(trees, dat, plot = FALSE,
+                                  Display = Collapse)),
+               7 + TreeTools::Consensus(trees, p = 1)[["Nnode"]] - 1)
+  
+  expect_error(PlotCharacter(c(trees, TreeTools::StarTree(letters[1:7])), dat),
+               "bifurcating")
+})
+
+test_that("PlotCharacter() supports named tokenCol", {
+  tree <- ape::read.tree(text = "((a, b), ((c, d), (e, f)));")
+  dat <- TreeTools::StringToPhyDat("0011--", tips = letters[1:6])
+  levels <- attr(dat, "levels")
+  cols <- c("0" = "red", "1" = "blue", "-" = "grey")
+  
+  pdf(NULL)
+  on.exit(dev.off())
+  NodeCol <- function(tree, tokenCol) {
+    labelCol <- NULL
+    local_mocked_bindings(nodelabels = function(..., bg) {
+      labelCol <<- as.character(bg)
+    }, .package = "TreeSearch")
+    PlotCharacter(tree, dat, tokenCol = tokenCol)
+    labelCol
+  }
+  expected <- c("red", "red", "blue", "blue", "grey", "grey")
+  positional <- unname(cols[levels])
+  
+  expect_equal(NodeCol(tree, positional)[1:6], expected)
+  # Matched by name, whatever the sequence
+  expect_equal(NodeCol(tree, cols), NodeCol(tree, positional))
+  expect_equal(NodeCol(tree, rev(cols)), NodeCol(tree, positional))
+  expect_equal(NodeCol(c(tree, tree), cols), NodeCol(tree, positional))
+  # Unnamed tokens take default colour
+  expect_equal(NodeCol(tree, cols["0"])[1:6],
+               c("red", "red", NodeCol(tree, NULL)[3:6]))
+  # Names that are not tokens are ignored
+  expect_equal(NodeCol(tree, setNames(positional, c("x", "y", "z"))),
+               NodeCol(tree, positional))
+})

@@ -94,7 +94,9 @@ original state in \code{dataset}.}
 \item{plot}{Logical specifying whether to plot the output.}
 
 \item{tokenCol}{Palette specifying colours to associate with each token in
-turn, in the sequence listed in \code{attr(dataset, "levels")}.}
+turn, in the sequence listed in \code{attr(dataset, "levels")}.
+If elements are named after tokens, colours are matched by name instead;
+tokens that are not named take their default colour.}
 
 \item{ambigCol, ambigLty, inappCol, inappLty, plainLty}{Colours and line types
 to apply to ambiguous, inapplicable and applicable tokens.  See the \code{lty}
@@ -105,7 +107,9 @@ to apply to ambiguous, inapplicable and applicable tokens.  See the \code{lty}
 \item{unitEdge}{Logical: Should all edges be plotted with a unit length?}
 
 \item{Display}{Function that takes argument \code{tree} and returns a tree
-of class \code{phylo}, formatted as it will be plotted.}
+of class \code{phylo}, formatted as it will be plotted.
+If this changes the position of the root, characters are reconstructed on the
+tree with its new root.}
 
 \item{\dots}{Further arguments to pass to \code{plot.phylo()}.}
 }

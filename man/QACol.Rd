@@ -14,8 +14,8 @@ QALegend(
   where = c(0.1, 0.3, 0.1, 0.3),
   n = 5,
   Col = QACol,
-  xlab = "Amount →",
-  ylab = "Quality →",
+  xlab = expression(Amount \%->\% ""),
+  ylab = expression(Quality \%->\% ""),
   ...
 )
 }

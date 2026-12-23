@@ -520,6 +520,89 @@ test_that("ClusteringConcordance(return = 'char') Monte-Carlo handles ambiguity"
   expect_true(all(cc[finite] <= bare[finite] + 1e-8))
 })
 
+test_that("ClusteringConcordance() applies sampled chance correction", {
+  tree <- BalancedTree(8)
+  dat <- MatrixToPhyDat(matrix(
+    c(0, 0, 0, 0, 1, 1, 1, 1,
+      0, 0, 1, 1, 1, 1, 1, 1,
+      0, 1, 0, 1, 0, 1, 0, 1,
+      0, 0, 1, 1, 2, 2, "?", "?"), 8, dimnames = list(TipLabels(tree), NULL)))
+  CC <- function(...) ClusteringConcordance(tree, dat, ...)
+
+  set.seed(1)
+  # Previously identical to chanceCorrect = FALSE
+  sampled <- CC(chanceCorrect = 4000)
+  expect_equal(sampled, CC(chanceCorrect = TRUE), tolerance = 0.03)
+  expect_true(all(sampled < CC(chanceCorrect = FALSE)))
+
+  # Previously identical to chanceCorrect = TRUE
+  sampledAll <- CC(return = "all", chanceCorrect = 4000)
+  exactAll <- CC(return = "all", chanceCorrect = TRUE)
+  expect_false(identical(sampledAll, exactAll))
+  expect_equal(sampledAll["miRand", , ], exactAll["miRand", , ],
+               tolerance = 0.03)
+  expect_equal(is.na(sampledAll), is.na(exactAll))
+  unsampled <- setdiff(rownames(exactAll), c("normalized", "miRand"))
+  expect_equal(sampledAll[unsampled, , ], exactAll[unsampled, , ])
+
+  suppressWarnings({ # "not a useful measure"
+    expect_equal(CC(return = "tree", chanceCorrect = 4000),
+                 CC(return = "tree", chanceCorrect = TRUE), tolerance = 0.03)
+  })
+
+  # A single sample, split and character
+  tree4 <- BalancedTree(4)
+  dat4 <- MatrixToPhyDat(matrix(c(0, 0, 1, 1), 4,
+                                dimnames = list(TipLabels(tree4), NULL)))
+  expect_length(ClusteringConcordance(tree4, dat4, chanceCorrect = 1), 1)
+
+  # Documented: no analytic correction is available by character
+  expect_identical(CC(return = "char", chanceCorrect = TRUE),
+                   CC(return = "char", chanceCorrect = FALSE))
+  expect_false(isTRUE(all.equal(
+    as.numeric(CC(return = "char", chanceCorrect = 20)),
+    as.numeric(CC(return = "char", chanceCorrect = FALSE)))))
+})
+
+test_that("ClusteringConcordance() validates arguments", {
+  tree <- BalancedTree(6)
+  dat <- MatrixToPhyDat(matrix(c(0, 0, 1, 1, 0, 1,
+                                 0, 0, 0, 1, 1, 1), 6, 2,
+                               dimnames = list(TipLabels(tree), NULL)))
+  # Previously returned the "all" array
+  for (bad in list("egde", "", NA_character_, c("edge", "char"))) {
+    expect_error(ClusteringConcordance(tree, dat, return = bad),
+                 "`return` must .* match")
+  }
+  expect_equal(ClusteringConcordance(tree, dat, return = "Edge"),
+               ClusteringConcordance(tree, dat))
+  char <- ClusteringConcordance(tree, dat, return = "char")
+  expect_equal(ClusteringConcordance(tree, dat, return = "ch"), char)
+  expect_equal(ClusteringConcordance(tree, dat, return = "character"), char)
+
+  for (bad in list(0, -3, 2.5, NA, Inf, "x", c(1, 2), NULL)) {
+    expect_error(ClusteringConcordance(tree, dat, chanceCorrect = bad),
+                 "positive integer")
+  }
+})
+
+test_that("ClusteringConcordance() handles entirely ambiguous data", {
+  tree <- BalancedTree(8)
+  # Previously: "argument must be coercible to non-negative integer"
+  dat <- MatrixToPhyDat(matrix("?", 8, 2,
+                               dimnames = list(TipLabels(tree), NULL)))
+  for (correct in list(TRUE, FALSE, 5)) {
+    edge <- ClusteringConcordance(tree, dat, chanceCorrect = correct)
+    expect_equal(edge, setNames(rep(NA_real_, 5), names(as.Splits(tree))))
+    all <- ClusteringConcordance(tree, dat, "all", chanceCorrect = correct)
+    expect_equal(dim(all)[2:3], c(5, 2))
+    expect_true(all(is.na(all["normalized", , ])))
+    expect_true(all(all["n", , ] == 0))
+    char <- ClusteringConcordance(tree, dat, "char", chanceCorrect = correct)
+    expect_equal(is.na(as.numeric(char)), c(TRUE, TRUE))
+  }
+})
+
 test_that("ConcordantInformation() works", {
   data(congreveLamsdellMatrices)
   dat <- congreveLamsdellMatrices[[10]]

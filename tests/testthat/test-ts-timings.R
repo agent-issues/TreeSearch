@@ -28,7 +28,9 @@ test_that("driven search returns timings vector", {
   timings <- result$timings
 
   expected_names <- c("wagner_ms", "tbr_ms", "xss_ms", "rss_ms", "css_ms",
-                      "ratchet_ms", "drift_ms", "final_tbr_ms", "fuse_ms")
+                      "ratchet_ms", "drift_ms", "final_tbr_ms", "fuse_ms",
+                      "nni_ms", "nni_perturb_ms", "anneal_ms",
+                      "prune_reinsert_ms")
   expect_equal(sort(names(timings)), sort(expected_names))
   expect_true(is.numeric(timings))
 

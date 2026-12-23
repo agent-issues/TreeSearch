@@ -76,3 +76,50 @@ test_that("TaxonInfluence() normalizes Distance() matrix orientation", {
 
   expect_equal(unname(inf["dwMean", "a"]), 1815 / 333)
 })
+
+test_that("TaxonInfluence() weights identical trees equally", {
+  library("TreeTools", quietly = TRUE)
+  dataset <- MatrixToPhyDat(matrix(
+    c(0, 0, 1, 1, 1, 1,
+      0, 0, 0, 1, 1, 1,
+      0, 0, 0, 0, 1, 1), 6, 3, dimnames = list(paste0("t", 1:6), NULL)))
+  tree <- BalancedTree(6)
+  # Differ from `tree` once a leaf is removed; identical to one another
+  found <- PectinateTree(6)
+  searchResult <- function(n) {
+    function(dataset, ...) {
+      structure(rep(list(KeepTip(found, names(dataset))), n),
+                class = "multiPhylo")
+    }
+  }
+  Influence <- function(tree) {
+    TaxonInfluence(dataset, tree, verbosity = 0L)
+  }
+
+  testthat::local_mocked_bindings(
+    MaximizeParsimony = searchResult(1), .package = "TreeSearch"
+  )
+  single <- Influence(tree)
+  expect_true(any(single["dwMean", ] > 0))
+  expect_equal(Influence(c(tree, tree)), single)
+  expect_equal(Influence(list(tree, tree, tree)), single)
+  # Weights still reflect distance where trees differ
+  mixed <- Influence(c(tree, tree, found))
+  expect_false(anyNA(mixed))
+  expect_true(any(mixed["dwMean", ] != single["dwMean", ]))
+})
+
+test_that("TaxonInfluence() handles identical trees among search results", {
+  library("TreeTools", quietly = TRUE)
+  # Two rootings of one tree survive `unique()`, but are zero distance apart
+  rootings <- c(RootTree(BalancedTree(5), "t1"), RootTree(BalancedTree(5), "t5"))
+  expect_length(unique(rootings), 2)
+  testthat::local_mocked_bindings(
+    MaximizeParsimony = function(...) rootings, .package = "TreeSearch"
+  )
+  reference <- PectinateTree(paste0("t", c(1, 3, 5, 2, 4, 6)))
+  inf <- TaxonInfluence(list(t6 = 1), reference, verbosity = 0L)
+  expect_false(anyNA(inf))
+  expect_true(inf["min", ] > 0)
+  expect_equal(inf["dwMean", ], inf["max", ])
+})

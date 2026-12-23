@@ -31,7 +31,15 @@ for this matrix-free path, so that the conversion is not repeated
 for every tree \code{i}.
 \item A pre-computed \code{dist} object or square numeric matrix whose size
 matches \code{length(trees)}.
-}}
+}
+Values must be \emph{distances}: zero for identical trees, and larger for less
+similar trees.  A similarity would cause \code{WideSample()} to select trees
+that resemble one another.  \code{\link[TreeDist:NyeSimilarity]{TreeDist::NyeSimilarity()}} is therefore
+called with \code{similarity = FALSE}; any other function that does not return
+zero when comparing a tree with itself (such as \code{\link[TreeDist:MASTSize]{TreeDist::MASTSize()}}),
+or matrix whose diagonal is not zero, produces an error.
+A \code{dist} object has no diagonal, so similarities supplied in this form
+cannot be detected.}
 
 \item{effort}{Integer solver tier, or \code{NULL} (default) to choose
 automatically by \code{length(trees)}.  \code{1} = \code{FarFirst()} (fast, matrix-free),
