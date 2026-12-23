@@ -502,13 +502,13 @@
 # @details
 # Empirically calibrated on 15 neotrans matrices (61-86 tips) + 4
 # inapplicable.phyData datasets.  Key findings:
-#   - Datasets with few characters (< 100 patterns) have flat parsimony
+#   - Datasets with few characters (< 100) have flat parsimony
 #     landscapes where extra search adds zero score improvement (0/6 benefited).
-#   - Datasets with >= 100 patterns and >= 65 taxa have structured landscapes
+#   - Datasets with >= 100 characters and >= 65 taxa have structured landscapes
 #     where thorough search finds substantially better trees (7/9 benefited,
 #     median +14 steps, max +74 steps at 86 tips / 528 chars).
-#   - At 62 tips (Agnarsson2004, 242 patterns) thorough adds 0 steps; at 65
-#     tips (project3617, 361 patterns) it adds 14 steps.
+#   - At 62 tips (Agnarsson2004, 242 characters) thorough adds 0 steps; at 65
+#     tips (project3617, 361 characters) it adds 14 steps.
 # Merge a strategy preset into a (possibly user-customised) `SearchControl`.
 # Fields the user set explicitly are preserved; every other field takes the
 # preset's value.  A field counts as explicit if it was either
@@ -644,7 +644,7 @@
 # .effortLadder, so `effort = 0` reproduces the previous `strategy = "auto"`
 # choice exactly and the default stays size-aware.
 # @param nTip Integer number of taxa
-# @param nChar Integer number of character patterns (unique columns)
+# @param nChar Integer number of characters, i.e. the sum of the pattern weights
 .AutoRung <- function(nTip, nChar) {
   if (nTip <= 30L) return(1L)                       # sprint
   # Few characters -> flat landscape; thorough search is pointless
@@ -880,8 +880,9 @@
 #'
 #'   The automatic choice is made from dataset size and character count, since
 #'   those predict how much search a matrix repays: `sprint` for <=30 taxa;
-#'   `large` for >=120 taxa with >=100 character patterns; `thorough` for
-#'   65-119 taxa with >=100 character patterns; `default` otherwise.  Because
+#'   `large` for >=120 taxa with >=100 characters; `thorough` for
+#'   65-119 taxa with >=100 characters; `default` otherwise.  Characters that
+#'   share a pattern are each counted.  Because
 #'   `effort` is an offset rather than an absolute level, `effort = 0` gives a
 #'   30-taxon and a 300-taxon matrix quite different searches -- which is the
 #'   intent.

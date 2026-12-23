@@ -328,6 +328,12 @@
   controls: the zero point is moved to the value expected under a fixed-marginal
   null.  (The scaling to a maximum of 1 was never governed by this argument.)
 
+- `ClusteringConcordance()` returns different values from TreeSearch 1.x, which
+  divided mutual information by the joint entropy of the split and characters.
+  Values are now divided by the maximum mutual information possible, and by
+  default corrected for chance.  Neither setting of `chanceCorrect` restores the
+  earlier values, so results from the two versions should not be compared.
+
 - `QuartetConcordance()` now applies that chance correction by default
   (`chanceCorrect = TRUE`), matching `ClusteringConcordance()`.  Values may
   therefore be negative, denoting agreement below chance expectation; pass
@@ -984,6 +990,11 @@
 - `WhenFirstHit()`'s stage-name pattern is now anchored, so a tree or
   replicate name that merely contains a stage pattern (rather than matching
   it exactly) no longer produces a spurious, garbled stage label.
+
+- `MaximizeParsimony()` no longer names trees by the search stage that found
+  them, or returns a `firstHit` attribute, as the new search engine does not
+  record this.  `WhenFirstHit()` still reads trees saved by TreeSearch 1.x, but
+  returns new results unchanged.
 
 - `TaxonInfluence()`'s distance-weighted mean no longer assumes a fixed
   dimension ordering from a user-supplied `Distance` function; the returned

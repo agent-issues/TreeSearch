@@ -170,8 +170,9 @@ the automatic choice; \code{1} asks for one notch more, \code{-1} one notch less
 
 The automatic choice is made from dataset size and character count, since
 those predict how much search a matrix repays: \code{sprint} for <=30 taxa;
-\code{large} for >=120 taxa with >=100 character patterns; \code{thorough} for
-65-119 taxa with >=100 character patterns; \code{default} otherwise.  Because
+\code{large} for >=120 taxa with >=100 characters; \code{thorough} for
+65-119 taxa with >=100 characters; \code{default} otherwise.  Characters that
+share a pattern are each counted.  Because
 \code{effort} is an offset rather than an absolute level, \code{effort = 0} gives a
 30-taxon and a 300-taxon matrix quite different searches -- which is the
 intent.
