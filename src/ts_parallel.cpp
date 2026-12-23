@@ -126,10 +126,9 @@ void ThreadSafePool::fuse_round(DataSet& ds, const DrivenParams& params,
 
   if (fuse_pairwise) {
     const auto& entries = pool_.all();
-    const double bs = pool_.best_score();
     std::vector<int> recip;
     for (int ei = 0; ei < static_cast<int>(entries.size()); ++ei) {
-      if (entries[ei].score > bs) recip.push_back(ei);
+      if (!pool_.at_best(entries[ei].score)) recip.push_back(ei);
     }
     std::sort(recip.begin(), recip.end(),
               [&](int a, int b) { return entries[a].score > entries[b].score; });
@@ -161,7 +160,7 @@ void ThreadSafePool::fuse_round(DataSet& ds, const DrivenParams& params,
     pool_.add_collapsed(fused, fused_score, fused_collapsed);
   }
 
-  if (fused_ok && fused_score < best_before) {
+  if (fused_ok && score_improves(fused_score, best_before)) {
     pool_.set_hits_to_best(0);
   } else {
     pool_.set_hits_to_best(hits_before);
@@ -589,7 +588,7 @@ DrivenResult parallel_driven_search(
     if (params.perturb_stop_factor > 0 || params.stop_patience > 0) {
       int done = replicates_done.load(std::memory_order_relaxed);
       double cur_best = shared_pool.best_score();
-      if (cur_best < last_known_best) {
+      if (score_improves(cur_best, last_known_best)) {
         last_known_best = cur_best;
         reps_at_last_improvement = done;
       }

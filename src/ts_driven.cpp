@@ -990,12 +990,11 @@ DrivenResult driven_search(TreePool& pool, DataSet& ds,
       std::uniform_real_distribution<double> pr_draw(0.0, 1.0);
       if (pr_draw(bandit_rng) < pr_prob) {
         const auto& entries = pool.all();
-        const double pool_best = pool.best_score();
         // Collect indices of best-score entries, pick one uniformly.
         std::vector<int> best_idx;
         best_idx.reserve(entries.size());
         for (int ei = 0; ei < static_cast<int>(entries.size()); ++ei) {
-          if (entries[ei].score <= pool_best) best_idx.push_back(ei);
+          if (pool.at_best(entries[ei].score)) best_idx.push_back(ei);
         }
         if (!best_idx.empty()) {
           std::uniform_int_distribution<int> pick(
@@ -1121,7 +1120,7 @@ DrivenResult driven_search(TreePool& pool, DataSet& ds,
         result.replicates_completed >= params.consensus_constrain_min_reps &&
         pool.size() >= 3) {
       // Rebuild if pool changed score (meaning old constraints may be wrong)
-      if (pool.best_score() < auto_cd_best_score || !auto_cd.active) {
+      if (score_improves(pool.best_score(), auto_cd_best_score) || !auto_cd.active) {
         auto_cd.active = false;  // clear old constraints
         auto_cd_best_score = pool.best_score();
 
@@ -1203,7 +1202,7 @@ DrivenResult driven_search(TreePool& pool, DataSet& ds,
       // Add to pool with collapsed-topology dedup
       double prev_best = pool.best_score();
       pool.add_collapsed(rep_result.tree, rep_result.score, rep_collapsed);
-      score_improved = pool.best_score() < prev_best;
+      score_improved = score_improves(pool.best_score(), prev_best);
     }
     if (score_improved) {
       result.last_improved_rep = rep1;
@@ -1218,7 +1217,7 @@ DrivenResult driven_search(TreePool& pool, DataSet& ds,
     // bandit.  Together these two flags mean exactly `start_ptr == nullptr`;
     // any future warm-start source must be excluded here too.
     if (params.adaptive_start && !pr_reseeded && !user_started && rep_ok) {
-      bool hit_best = (rep_result.score <= pool.best_score());
+      bool hit_best = pool.at_best(rep_result.score);
       strategy_tracker.update(rep_strategy, hit_best);
     }
     // Decay is landscape staleness, not arm attribution: an improved best
@@ -1280,10 +1279,9 @@ DrivenResult driven_search(TreePool& pool, DataSet& ds,
         // append-order, not sorted — picking by index could re-select only
         // tied-best trees and reduce to best-only fuse).
         const auto& entries = pool.all();
-        const double bs = pool.best_score();
         std::vector<int> recip;
         for (int ei = 0; ei < static_cast<int>(entries.size()); ++ei) {
-          if (entries[ei].score > bs) recip.push_back(ei);
+          if (!pool.at_best(entries[ei].score)) recip.push_back(ei);
         }
         // Worst-scoring suboptimal recipients first (most headroom to improve).
         std::sort(recip.begin(), recip.end(),
@@ -1355,7 +1353,7 @@ DrivenResult driven_search(TreePool& pool, DataSet& ds,
         fused_added = pool.add_collapsed(fused, fused_score, fused_collapsed);
       }
 
-      if (fused_added && fused_score < best_before) {
+      if (fused_added && score_improves(fused_score, best_before)) {
         pool.set_hits_to_best(0);
         result.last_improved_rep = rep1;
         unsuccessful_reps = 0;  // fuse found a better score; reset perturb-stop counter
@@ -1524,7 +1522,7 @@ finish:
       int anchors_tried = 0;
       for (int ei = 0;
            ei < static_cast<int>(entries.size()) && anchors_tried < 3; ++ei) {
-        if (entries[ei].score > best_before) continue;  // best-score anchors
+        if (!pool.at_best(entries[ei].score)) continue;  // best-score anchors
         ++anchors_tried;
         TreeState cand = entries[ei].tree;
         tree_fuse(cand, ds, pool, fp, check_enum_timeout);
@@ -1546,7 +1544,7 @@ finish:
                 best_fused_score);
       }
 
-      if (have_fused && best_fused_score < best_before) {
+      if (have_fused && score_improves(best_fused_score, best_before)) {
         // Constraint repair, mirroring the in-loop fuse path.
         bool fused_ok = true;
         if (cd && cd->active) {
@@ -1566,7 +1564,7 @@ finish:
             }
           }
         }
-        if (fused_ok && best_fused_score < best_before) {
+        if (fused_ok && score_improves(best_fused_score, best_before)) {
           std::vector<uint8_t> fused_collapsed;
           compute_collapsed_flags(best_fused, ds, fused_collapsed);
           pool.add_collapsed(best_fused, best_fused_score, fused_collapsed);

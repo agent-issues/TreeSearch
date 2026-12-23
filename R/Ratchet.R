@@ -301,7 +301,7 @@ MultiRatchet <- function (tree, dataset, ratchHits = 10,
             stopAtScore = stopAtScore, ...)
   })
   scores <- vapply(trees, function (x) attr(x, "score"), double(1))
-  trees <- .UniqueExceptHits(trees[scores == min(scores)])
+  trees <- .UniqueExceptHits(trees[.AtBestScore(scores)])
   
   if (verbosity > 0L) {
     message("Found ", length(trees), " unique trees from ", nSearch,
