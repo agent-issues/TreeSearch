@@ -1389,15 +1389,15 @@ consensus_server <- function(id, r,
         # isolate(): respond to changes in the available tips, not to the user's
         # edits, lest an emptied box be refilled before a new root is chosen.
         currentInput <- isolate(input$outgroup)
-        newOutgroup <- intersect(isolate(r$outgroup), KeptTips())
-        if (length(newOutgroup) == 0) {
-          newOutgroup <- if (HaveData()) {
-            intersect(names(r$dataset), KeptTips())[1]
-          } else {
-            KeptTips()[1]
-          }
+        kept <- KeptTips()
+        newOutgroup <- intersect(isolate(r$outgroup), kept)
+        if (length(newOutgroup) == 0 && HaveData()) {
+          newOutgroup <- head(intersect(names(r$dataset), kept), 1)
         }
-
+        if (length(newOutgroup) == 0) {
+          # No data, or data and trees have no taxa in common
+          newOutgroup <- head(kept, 1)
+        }
         r$outgroup <- newOutgroup
         if (!identical(sort(newOutgroup), sort(currentInput))) {
           r$oldOutgroup <- if (is.null(currentInput)) {

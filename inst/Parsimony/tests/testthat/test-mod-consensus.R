@@ -573,3 +573,49 @@ test_that("Emptied and cleared boxes are heeded", {
     }
   )
 })
+
+test_that("Outgroup settles when data and trees share no taxa", {
+  skip_if_not_installed("Rogue")
+  trees <- ape::rmtree(5, 10)
+  trees <- lapply(trees, function(tr) {
+    tr$tip.label <- paste0("X", 1:10)
+    tr
+  })
+  class(trees) <- "multiPhylo"
+  tips <- trees[[1]]$tip.label
+
+  calls <- new.env()
+  calls$n <- 0L
+  args <- stub_cons_args(
+    r <- make_cons_state(),
+    AnyTrees = reactive(TRUE),
+    HaveData = reactive(TRUE),
+    tipLabels = reactive(tips)
+  )
+  args$log_fns$LogMsg <- function(...) {
+    if (identical(paste0(...), "UpdateOutgroupInput()")) {
+      calls$n <- calls$n + 1L
+      # Fail, rather than hang, if updates trigger themselves
+      if (calls$n > 50L) stop("UpdateOutgroupInput() is looping")
+    }
+  }
+  r$trees <- trees
+  r$treeHash <- "no-shared-taxa"
+  r$dataset <- setNames(as.list(1:10), paste0("t", 1:10))
+  r$visibleConfigs <- "treePlotConfig"
+  r$keepNTips <- length(tips)
+
+  testServer(consensus_server, args = args, {
+    session$setInputs(neverDrop = character(0), consP = 1, whichTree = 0L)
+    session$elapse(200)
+    expect_length(r$outgroup, 1)
+    expect_true(r$outgroup %in% tips)
+
+    # Selects a taxon from the dataset once one is available
+    r$outgroup <- NULL
+    r$dataset <- setNames(as.list(1:2), c("t1", "X7"))
+    session$flushReact()
+    expect_equal(r$outgroup, "X7")
+  })
+  expect_gt(calls$n, 0L)
+})

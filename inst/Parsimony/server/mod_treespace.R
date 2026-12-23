@@ -271,9 +271,13 @@ treespace_server <- function(id, r, clusterings, silThreshold, scores,
                    warning = function(e) {
                      nDim <- as.integer(substr(e$message, 6, 7))
                      updateSliderInput(inputId = "spaceDim",
-                                       value = min(nDim, input$spaceDim),
-                                       max = nDim)
+                                       value = max(1L, min(nDim, input$spaceDim)),
+                                       max = max(1L, nDim))
                      message("Max dimensions available for mapping: ", nDim, ".")
+                     if (nDim < 1L) {
+                       # All trees are identical, so occupy a single point
+                       return(matrix(0, length(r$trees), 1L))
+                     }
                      cmdscale(distances(), k = nDim)
                    })
         )
@@ -284,7 +288,10 @@ treespace_server <- function(id, r, clusterings, silThreshold, scores,
 
     LogMapping <- function() {
       k <- dim(mapping())[2]
-      if (!is.null(k) && k > 0) {
+      if (!is.null(k) && k > 0 && !any(mapping() != 0)) {
+        LogCommentP("All trees are identical: plot at a single point")
+        LogCodeP("map <- matrix(0, length(trees), 1)")
+      } else if (!is.null(k) && k > 0) {
         LogCommentP(paste0(
           "Generate first ", k, " dimensions of tree space using PCoA"
         ))
@@ -450,6 +457,7 @@ treespace_server <- function(id, r, clusterings, silThreshold, scores,
         } else {
           LogCodeP("map[, 2] <- 0")
         }
+        LogCodeP("nDim <- 2 # Number of dimensions to plot")
         nDim <- 2L
         nPanels <- 1L
       } else {
