@@ -9,6 +9,13 @@
 - `MostContradictedFreq()` and `PresCont()` recognize a contradictory split
   however each tree is written or rooted.  Previously, occurrences of the same
   split could be tallied separately, overstating group support.
+- `PlotCharacter()` no longer shows reconstructions at the wrong nodes when
+  given multiple trees whose nodes are not numbered in preorder, or that are
+  given a new root by `Display`.  Characters are now reconstructed on each tree as
+  rooted for display, matching the behaviour for a single tree.
+
+- `PlotCharacter()` accepts a named `tokenCol`, matching colours to tokens by
+  name, instead of failing with an error.
 
 - `WideSample(effort = 1)` on tree sets too large for a distance matrix
   converts the trees to splits once, rather than once per selected tree,
