@@ -218,6 +218,9 @@
 
 - `EasyTrees()` shows split support on trees when no character is mapped.
 
+- `EasyTrees()` no longer misreads some NEXUS and TNT files as Newick trees when
+  they are given in the "Load trees" box and 'ape' 5.8-1 is installed.
+
 - `EasyTrees()` offers to install the 'zip' package, which its log and script
   downloads require, and supports several sessions at once when logging.
 

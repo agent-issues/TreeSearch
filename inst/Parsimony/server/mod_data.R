@@ -104,6 +104,27 @@ NexusNTax <- function(filepath) {
   }
 }
 
+# Read trees from a Newick file; stop if it holds something else.
+# From ape 5.8, read.tree() no longer fails on Nexus, TNT and data files, but
+# returns a meaningless "tree" for each semicolon.
+ReadNewick <- function(filepath) {
+  lines <- suppressWarnings(readLines(filepath, warn = FALSE))
+  if (any(grepl("^\\s*(#NEXUS|TREAD|XREAD)\\b", lines, ignore.case = TRUE,
+                useBytes = TRUE))) {
+    stop("Not a Newick file")
+  }
+  trees <- read.tree(filepath)
+  if (inherits(trees, "phylo")) {
+    nTip <- length(trees$tip.label)
+  } else {
+    nTip <- lengths(lapply(trees, `[[`, "tip.label"))
+  }
+  if (any(nTip < 2)) {
+    stop("Not a Newick file")
+  }
+  trees
+}
+
 #' @param id Module namespace id.
 #' @param r AppState reactiveValues.
 #' @param parent_session The top-level Shiny session (for cross-module
@@ -634,7 +655,7 @@ data_server <- function(id, r, parent_session, callbacks, log_fns) {
       newTrees <- tryCatch({
         r$readTreeFile <- "read.tree(treeFile)"
         LogMsg("Trying read.tree()")
-        read.tree(tmpFile)
+        ReadNewick(tmpFile)
       },
       error = function(x) tryCatch({
         r$readTreeFile <- "read.nexus(treeFile)"

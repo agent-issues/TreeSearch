@@ -596,8 +596,38 @@ test_that("Repeated taxa in Nexus files prompt a warning", {
   expect_length(upload_nexus(rows[-3], nTax = NULL)$warnings, 0)
 })
 
+test_that("ReadNewick() only reads Newick files", {
+  newick_file <- function(...) {
+    path <- tempfile(fileext = ".txt")
+    withr::defer(unlink(path), envir = parent.frame())
+    writeLines(c(...), path)
+    path
+  }
+  bal <- "(a,(b,(c,d)));"
+  expect_equal(ReadNewick(newick_file(bal)), ape::read.tree(text = bal))
+  expect_length(ReadNewick(newick_file("[&R] (a,(b,(c,d)));", bal)), 2)
+  expect_equal(names(ReadNewick(newick_file(paste("tr1", bal),
+                                            paste("tr2", bal)))),
+               c("tr1", "tr2"))
+
+  # read.tree() of ape 5.8-1 returns meaningless trees from each of these
+  expect_error(ReadNewick(newick_file("#NEXUS", "BEGIN TREES;",
+                                      paste("TREE a =", bal), "END;")),
+               "Not a Newick file")
+  expect_error(ReadNewick(newick_file("tread 'tree(s) from TNT'",
+                                      "(0 (1 (2 3 )))*", "(0 (2 (1 3 )));",
+                                      "proc-;")),
+               "Not a Newick file")
+  expect_error(ReadNewick(newick_file("xread", "4 2", "t1 01", "t2 00",
+                                      "t3 11", "t4 10", ";", "proc /;")),
+               "Not a Newick file")
+  expect_error(ReadNewick(newick_file("t1 01", "t2 00;")))
+})
+
 test_that("Data loaded through the tree box are logged and exported", {
-  nexFile <- tempfile(fileext = ".nex")
+  # Forward slashes, as this path is pasted into code below.  The app itself
+  # logs a file name with no directory.
+  nexFile <- gsub("\\", "/", tempfile(fileext = ".nex"), fixed = TRUE)
   on.exit(unlink(nexFile))
   writeLines(c("#NEXUS", "BEGIN DATA;", "DIMENSIONS NTAX=4 NCHAR=4;",
                "FORMAT DATATYPE=STANDARD MISSING=? GAP=-;", "MATRIX",
