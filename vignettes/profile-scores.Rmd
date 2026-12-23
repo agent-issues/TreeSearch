@@ -271,7 +271,13 @@ Profile parsimony in "TreeSearch" supports characters with up to five
 informative states (i.e. states present in more than one taxon).
 Characters with two informative states use the exact formula of
 Carter _et al._ [-@Carter1990]; characters with three to five states use the
-recursive algorithm of Maddison & Slatkin [-@Maddison1991].
+recursive algorithm of Maddison & Slatkin [-@Maddison1991] where this is
+feasible.
+Where it is not -- roughly, beyond 27 leaves for three states, 13 for four, and
+nine for five -- the profile is approximated by scoring a fixed sample of random
+trees.
+The same character always receives the same profile, so scores can be compared
+between analyses, but approximated profiles contain some sampling error.
 Characters with more than five informative states are reduced to their five
 most frequent states (with a warning).
 Inapplicable tokens are treated as ambiguous, and partial ambiguity

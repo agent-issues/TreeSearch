@@ -63,6 +63,7 @@ TreeLength.phylo <- function(tree, dataset, concavity = Inf,
                               xpiwe_max_f = 5,
                               hierarchy = NULL, inapplicable = "bgs",
                               hsj_alpha = 1.0) {
+  concavity <- .NormalizeConcavity(concavity)
   tipLabels <- tree[["tip.label"]]
   
   if (!TreeIsRooted(tree)) {
@@ -85,7 +86,7 @@ TreeLength.phylo <- function(tree, dataset, concavity = Inf,
   }
 
   if (nTip < length(dataset)) {
-    dataset <- .Recompress(dataset[tree[["tip.label"]]])
+    dataset <- .KeepTaxa(dataset, tree[["tip.label"]])
   }
 
   # --- Validate inapplicable-handling parameters ---
@@ -94,7 +95,7 @@ TreeLength.phylo <- function(tree, dataset, concavity = Inf,
   inapplicable <- match.arg(inapplicable, c("bgs", "hsj", "xform", "missing"))
   if (inapplicable == "missing") {
     # Gaps as missing data: recode, then score with the standard Fitch engine.
-    # Placed after .Recompress() (whose round-trip would otherwise restore the
+    # Placed after .KeepTaxa() (whose round-trip would otherwise restore the
     # "-" level); PrepareDataIW() preserves the recode and profile parsimony
     # handles gaps itself.
     dataset <- .GapsAsMissing(dataset)
@@ -126,17 +127,15 @@ TreeLength.phylo <- function(tree, dataset, concavity = Inf,
   }
 
   if (is.finite(concavity)) {
-    if (concavity <= 0) {
-      stop("`concavity` must be positive (or Inf for equal weights, ",
-           "or \"profile\" for profile parsimony).")
-    }
     if (!("min.length" %fin% names(attributes(dataset)))) {
       dataset <- PrepareDataIW(dataset)
     }
     at <- attributes(dataset)
     nChar  <- at[["nr"]] # strictly, transformation series patterns
                     # these'll be upweighted later
-    weight <- at[["weight"]]
+    # Report on the same scale as the C++ scorer, which `TreeLength.list()` and
+    # `MaximizeParsimony()` use: see R/fractional-weights.R.
+    weight <- .ScaleWeight(at[["weight"]])
     steps <- CharacterLength(tree, dataset, compress = TRUE)
     minLength <- at[["min.length"]]
     homoplasies <- steps - minLength
@@ -180,10 +179,10 @@ TreeLength.phylo <- function(tree, dataset, concavity = Inf,
     contrast <- at$contrast
     tip_data <- matrix(unlist(dataset, use.names = FALSE),
                        nrow = length(dataset), byrow = TRUE)
-    adj_weight <- .NonHierarchyWeights(dataset, hierarchy)
+    weights <- .HierarchyWeights(dataset, hierarchy)
     ts_hsj_score(tree[["edge"]], contrast, tip_data,
-                 as.integer(adj_weight), at$levels,
-                 .HierarchyToBlocks(hierarchy),
+                 weights[["free"]], at$levels,
+                 .HierarchyToBlocks(hierarchy, weights[["block"]]),
                  as.double(hsj_alpha),
                  .BuildTipLabels(dataset),
                  .HSJAbsentState(dataset))
@@ -206,11 +205,11 @@ TreeLength.phylo <- function(tree, dataset, concavity = Inf,
     contrast <- at$contrast
     tip_data <- matrix(unlist(dataset, use.names = FALSE),
                        nrow = length(dataset), byrow = TRUE)
-    adj_weight <- as.integer(.NonHierarchyWeights(dataset, hierarchy))
+    weights <- .HierarchyWeights(dataset, hierarchy)
     recoded <- RecodeHierarchy(dataset, hierarchy)
-    xform <- .PrepareXformArgs(recoded, length(dataset))
+    xform <- .PrepareXformArgs(recoded, length(dataset), weights[["block"]])
     fitch_part <- ts_fitch_score(tree[["edge"]], contrast, tip_data,
-                                 adj_weight, at$levels)
+                                 weights[["free"]], at$levels)
     res <- ts_sankoff_test(tree[["edge"]], xform$n_states,
                            xform$cost_matrices, xform$tip_states,
                            xform$forced_root, xform$combo_grids,
@@ -253,6 +252,7 @@ TreeLength.list <- function(tree, dataset, concavity = Inf,
                             xpiwe_max_f = 5,
                             hierarchy = NULL, inapplicable = "bgs",
                             hsj_alpha = 1.0) {
+  concavity <- .NormalizeConcavity(concavity)
   iw <- is.finite(concavity)
   useProfile <- .UseProfile(concavity)
 
@@ -260,7 +260,7 @@ TreeLength.list <- function(tree, dataset, concavity = Inf,
   inapplicable <- tolower(inapplicable)
   if (inapplicable == "brazeau") inapplicable <- "bgs"
   inapplicable <- match.arg(inapplicable, c("bgs", "hsj", "xform", "missing"))
-  # Gaps as missing data: the recode is deferred to after any .Recompress()
+  # Gaps as missing data: the recode is deferred to after any .KeepTaxa()
   # round-trip below (which would otherwise restore the "-" level).
   useMissing <- inapplicable == "missing"
   if (useMissing) inapplicable <- "bgs"
@@ -288,10 +288,6 @@ TreeLength.list <- function(tree, dataset, concavity = Inf,
       hsj_alpha < 0 || hsj_alpha > 1) {
     stop("`hsj_alpha` must be a single number in [0, 1].")
   }
-  if (iw && concavity <= 0) {
-    stop("`concavity` must be positive (or Inf for equal weights, ",
-         "or \"profile\" for profile parsimony).")
-  }
 
   nTip <- NTip(tree)
   if (length(unique(nTip)) > 1L) {
@@ -299,7 +295,7 @@ TreeLength.list <- function(tree, dataset, concavity = Inf,
   }
   nTip <- nTip[1]
   if (nTip < length(dataset)) {
-    dataset <- .Recompress(dataset[TipLabels(tree[[1]])])
+    dataset <- .KeepTaxa(dataset, TipLabels(tree[[1]]))
   }
   if (useMissing) {
     dataset <- .GapsAsMissing(dataset)
@@ -361,22 +357,22 @@ TreeLength.list <- function(tree, dataset, concavity = Inf,
   obsCount <- if (useXpiwe) .ObsCount(dataset) else integer(0)
 
   if (useHSJ) {
-    adj_weight <- as.integer(.NonHierarchyWeights(dataset, hierarchy))
-    blocks <- .HierarchyToBlocks(hierarchy)
+    weights <- .HierarchyWeights(dataset, hierarchy)
+    blocks <- .HierarchyToBlocks(hierarchy, weights[["block"]])
     alpha <- as.double(hsj_alpha)
     tip_labels <- .BuildTipLabels(dataset)
     absent_state <- .HSJAbsentState(dataset)
     vapply(tree, function(tr) {
-      ts_hsj_score(tr[["edge"]], contrast, tip_data, adj_weight, levels,
+      ts_hsj_score(tr[["edge"]], contrast, tip_data, weights[["free"]], levels,
                    blocks, alpha, tip_labels, absent_state)
     }, double(1))
   } else if (useXform) {
-    adj_weight <- as.integer(.NonHierarchyWeights(dataset, hierarchy))
+    weights <- .HierarchyWeights(dataset, hierarchy)
     recoded <- RecodeHierarchy(dataset, hierarchy)
-    xform <- .PrepareXformArgs(recoded, length(dataset))
+    xform <- .PrepareXformArgs(recoded, length(dataset), weights[["block"]])
     vapply(tree, function(tr) {
       fitch_part <- ts_fitch_score(tr[["edge"]], contrast, tip_data,
-                                   adj_weight, levels)
+                                   weights[["free"]], levels)
       res <- ts_sankoff_test(tr[["edge"]], xform$n_states,
                              xform$cost_matrices, xform$tip_states,
                              xform$forced_root, xform$combo_grids,
@@ -409,9 +405,12 @@ TreeLength.NULL <- function(tree, dataset, concavity = Inf,
                             hierarchy = NULL, inapplicable = "bgs",
                             hsj_alpha = 1.0) NULL
 
-# Pack RecodeHierarchy() output into the format ts_sankoff_test() expects.
-.PrepareXformArgs <- function(recoded, n_tip) {
+# Pack RecodeHierarchy() output into the format ts_sankoff_test() expects,
+# multiplying the length of each block by its entry in `blockWeights`.
+.PrepareXformArgs <- function(recoded, n_tip,
+                              blockWeights = rep(1, length(chars))) {
   chars <- recoded$sankoff_chars
+  chars <- .WeightSankoffChars(chars, blockWeights)
   n_chars <- length(chars)
   n_states <- as.integer(vapply(chars, function(ch) ch$n_states, numeric(1)))
   forced_root <- as.integer(vapply(chars, function(ch) ch$forced_root_state, numeric(1)))
@@ -547,8 +546,10 @@ FastCharacterLength <- function(tree, dataset) {
   }
   tip_data <- matrix(unlist(dataset, use.names = FALSE),
                      nrow = length(dataset), byrow = TRUE)
+  # A character's length does not depend on its weight.  Use unit weights, as the
+  # C++ engine discards zero-weight patterns, and would report their length as 0.
   ts_char_steps(tree[["edge"]], at$contrast, tip_data,
-                .ScaleWeight(at$weight), at$levels)
+                rep.int(1L, ncol(tip_data)), at$levels)
 }
 
 #' Score a tree from prepared data

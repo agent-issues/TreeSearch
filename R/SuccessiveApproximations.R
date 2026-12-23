@@ -47,14 +47,11 @@ SuccessiveApproximations <- function (tree, dataset, outgroup = NULL, k = 3,
   }
 
   # Profile parsimony: prepare data
+  concavity <- .NormalizeConcavity(concavity)
   useProfile <- identical(concavity, "profile")
   if (useProfile) {
     dataset <- PrepareDataProfile(dataset)
     concavity <- Inf
-  }
-  if (is.finite(concavity) && concavity <= 0) {
-    stop("`concavity` must be positive (or Inf for equal weights, ",
-         "or \"profile\" for profile parsimony).")
   }
 
   nTip <- length(dataset)

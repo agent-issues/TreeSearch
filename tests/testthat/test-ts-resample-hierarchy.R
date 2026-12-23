@@ -43,7 +43,7 @@ test_that("HierarchicalResampleWeights returns correct structure", {
   set.seed(7421)
   result <- HRW(ds, h, bootstrap = FALSE, proportion = 2 / 3)
 
-  expect_named(result, c("nonHierarchyWeights", "blockCounts"))
+  expect_named(result, c("nonHierarchyWeights", "blockWeights", "blockCounts"))
   expect_length(result$nonHierarchyWeights, length(attr(ds, "weight")))
   expect_length(result$blockCounts, 2L)  # 2 top-level blocks
   expect_true(all(result$nonHierarchyWeights >= 0L))

@@ -149,6 +149,12 @@ test_that("A non-binary `startEdge` is refused on the main thread", {
   expect_error(Driven(.OddPolytomy()[["edge"]]), "binary")
   expect_error(Driven(.EvenPolytomy()[["edge"]]), "binary")
   expect_error(Driven(.EvenPolytomy()[["edge"]], nThreads = 2L), "binary")
+  # So is a binary tree with more or fewer tips than the dataset
+  for (nTip in c(7L, 9L)) {
+    wrongSize <- Preorder(PectinateTree(nTip))[["edge"]]
+    expect_error(Driven(wrongSize), "as many tips")
+    expect_error(Driven(wrongSize, nThreads = 2L), "as many tips")
+  }
   # A binary start must still be accepted, on both paths: a search has to have
   # run and scored something, which an empty `scores` would not show.
   for (nThreads in c(1L, 2L)) {
@@ -176,4 +182,19 @@ test_that("Binary trees are unaffected by the guard", {
                  score)
     expect_equal(TreeScore(RenumberTips(tr, names(dat)), pd), score)
   }
+})
+
+test_that("The kernel refuses a tree whose tip count differs from the dataset", {
+  # Tip i is scored as row i of the data: surplus tips were read from beyond the
+  # end of the data, and a smaller tree was scored against the wrong rows.
+  dat <- PrepareData(.EightTaxonData())
+  Score <- function(nTip) {
+    edge <- Preorder(PectinateTree(nTip))[["edge"]]
+    EdgeListScore(edge[, 1], edge[, 2], dat)
+  }
+  expect_gt(Score(8), 0)
+  expect_error(Score(9), "tips in tree (9) not equal to number of taxa",
+               fixed = TRUE)
+  expect_error(Score(16), "tips in tree (16) not equal", fixed = TRUE)
+  expect_error(Score(7), "tips in tree (7) not equal", fixed = TRUE)
 })

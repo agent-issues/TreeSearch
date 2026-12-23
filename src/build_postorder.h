@@ -1,3 +1,4 @@
+#include <stdint.h>
 #include <stdlib.h>
 #include <R.h>
 #include <Rinternals.h>
@@ -9,8 +10,11 @@
 #define wnew (w = 18000 * (w & 65535) + (w >> 16))
 #define random_int ((znew << 16) + wnew)
 
-/* Global static variables: */
-static unsigned long z = 362436069, w = 521288629;
+/* Global static variables.
+ * Exactly 32 bits wide: `unsigned long` is 64 bits on Linux and macOS but 32 on
+ * Windows, and random_int keeps the bits that `znew << 16` carries past the
+ * 32nd, so the same seed would build different trees on different platforms. */
+static uint32_t z = 362436069, w = 521288629;
 
 /* Reseed the MWC generator so that callers can make random-tree generation
  * reproducible under R's set.seed().  Without this the generator runs from a
@@ -20,8 +24,8 @@ static unsigned long z = 362436069, w = 521288629;
  * A zero z or w collapses the corresponding MWC stream to a fixed point, so
  * fall back to the original non-zero constants if a zero seed is supplied. */
 void seed_random_tree(unsigned long zs, unsigned long ws) {
-  z = zs ? zs : 362436069UL;
-  w = ws ? ws : 521288629UL;
+  z = (uint32_t)zs ? (uint32_t)zs : 362436069U;
+  w = (uint32_t)ws ? (uint32_t)ws : 521288629U;
 }
 
 void insert_tip_below (const int *new_tip,

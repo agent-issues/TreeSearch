@@ -9,7 +9,7 @@
 PrepareDataProfile(
   dataset,
   approx = "auto",
-  maxSeconds = 2,
+  maxSeconds = Inf,
   mcSamples = 100000L
 )
 
@@ -22,14 +22,17 @@ PrepareDataIW(dataset)
 amounts are computed for multi-state characters with many tips.
 \code{"auto"} (default) uses the exact Maddison & Slatkin calculation when
 feasible, falling back to a Monte Carlo approximation for large or
-complex characters.
+complex characters.  The choice depends only on the character, and the
+approximation is repeatable: see \code{\link[=StepInformation]{StepInformation()}}.
 \code{"mc"} always uses the Monte Carlo approximation;
-\code{"exact"} always uses the exact calculation regardless of the feasibility
-gate.}
+\code{"exact"} uses the exact calculation regardless of the feasibility
+gate, unless the character is too large for the solver's memory.}
 
 \item{maxSeconds}{Non-negative numeric giving the time budget, in seconds,
 allowed to the exact solver (under \code{"auto"} or \code{"exact"}) before falling
-back to the Monte Carlo approximation.}
+back to the Monte Carlo approximation.
+With a finite value, profiles -- and thus tree scores -- may depend on the
+speed of the computer.  The default, \code{Inf}, imposes no limit.}
 
 \item{mcSamples}{Integer specifying number of Monte Carlo samples for the MC
 approximation.}

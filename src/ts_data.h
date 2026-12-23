@@ -67,6 +67,9 @@ struct HierarchyBlock {
   // compared to this field or to DataSet::inapp_state (T-375/T-376: the two
   // index spaces were previously compared directly via `==`).
   int absent_state = -1;
+  // Multiplier applied to the block's score.  On the same scale as the integer
+  // pattern weights, so includes any scaling of fractional weights.
+  double weight = 1.0;
 };
 
 struct CharBlock {

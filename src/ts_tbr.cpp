@@ -129,9 +129,9 @@ static double full_rescore(TreeState& tree, const DataSet& ds) {
 // sum(nSec) over blocks (T-374; measured in
 // dev/plans/2026-07-29-t374b-xform-rooting-policy.md).  Callers under XFORM must
 // treat the score as rooting-relative.  HSJ used to belong in that list because
-// its alpha.d/m term was read off a directional pick; the secondary labelling is
-// now rooted canonically at tip 0 inside the kernel (ts_hsj.cpp), so HSJ scores
-// are a function of the unrooted topology.  Rebuilds postorder; does NOT refresh
+// its alpha.d/m term was read off a directional pick; the kernel (ts_hsj.cpp)
+// now returns the exact minimum over internal labellings, so HSJ scores are a
+// function of the unrooted topology.  Rebuilds postorder; does NOT refresh
 // Fitch state arrays, so the caller must full_rescore() afterwards.
 // Generalizes reroot_at_tip0() in ts_fuse.cpp to an arbitrary tip.
 // Declared in ts_tbr.h (used by the output-collapse kernel in ts_rcpp.cpp).

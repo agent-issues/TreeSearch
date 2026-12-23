@@ -121,7 +121,9 @@ hierarchy required.}
 \item{\code{"xform"}}{Step-matrix recoding approximating maximum homology
 via x-transformations
 \insertCite{Goloboff2021;textual}{TreeSearch}.  Requires a
-\code{hierarchy}.  \strong{Scores are rooting-sensitive}: the step matrix of
+\code{hierarchy}, in which the states of the secondary characters in each
+block form at most 1024 combinations (e.g. ten binary characters).
+\strong{Scores are rooting-sensitive}: the step matrix of
 this recoding is asymmetric -- gaining the controlling character costs one more
 than the number of secondaries it brings into existence, against 1 to
 lose it -- so a tree's length depends on where its root sits, whereas

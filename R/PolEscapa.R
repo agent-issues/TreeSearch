@@ -47,6 +47,7 @@ LengthAdded <- function(trees, char, concavity = Inf) {
   if (attr(char, "nr") > 1L) {
     stop("`char` must comprise a single character; try char[, 1]")
   }
+  concavity <- .NormalizeConcavity(concavity)
   rawCont <- attr(char, "contrast")
   zeroRows <- which(rowSums(rawCont) == 0)
   usedTokens <- unique(unlist(char, use.names = FALSE))

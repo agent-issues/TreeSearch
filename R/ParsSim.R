@@ -113,17 +113,8 @@ ParsSim <- function(tree,
   }
   missing_spec <- .pars_sim_validate_missing(missing)
 
+  concavity <- .NormalizeConcavity(concavity)
   use_profile <- identical(concavity, "profile")
-  if (!use_profile) {
-    # `Inf` is valid (equal weights); reject NaN, -Inf and finite non-positive
-    # values, which otherwise slip past the `is.finite()` test below and are
-    # silently treated as equal weights.
-    if (!is.numeric(concavity) || length(concavity) != 1L || is.nan(concavity) ||
-        identical(concavity, -Inf) || (is.finite(concavity) && concavity <= 0)) {
-      stop("`concavity` must be a positive number (or Inf for equal weights, ",
-           "or \"profile\" for profile parsimony)")
-    }
-  }
   use_iw <- !use_profile && is.finite(concavity)
 
   # --- Prepare tree ----------------------------------------------------------

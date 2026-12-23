@@ -1,4 +1,5 @@
 #include <Rcpp.h>
+#include <algorithm>
 #include <chrono>
 #include <climits>
 #include <cstdio>
@@ -51,6 +52,78 @@ void validate_tip_data_values(const int* tip_data_r, int n_tips,
       Rcpp::stop("`tip_data` values must be in [1, nrow(contrast)] (%d); "
                  "found %d", n_tokens, v);
     }
+  }
+}
+
+// Refuse weights that could overflow the kernels' step totals.  Equal-weights
+// scores, and the insertion costs that guide every search, are summed in `int`,
+// so an excessive total silently wraps to a wrong (often negative) score.
+//
+// Each character is bounded by a length that no tree can exceed, not by the
+// number of leaves, so that long alignments of mostly invariant characters are
+// not refused:
+// - Fitch: assigning any one state to every internal node costs one step per
+//   leaf that lacks that state.
+// - With inapplicable tokens: a step requires applicable leaves on both sides
+//   of a node, so there are fewer steps than applicable leaves.
+// Allow one further step for the cost of a candidate insertion.
+//
+// The limit is under INT_MAX / 2 because the ratchet can double a character's
+// weight; the remainder is slack for uneven bootstrap resampling.
+void validate_weight_total(const NumericMatrix& contrast,
+                           const IntegerMatrix& tip_data,
+                           const IntegerVector& weight,
+                           const CharacterVector& levels) {
+  constexpr double kMaxTotal = 1e9;
+  const int n_tips = tip_data.nrow();
+  const int n_patterns = tip_data.ncol();
+  const int n_tokens = contrast.nrow();
+  const int n_states = contrast.ncol();
+
+  // Almost every dataset passes this cheap, looser test.
+  double total_weight = 0;
+  for (int w : weight) if (w > 0) total_weight += w;
+  if (total_weight * n_tips <= kMaxTotal) return;
+
+  int inapp = -1;
+  for (int s = 0; s < n_states; ++s) {
+    if (levels[s] == "-") inapp = s;
+  }
+  std::vector<int> token_size(n_tokens, 0);
+  for (int t = 0; t < n_tokens; ++t) {
+    for (int s = 0; s < n_states; ++s) token_size[t] += contrast(t, s) > 0.5;
+  }
+
+  double total = 0;
+  std::vector<int> n_with(n_states);
+  for (int p = 0; p < n_patterns; ++p) {
+    if (weight[p] <= 0) continue;
+    std::fill(n_with.begin(), n_with.end(), 0);
+    int n_applicable = 0;
+    bool has_inapp = false;
+    for (int tip = 0; tip < n_tips; ++tip) {
+      const int token = tip_data(tip, p) - 1;
+      for (int s = 0; s < n_states; ++s) {
+        if (contrast(token, s) > 0.5) ++n_with[s];
+      }
+      const bool inapp_bit = inapp >= 0 && contrast(token, inapp) > 0.5;
+      if (token_size[token] > (inapp_bit ? 1 : 0)) ++n_applicable;
+      if (inapp_bit && token_size[token] < n_states) has_inapp = true;
+    }
+    const int max_steps = has_inapp ? n_applicable :
+        n_tips - *std::max_element(n_with.begin(), n_with.end());
+    if (max_steps > 0) {
+      total += static_cast<double>(weight[p]) * (max_steps + 1.0);
+    }
+  }
+  if (total > kMaxTotal) {
+    Rcpp::stop("Character weights are too large: tree scores could reach %.3g, "
+               "but must stay\n"
+               "  below 1e9 (about half of `.Machine$integer.max`).\n"
+               "  Divide `attr(dataset, \"weight\")` by a constant or, if "
+               "weights are fractional,\n"
+               "  reduce `options(\"TreeSearch.fractional.scale\")`.",
+               total);
   }
 }
 
@@ -125,7 +198,8 @@ ts::DataSet make_dataset(
     bool xpiwe = false,
     double xpiwe_r = 0.5,
     double xpiwe_max_f = 5.0,
-    IntegerVector obs_count = IntegerVector())
+    IntegerVector obs_count = IntegerVector(),
+    bool check_weight_total = true)
 {
   if (concavity < 0) concavity = HUGE_VAL;
   int n_tips = tip_data.nrow();
@@ -155,6 +229,9 @@ ts::DataSet make_dataset(
                "(%d)", static_cast<int>(obs_count.size()), n_patterns);
   }
   validate_tip_data_values(INTEGER(tip_data), n_tips, n_patterns, n_tokens);
+  if (check_weight_total) {
+    validate_weight_total(contrast, tip_data, weight, levels);
+  }
 
   std::vector<std::string> level_strs(n_states);
   std::vector<const char*> level_ptrs(n_states);
@@ -337,9 +414,14 @@ double ts_fitch_score(
     double xpiwe_max_f = 5.0,
     IntegerVector obs_count = IntegerVector())
 {
+  // Implied-weights and profile scores are summed in `double`, so are correct
+  // for any weights; only searches also rely on the `int` totals.
+  const bool equal_weights = (concavity < 0 || std::isinf(concavity)) &&
+      infoAmounts.isNull();
   ts::DataSet ds = make_dataset(contrast, tip_data, weight, levels,
                                 min_steps, concavity, infoAmounts,
-                                xpiwe, xpiwe_r, xpiwe_max_f, obs_count);
+                                xpiwe, xpiwe_r, xpiwe_max_f, obs_count,
+                                /* check_weight_total = */ equal_weights);
 
   ts::TreeState tree;
   tree.init_from_edge(
@@ -1712,7 +1794,7 @@ static void unpack_search_control(List ctrl, ts::DrivenParams& params) {
 
 // Unpack a runtimeConfig list into DrivenParams fields + return nThreads.
 // startEdge and progressCallback are handled separately (need special types).
-static int unpack_runtime(List rt, ts::DrivenParams& params) {
+static int unpack_runtime(List rt, ts::DrivenParams& params, int n_tips) {
   params.max_replicates = as<int>(rt["maxReplicates"]);
   params.target_hits    = as<int>(rt["targetHits"]);
   params.max_seconds    = as<double>(rt["maxSeconds"]);
@@ -1778,12 +1860,17 @@ static int unpack_runtime(List rt, ts::DrivenParams& params) {
           flat[i] = se(i, 0);
           flat[n_edge + i] = se(i, 1);
         }
-        // init_from_edge refuses a non-binary tree by throwing, but under
-        // nThreads > 1 it runs on a worker thread, where an uncaught throw
-        // terminates the session.  Reject here, on the main thread.
+        // init_from_edge refuses a non-binary tree, or one whose tips do not
+        // match the dataset, by throwing; but under nThreads > 1 it runs on a
+        // worker thread, where an uncaught throw terminates the session.
+        // Reject here, on the main thread.
         if (!ts::edge_list_is_binary(flat.data(), flat.data() + n_edge,
                                      n_edge)) {
           stop("Each `startEdge` matrix must describe a binary tree.");
+        }
+        if (n_edge / 2 + 1 != n_tips) {
+          stop("Each `startEdge` matrix must have as many tips (%d) as the "
+               "dataset has taxa (%d).", n_edge / 2 + 1, n_tips);
         }
         params.start_edges.push_back(std::move(flat));
       }
@@ -1901,6 +1988,9 @@ static void unpack_hsj(Nullable<List> hsjConfig, ts::DataSet& ds) {
       block.secondary_chars = as<std::vector<int>>(rb["secondaries"]);
       block.n_secondaries = static_cast<int>(block.secondary_chars.size());
       block.absent_state = hsjAbsentState;
+      if (rb.containsElementNamed("weight")) {
+        block.weight = as<double>(rb["weight"]);
+      }
       ds.hierarchy_blocks.push_back(block);
     }
     ds.hsj_alpha = as<double>(hc["hsjAlpha"]);
@@ -2017,8 +2107,9 @@ static void unpack_xform(Nullable<List> xformConfig,
       }
       int ns = ns_vec[ch];
       // Only needed to resolve state == -2 (present, secondaries partially
-      // unknown); combo_grid is n_present x n_sec, tip_sec_known is
-      // n_tip x n_sec (see RecodeHierarchy()).
+      // unknown); combo_grid is n_present x n_sec holding 1-based level
+      // indices, tip_sec_known is n_tip x n_sec holding a per-secondary bit
+      // mask of admissible levels, 0 = unconstrained (see RecodeHierarchy()).
       IntegerMatrix combo_grid = as<IntegerMatrix>(rc["combo_grid"]);
       IntegerMatrix tip_sec = as<IntegerMatrix>(rc["tip_sec_known"]);
       int n_sec = combo_grid.ncol();
@@ -2045,15 +2136,16 @@ static void unpack_xform(Nullable<List> xformConfig,
         if (state == -1) {
           for (int s = 0; s < ns; ++s) tip_ptr[s] = 0.0;
         } else if (state == -2) {
-          // Present, but one or more secondaries were unknown for this tip.
-          // Restrict admissible present-states to those consistent with the
-          // secondaries that WERE observed (T-379); previously this freed
+          // Present, but one or more secondaries were unresolved for this tip.
+          // Restrict admissible present-states to those consistent with what
+          // the secondaries WERE observed to be (T-379); previously this freed
           // every present state regardless of any known secondaries.
           for (int s = 1; s < ns; ++s) {
             bool admissible = true;
             for (int d = 0; d < n_sec; ++d) {
               int known = tip_sec(t, d);
-              if (known != 0 && combo_grid(s - 1, d) != known) {
+              if (known != 0 &&
+                  (known & (1 << (combo_grid(s - 1, d) - 1))) == 0) {
                 admissible = false;
                 break;
               }
@@ -2110,7 +2202,7 @@ List ts_driven_search(
   // Populate DrivenParams from searchControl + runtimeConfig
   ts::DrivenParams params;
   unpack_search_control(searchControl, params);
-  int nThreads = unpack_runtime(runtimeConfig, params);
+  int nThreads = unpack_runtime(runtimeConfig, params, n_tips);
 
   // T-373: total_words == 0 with HSJ/XFORM active (hierarchy_blocks /
   // sankoff_n_chars non-empty) means the Fitch blocks carried no signal but
@@ -2385,8 +2477,8 @@ List ts_collapse_pool(
     // rooting-invariant (T-374).  MaximizeParsimony() rescores the XFORM pool
     // at this same tip-0 rooting before reporting, so that the reported score
     // is the score of the tree returned (T-385).  HSJ needs no such rescore:
-    // since T-374 its secondary labelling is itself rooted canonically at tip 0
-    // inside the kernel, so its length does not depend on the rooting at all.
+    // its length is an exact minimum over internal labellings of a sum of
+    // symmetric costs, so it does not depend on the rooting at all.
     ts::reroot_at_tip(tree, 0);
     tree.reset_states(ds);
     ts::score_tree(tree, ds);
@@ -2533,6 +2625,7 @@ List ts_resample_search(
                "(%d)", static_cast<int>(obs_count.size()), n_patterns);
   }
   validate_tip_data_values(INTEGER(tip_data), n_tips, n_patterns, n_tokens);
+  validate_weight_total(contrast, tip_data, weight, levels);
 
   std::vector<std::string> level_strs(n_states);
   std::vector<const char*> level_ptrs(n_states);
@@ -2701,6 +2794,7 @@ List ts_parallel_resample(
                  total_chars);
     }
   }
+  validate_weight_total(contrast, tip_data, weight, levels);
 
   std::vector<std::string> level_strs(n_states);
   std::vector<const char*> level_ptrs(n_states);
@@ -2841,6 +2935,7 @@ List ts_successive_approx(
                "(%d)", static_cast<int>(obs_count.size()), n_patterns);
   }
   validate_tip_data_values(INTEGER(tip_data), n_tips, n_patterns, n_tokens);
+  validate_weight_total(contrast, tip_data, weight, levels);
 
   std::vector<std::string> level_strs(n_states);
   std::vector<const char*> level_ptrs(n_states);
@@ -3401,6 +3496,9 @@ double ts_hsj_score(
     block.secondary_chars = as<std::vector<int>>(rb["secondaries"]); // 0-based
     block.n_secondaries = static_cast<int>(block.secondary_chars.size());
     block.absent_state = absent_state;
+    if (rb.containsElementNamed("weight")) {
+      block.weight = as<double>(rb["weight"]);
+    }
     blocks.push_back(block);
   }
 
@@ -3514,10 +3612,11 @@ List ts_sankoff_test(
                tip_states_r.nrow(), n_tip, n_tip);
   }
 
-  // combo_grids_r[ch] (n_present x n_sec) and tip_sec_known_r[ch]
-  // (n_tip x n_sec) resolve state == -2 to the states consistent with
-  // whichever secondaries WERE observed (T-379); absent (NULL), -2 falls
-  // back to freeing every present state, as before.
+  // combo_grids_r[ch] (n_present x n_sec, 1-based level indices) and
+  // tip_sec_known_r[ch] (n_tip x n_sec, per-secondary bit mask of admissible
+  // levels, 0 = unconstrained) resolve state == -2 to the states consistent
+  // with what the secondaries WERE observed to be (T-379); absent (NULL), -2
+  // falls back to freeing every present state, as before.
   bool have_combo = combo_grids_r.isNotNull() && tip_sec_known_r.isNotNull();
   List combo_grids, tip_sec_knowns;
   if (have_combo) {
@@ -3548,7 +3647,8 @@ List ts_sankoff_test(
           bool admissible = true;
           for (int d = 0; d < n_sec; ++d) {
             int known = tip_sec(t, d);
-            if (known != 0 && combo_grid(s - 1, d) != known) {
+            if (known != 0 &&
+                (known & (1 << (combo_grid(s - 1, d) - 1))) == 0) {
               admissible = false;
               break;
             }

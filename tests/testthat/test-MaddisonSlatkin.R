@@ -211,9 +211,9 @@ test_that("An oversized exact recursion falls back rather than running away", {
 
   # sc = 52 is inside `.MS_SC_THRESHOLD[3]`, but on 75 tips the recursion is far
   # more work than the gate's split-count predicts.  `approx = "exact"` waives
-  # the gate -- and, importantly, does NOT waive the budget, which is the
-  # behaviour pinned here: an oversized recursion is stopped even when the
-  # caller has asked for exactness.
+  # the gate -- and, importantly, does NOT waive any budget the caller sets,
+  # which is the behaviour pinned here: an oversized recursion is stopped even
+  # when the caller has asked for exactness.
   #
   # Which guard stops it is not pinned.  Since the memo tables were sized to the
   # gate, the wall-clock budget is the one that fires in practice and the
@@ -223,7 +223,8 @@ test_that("An oversized exact recursion falls back rather than running away", {
   char <- rep(c("0", "1", "2"), c(60L, 12L, 3L))
   si <- NULL
   warningsSeen <- capture_warnings(
-    si <- StepInformation(char, approx = "exact", mcSamples = 1000L))
+    si <- StepInformation(char, approx = "exact", maxSeconds = 2,
+                          mcSamples = 1000L))
   expect_type(si, "double")
   expect_true(length(si) >= 1L && all(is.finite(si)))
   expect_match(paste(warningsSeen, collapse = "\n"), "exceeded")

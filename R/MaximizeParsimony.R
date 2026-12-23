@@ -222,7 +222,10 @@
     }
   }
 
-  consWeight <- attr(constraint, "weight")
+  # Constraints are enforced or not: any weights the user has set on the
+  # constraint's characters are ignored, whether or not subsetting (above)
+  # retains them.
+  consWeight <- tabulate(attr(constraint, "index"), attr(constraint, "nr"))
   consExpectedScore <- sum(
     MinimumLength(constraint, compress = TRUE) * consWeight
   )
@@ -822,7 +825,9 @@
 #'     \item{`"xform"`}{Step-matrix recoding approximating maximum homology
 #'       via x-transformations
 #'       \insertCite{Goloboff2021;textual}{TreeSearch}.  Requires a
-#'       `hierarchy`.  **Scores are rooting-sensitive**: the step matrix of
+#'       `hierarchy`, in which the states of the secondary characters in each
+#'       block form at most 1024 combinations (e.g. ten binary characters).
+#'       **Scores are rooting-sensitive**: the step matrix of
 #'       this recoding is asymmetric -- gaining the controlling character costs one more
 #'       than the number of secondaries it brings into existence, against 1 to
 #'       lose it -- so a tree's length depends on where its root sits, whereas
@@ -1197,6 +1202,10 @@ MaximizeParsimony <- function(
     stop("`dataset` cannot be NULL.")
   }
 
+  # Before anything reads `concavity`: the scoring signature and the automatic
+  # strategy choice below must see 10, not "10", and "profile", not "prof".
+  concavity <- .NormalizeConcavity(concavity)
+
   # Record whether the user explicitly supplied `maxReplicates` BEFORE any
   # reassignment: assigning to the formal (e.g. the strategy-scaled default
   # below) would immediately flip `missing()`, so this top-of-body capture is
@@ -1494,28 +1503,8 @@ MaximizeParsimony <- function(
     }
   }
 
-  # --- Normalize `concavity` ---
-  # Route the profile-mode test through the same lenient matcher used at the
-  # scoring entry points (`.UseProfile()`, called from tree_length.R and
-  # PolEscapa.R) so concavity = "Profile" or "prof" search in profile mode
-  # exactly as later re-scoring the result would.  Everything else must
-  # resolve to a valid positive number (or Inf) *here*: letting a bad string
-  # such as "10" reach as.double() unchecked would silently coerce to 10 while
-  # leaving IW's min_steps unpopulated downstream, so the C++ engine would run
-  # IW uncorrected for homoplasy with no error or warning (see min_steps in
-  # ts_data.cpp / ts_fitch.cpp).
-  useProfile <- !missing(concavity) && .UseProfile(concavity)
-  if (!useProfile) {
-    rawConcavity <- concavity
-    concavity <- suppressWarnings(as.numeric(concavity))
-    if (length(concavity) != 1L || is.na(concavity)) {
-      stop("`concavity` must be a single positive number, Inf (for equal ",
-           "weights), or \"profile\" (for profile parsimony); got ",
-           deparse(rawConcavity), ".")
-    }
-  }
-
   # --- Profile parsimony: prepare data ---
+  useProfile <- identical(concavity, "profile")
   if (useProfile) {
     profileApprox <- if (!is.null(dots[["profile_approx"]])) {
       dots[["profile_approx"]]
@@ -1573,10 +1562,6 @@ MaximizeParsimony <- function(
       hsj_alpha < 0 || hsj_alpha > 1) {
     stop("`hsj_alpha` must be a single number in [0, 1].")
   }
-  if (is.finite(concavity) && concavity <= 0) {
-    stop("`concavity` must be positive (or Inf for equal weights, ",
-         "or \"profile\" for profile parsimony).")
-  }
 
   # --- Starting tree(s) ---
   # `tree` may be a single `phylo` or a `multiPhylo` holding a whole pool of
@@ -1625,7 +1610,7 @@ MaximizeParsimony <- function(
   if (length(datOnly)) {
     warning("Dropping taxa in dataset but not on tree: ",
             paste0(datOnly, collapse = ", "))
-    dataset <- dataset[-match(datOnly, taxa)]
+    dataset <- .KeepTaxa(dataset, setdiff(taxa, datOnly))
   }
 
   # Normalize each start into the form the C++ engine expects.
@@ -1771,29 +1756,30 @@ MaximizeParsimony <- function(
   hsjArgs <- list()
   useHSJ <- !is.null(hierarchy) && identical(inapplicable, "hsj")
   if (useHSJ) {
-    hsjArgs$hierarchyBlocks <- .HierarchyToBlocks(hierarchy)
+    # Weight for Fitch scoring excludes hierarchy characters, whose weight is
+    # instead applied to their block
+    hierarchyWeights <- .HierarchyWeights(dataset, hierarchy)
+    weight <- hierarchyWeights[["free"]]
+    hsjArgs$hierarchyBlocks <- .HierarchyToBlocks(hierarchy,
+                                                  hierarchyWeights[["block"]])
     hsjArgs$hsjTipLabels <- .BuildTipLabels(dataset)
     hsjArgs$hsjAlpha <- as.double(hsj_alpha)
     # 0-based STATE (levels) index of the primary's "absent" state (depends on
     # level ordering, so computed from the data rather than hard-coded; the
     # C++ kernel translates tip token labels into this same index space).
     hsjArgs$hsjAbsentState <- .HSJAbsentState(dataset)
-
-    # Adjust weights: subtract hierarchy characters so Fitch scores non-hierarchy
-    adj_weight <- .NonHierarchyWeights(dataset, hierarchy)
-    weight <- as.integer(adj_weight)
   }
 
   # --- Xform: recode hierarchy into step-matrix characters ---
   xformArgs <- list()
   useXform <- !is.null(hierarchy) && identical(inapplicable, "xform")
   if (useXform) {
+    # As for HSJ, hierarchy characters' weight is applied to their block
+    hierarchyWeights <- .HierarchyWeights(dataset, hierarchy)
+    weight <- hierarchyWeights[["free"]]
     recoded <- RecodeHierarchy(dataset, hierarchy)
-    xformArgs$xformChars <- recoded$sankoff_chars
-
-    # Adjust weights: subtract hierarchy characters so Fitch scores non-hierarchy
-    adj_weight <- .NonHierarchyWeights(dataset, hierarchy)
-    weight <- as.integer(adj_weight)
+    xformArgs$xformChars <- .WeightSankoffChars(recoded$sankoff_chars,
+                                                hierarchyWeights[["block"]])
   }
 
   # --- IW: compute minimum step counts per character ---
@@ -1876,8 +1862,8 @@ MaximizeParsimony <- function(
     # tip 0 (so root-adjacent edges are trivial -> rooting-invariant *contraction*;
     # note the LENGTH is not rooting-invariant under XFORM, T-374, which is why
     # the XFORM pool is rescored at this rooting below.  HSJ needs no rescore:
-    # since T-374 its secondary labelling is rooted canonically inside the
-    # kernel, so its length is a function of the unrooted topology),
+    # its length is an exact minimum of a sum of symmetric costs, and hence a
+    # function of the unrooted topology),
     # flags aggressive (min-length-0) internal edges in the *search's* scoring
     # mode, contracts them, and deduplicates on the collapsed topology.
     #
@@ -1983,24 +1969,24 @@ MaximizeParsimony <- function(
   # Doing it affordably needs an all-rootings up-down DP, which is its own piece
   # of work (Option 4), not a line in a reporting fix.
   # See dev/plans/2026-07-29-t374b-xform-rooting-policy.md (Option 3).
+  #
+  # Where every block has zero weight, no step matrix contributes to the score,
+  # so `best_score` does not depend on the rooting.  Nor can the trees be
+  # rescored, as the collapse above may then have contracted some of their edges.
   bestScore <- result$best_score
-  if (useXform && length(outTrees) > 0L) {
-    canonicalScores <- TreeLength(
-      structure(outTrees, class = "multiPhylo"),
-      dataset, inapplicable = "xform", hierarchy = hierarchy
+  if (length(xformArgs$xformChars) > 0L && length(outTrees) > 0L) {
+    # The second argument is evaluated only if `outTrees` turns out not to be
+    # binary, so the ordinary path builds nothing extra.
+    bestScore <- .XformPoolScore(
+      outTrees,
+      lapply(resultTrees[result$scores == result$best_score],
+             function(edgeMat) {
+               tr <- treeTpl
+               tr[["edge"]] <- edgeMat
+               Renumber(tr)
+             }),
+      dataset, hierarchy, result$best_score
     )
-    bestScore <- min(canonicalScores)
-    if (diff(range(canonicalScores)) > sqrt(.Machine$double.eps)) {
-      # Pool membership is chosen on search-time scores taken at differing
-      # rootings (`result$scores` above), so trees held to be equally
-      # parsimonious can differ once scored at one rooting.  Not silently
-      # averaged away: this is the open residue of T-374, and staying quiet about
-      # it is what let the reporting gap survive this long.
-      warning("Returned trees do not share a length at a common rooting (",
-              paste(signif(range(canonicalScores), 8), collapse = " to "),
-              "); reporting the smallest.  The x-transformation's score is ",
-              "rooting-dependent -- see ?MaximizeParsimony.")
-    }
   }
 
   # --- Output ---
@@ -2098,6 +2084,83 @@ MaximizeParsimony <- function(
   paste0(weight, ", inapplicable = \"", sig[["inapplicable"]], "\"")
 }
 
+# Reduce a returned pool's canonical-rooting lengths to the single score
+# `MaximizeParsimony()` reports under `inapplicable = "xform"`, falling back to
+# `fallback` (the search's own best score) where the pool cannot supply one.
+#
+# `collapse = TRUE` contracts unsupported branches, and `TreeLength()` scores
+# the topology it is given -- the length of a polytomy is that of its best
+# resolution, which the Sankoff kernel does not compute, so a contracted pool
+# reports a number that is too small (T-401).  Nothing but the HSJ/XFORM no-op
+# in `compute_collapsed_flags_aggressive()` currently keeps `outTrees` binary,
+# and this must not depend on that staying in place: score instead the binary
+# pool the trees were contracted from.  Kept separate from its caller because a
+# default search cannot reach that path, so this is the only place it can be
+# exercised.
+#
+# That substitution reports the length of a tree the user is not handed, which
+# is the discrepancy T-385 was filed for, so it warns.  Whoever lifts the
+# HSJ/XFORM no-op can retire the warning only by making the collapse itself
+# hierarchy-aware: the flags are decided over `ds.blocks[]`, the Fitch term
+# alone, so an XFORM-blind unblocking would contract branches that are not
+# zero-length under the Sankoff term and the two pools would genuinely differ.
+.XformPoolScore <- function(pool, binaryPool, dataset, hierarchy, fallback) {
+  nEdgeBinary <- 2L * length(dataset) - 2L
+  .Binary <- function(trees) {
+    vapply(trees, function(tr) dim(tr[["edge"]])[[1]], integer(1)) == nEdgeBinary
+  }
+  if (!all(.Binary(pool))) {
+    pool <- binaryPool[.Binary(binaryPool)]
+    warning("Returned trees contain polytomies, whose x-transformation length ",
+            "is that of their best resolution; reporting ",
+            if (length(pool) > 0L) {
+              paste0("the length of the binary trees they were contracted ",
+                     "from, which `TreeLength()` of a returned tree need not ",
+                     "reproduce.")
+            } else "the search's own score.",
+            call. = FALSE)
+  }
+  if (length(pool) == 0L) {
+    return(fallback)
+  }
+  .ReportXformScore(
+    TreeLength(structure(pool, class = "multiPhylo"), dataset,
+               inapplicable = "xform", hierarchy = hierarchy),
+    fallback)
+}
+
+# Reduce a pool's canonical-rooting lengths to the one number reported.
+# `fallback` covers a pool with no finite length: `diff(range(.))` is then
+# `NaN`, which `if` cannot branch on -- the abort a degenerate hierarchy block
+# used to produce (T-394).  A non-finite member is reported here and then
+# dropped, so it does not also raise the T-374 residue warning below; silence
+# there means "the finite lengths agree", not "the residue is fixed".
+.ReportXformScore <- function(canonicalScores, fallback) {
+  finite <- is.finite(canonicalScores)
+  if (!all(finite)) {
+    warning(sum(!finite), " of ", length(canonicalScores),
+            " returned trees have no ",
+            "finite x-transformation length; ",
+            if (any(finite)) "reporting the shortest of the rest."
+            else "reporting the search's own score.", call. = FALSE)
+  }
+  if (!any(finite)) {
+    return(fallback)
+  }
+  canonicalScores <- canonicalScores[finite]
+
+  if (diff(range(canonicalScores)) > sqrt(.Machine$double.eps)) {
+    # Pool membership is chosen on search-time scores taken at differing
+    # rootings (`result$scores` in the caller), so trees held to be equally
+    # parsimonious can differ once scored at one rooting.  Not silently averaged
+    # away: this is the open residue of T-374.
+    warning("Returned trees do not share a length at a common rooting (",
+            paste(signif(range(canonicalScores), 8), collapse = " to "),
+            "); reporting the smallest.  The x-transformation's score is ",
+            "rooting-dependent -- see ?MaximizeParsimony.", call. = FALSE)
+  }
+  min(canonicalScores)
+}
 
 #' Launch tree search graphical user interface
 #'
@@ -2130,4 +2193,29 @@ EasyTreesy <- EasyTrees
 
 .UseProfile <- function (concavity) {
   pmatch(tolower(concavity), "profile", -1L) == 1L
+}
+
+# Validate a user-supplied `concavity`, returning either the string "profile"
+# or a positive double (perhaps `Inf`).  Every exported function that takes
+# `concavity` must call this before testing `is.finite(concavity)`, which is
+# FALSE for "10", "profle" and NA, and so would silently select equal weights.
+.NormalizeConcavity <- function(concavity) {
+  k <- NA_real_
+  if (length(concavity) == 1L &&
+      (is.numeric(concavity) || is.character(concavity))) {
+    if (.UseProfile(concavity)) {
+      return("profile")
+    }
+    k <- suppressWarnings(as.double(concavity))
+  }
+  if (is.na(k)) {
+    stop("`concavity` must be a single positive number, Inf (for equal ",
+         "weights), or \"profile\" (for profile parsimony); got ",
+         deparse(concavity)[[1]], ".", call. = FALSE)
+  }
+  if (k <= 0) {
+    stop("`concavity` must be positive (or Inf for equal weights, ",
+         "or \"profile\" for profile parsimony).", call. = FALSE)
+  }
+  k
 }

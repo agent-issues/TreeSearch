@@ -59,6 +59,7 @@ AdditionTree <- function(dataset, concavity = Inf, constraint, sequence) {
   if (!inherits(dataset, "phyDat")) {
     stop("`dataset` must be a `phyDat` object")
   }
+  concavity <- .NormalizeConcavity(concavity)
   taxa <- names(dataset)
   nTaxa <- length(taxa)
 
@@ -100,7 +101,7 @@ AdditionTree <- function(dataset, concavity = Inf, constraint, sequence) {
   addition_order <- match(sequence, taxa)
 
   # Profile parsimony: simplify data and extract info_amounts
-  useProfile <- !missing(concavity) && identical(concavity, "profile")
+  useProfile <- identical(concavity, "profile")
   profileArgs <- list()
   if (useProfile) {
     dataset <- PrepareDataProfile(dataset)
@@ -109,16 +110,6 @@ AdditionTree <- function(dataset, concavity = Inf, constraint, sequence) {
       profileArgs$infoAmounts <- infoAmounts
     }
     concavity <- Inf
-  }
-  # NaN/NA slip past `is.finite() && <= 0` and would reach the kernel as a
-  # non-finite double, silently selecting equal weights; reject them explicitly.
-  if (!is.numeric(concavity) || length(concavity) != 1L || is.na(concavity)) {
-    stop("`concavity` must be a single number (or Inf for equal weights, ",
-         "or \"profile\" for profile parsimony).")
-  }
-  if (is.finite(concavity) && concavity <= 0) {
-    stop("`concavity` must be positive (or Inf for equal weights, ",
-         "or \"profile\" for profile parsimony).")
   }
 
   # Extract data matrices
@@ -192,4 +183,42 @@ AdditionTree <- function(dataset, concavity = Inf, constraint, sequence) {
 
 .Recompress <- function(dataset) {
   TreeTools::MatrixToPhyDat(TreeTools::PhyDatToMatrix(dataset))
+}
+
+# Subset `dataset` to `taxa`, retaining character weights.
+#
+# Dropping taxa can cause distinct patterns to coincide, so patterns must be
+# recompressed.  TreeTools <= 2.5.0 resets every character's weight to 1 when
+# subsetting a `phyDat`, and `.Recompress()` always does, so carry the weights
+# across here, character by character.  Characters keep their order.
+#
+# A `phyDat` records only the total weight of each pattern; characters that
+# share a pattern receive equal shares, which sum to the original total.
+.KeepTaxa <- function(dataset, taxa) {
+  ret <- .Recompress(dataset[taxa])
+  weight <- attr(dataset, "weight")
+  oldIndex <- attr(dataset, "index")
+  newIndex <- attr(ret, "index")
+  if (is.null(weight) || !length(newIndex)) {
+    return(ret)
+  }
+
+  charWeight <- (weight / tabulate(oldIndex, length(weight)))[oldIndex]
+  newWeight <- as.numeric(tapply(
+    charWeight, factor(newIndex, seq_len(attr(ret, "nr"))), sum
+  ))
+  # Dividing then summing may leave whole weights marginally fractional, which
+  # would cause `.ScaleWeight()` to rescale the tree's length.
+  whole <- round(newWeight)
+  if (isTRUE(all(abs(newWeight - whole) < sqrt(.Machine[["double.eps"]])))) {
+    newWeight <- if (all(abs(whole) <= .Machine[["integer.max"]])) {
+      as.integer(whole)
+    } else {
+      whole
+    }
+  }
+  attr(ret, "weight") <- newWeight
+
+  # Return:
+  ret
 }

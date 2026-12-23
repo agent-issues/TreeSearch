@@ -10,7 +10,8 @@ CharacterHierarchy(...)
 \item{...}{Named arguments where each name is the index of a controlling
 character (coerced to integer) and each value is an integer vector of
 the character indices it controls.  Use nested \code{\link[=list]{list()}}s for deeper
-hierarchies (see Examples).}
+hierarchies (see Examples).  Nested hierarchies can be constructed, but are
+not yet supported by scoring and search functions, which will give an error.}
 }
 \value{
 An object of class \code{"CharacterHierarchy"}.
@@ -29,6 +30,16 @@ This hierarchy is required by the HSJ
 characters, and is passed to \code{\link[=MaximizeParsimony]{MaximizeParsimony()}} via the \code{hierarchy}
 argument.
 }
+\section{Character weights}{
+
+A controlling character and all the characters that depend on it (directly or
+indirectly) are scored as a single block, whose score is multiplied by the
+weight of its characters.  All characters in a block must therefore have the
+same weight in \code{attr(dataset, "weight")}; a weight of zero excludes the block.
+Where several characters share a pattern, the weight of that pattern is
+divided equally between them.
+}
+
 \examples{
 # Simple: character 1 controls characters 2-5
 h <- CharacterHierarchy("1" = 2:5)

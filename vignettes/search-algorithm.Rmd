@@ -80,6 +80,11 @@ The HSJ and x-transformation methods require a character hierarchy
 specification via the `CharacterHierarchy` class;
 see `vignette("inapplicable")` for details.
 
+Each hierarchy block is scored as a unit, and its score is multiplied by the
+weight that its characters share; weights may not differ within a block.
+When resampling, a block or an ordinary character that is sampled retains its
+weight.
+
 HSJ scoring correctly identifies the controlling primary's absence,
 presence, and any partial ambiguity (e.g. `?`), regardless of the arbitrary
 internal order in which a dataset's observed character-state tokens happen
@@ -89,7 +94,9 @@ match, the order of the character states themselves.
 An HSJ score is a property of the unrooted tree.
 The criterion sums a symmetric dissimilarity over the branches and
 minimizes over the labellings of the internal nodes, so where the tree is
-rooted cannot affect it; a score reported by `MaximizeParsimony()` is
+rooted, or the order in which taxa are listed, cannot affect it.
+Primary and secondary characters are labelled jointly, so the minimum is exact.
+A score reported by `MaximizeParsimony()` is
 therefore reproduced exactly by `TreeLength()` of the tree returned.
 Secondary characters place no constraint on taxa whose controlling primary
 codes the structure absent, since there the secondary does not exist.
@@ -383,11 +390,17 @@ output stage has since canonicalized.
 canonical rooting -- the first taxon of the dataset -- before reporting, and
 `TreeLength()` canonicalizes identically, so a reported x-transformation score
 is the length of the tree in hand, and one topology has one length.
+Where `collapse = TRUE` has contracted a branch, the binary trees it was
+contracted from are scored instead, with a warning: the length of a contracted
+tree is the length of its best resolution rather than of the edge matrix as
+given, which the Sankoff kernel does not compute.
 This affects reporting only: the quantity the search optimizes is unchanged.
 
 Because pool membership is still decided on scores taken at differing rootings,
 the returned trees need not all share that canonical length;
 `MaximizeParsimony()` warns when they do not.
+It likewise warns, and falls back to the score the search itself compared,
+should a returned tree have no finite length at all.
 
 ### Zero-length edge skipping
 

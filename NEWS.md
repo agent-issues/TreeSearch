@@ -25,6 +25,18 @@
   polymorphisms.  Missing data was counted as inapplicable, inflating the
   maximum, and thus the retention index reported by `Consistency()`.
   Calculation is also faster, particularly for characters with many states.
+- Profile parsimony treats every fully ambiguous token as missing data. Where a
+  dataset contained more than one such token (e.g. `?` and `{01}` in binary
+  data), all but the first were counted as an additional character state,
+  inflating scores.
+
+- Profile parsimony respects character weights (`attr(dataset, "weight")`),
+  including zero and fractional weights, which `PrepareDataProfile()` previously
+  discarded.
+
+- `ConcordantInformation()` respects character weights, and no longer counts
+  ambiguous tokens such as `{01}` as character states when calculating the
+  amount of information `ignored`.
 - `PhylogeneticConcordance()` no longer fails where only one split of `tree`
   is relevant to a character, whether because the tree contains a single split
   or because leaves are coded as ambiguous.
@@ -44,6 +56,11 @@
 - The documentation of `MutualClusteringConcordance()` and
   `SharedPhylogeneticConcordance()` now states that they return a value for each
   split in `tree`, not for each character.
+- `TreeSearch()`, `Ratchet()` and `Jackknife()` now stop with an error if the
+  starting tree lacks some of the taxa in `dataset`.  Leaves were previously
+  scored against the wrong rows of the dataset, giving incorrect scores.
+  `EdgeListScore()` likewise requires a tree with as many leaves as `dataset`
+  has taxa; larger trees caused it to read beyond the end of the data.
 - `JackLabels()` no longer fails when `tree` contains a single split and
   iterations contain multiple trees, or when `jackTrees` is a single tree.
   An unrecognized `format` is now an error, rather than returning numbers.
@@ -52,12 +69,89 @@
   all trees in `tree` are identical.  Its documentation no longer states that
   `tree` is used as a starting tree; this has not been the case since searches
   moved from `Morphy()` to `MaximizeParsimony()`.
+- `StepInformation()` returns correct values for characters in which more than
+  32 tokens each occur more than once; steps were previously undercounted.
+  The internal function `mc_fitch_scores()` now reports an error if given
+  negative or missing counts, which could corrupt memory.
+- `TreeLength()` under implied weights no longer fails for a single tree when
+  a character has a weight of zero.  `CharacterLength()` now returns the length
+  of zero-weight characters, instead of reporting their length as zero, which
+  also gave them infinite consistency indices in `Consistency()`.
+
+- `TreeLength()` under implied weights now scores a single tree in units of
+  `steps * scale` when `attr(dataset, "weight")` contains fractional weights,
+  matching its score for a list of trees, and the score reported by
+  `MaximizeParsimony()`.
+
+- Character weights so large that tree scores could exceed the range of an
+  integer now produce an error, instead of a wrong and often negative score.
+- Character weights are now respected when a `hierarchy` is used
+  (`inapplicable = "hsj"` or `"xform"`) in `TreeLength()`,
+  `MaximizeParsimony()` and `Resample()`.  Previously, ordinary characters with
+  fractional weights were dropped from the score; characters in a hierarchy
+  block with weights above one were counted again as ordinary characters; and
+  blocks were scored as though they had unit weight, even where their weight was
+  zero.  A block now takes the weight shared by its characters; it is an error
+  for characters within a block to differ in weight.  As elsewhere, scores are in
+  units of `steps * scale` when weights are fractional.  Results are unchanged
+  where every character has a weight of one.
+
+- `CharacterHierarchy()` gives an error if a character is repeated within a block,
+  which silently changed scores, or if an index is not a whole number, which was
+  silently truncated.
+
+- Scoring with a nested `CharacterHierarchy()` now reports that nesting is not
+  yet supported, rather than that a character appears in multiple blocks.
+- `TreeLength()`, `MaximizeParsimony()` and `TaxonInfluence()` now respect
+  character weights (e.g. set using `TreeTools::Reweight()`) when taxa are
+  dropped from `dataset` to match a tree.  Previously, every character's weight
+  was silently reset to 1.
+- All functions that take `concavity` now check it in the same way.  Invalid
+  values such as `NA` or a misspelt `"profle"` produce an error; `TreeLength()`,
+  `PrepareData()` and others previously returned equal-weights results.
+  Numbers given as text (`"10"`) and abbreviations of `"profile"` are accepted
+  throughout.
 - `PlotCharacter()` accepts a named `tokenCol`, matching colours to tokens by
   name, instead of failing with an error.
 - `WideSample()` no longer selects similar trees when `dist` is a measure of
   similarity.  `TreeDist::NyeSimilarity()` is now used as a distance; other
   similarity functions, such as `TreeDist::MASTSize()`, and matrices whose
   diagonal is not zero, now produce an error.
+- `inapplicable = "xform"` now gives a clear error if the secondary characters in
+  a hierarchy block have more than 1024 combinations of states (ten binary
+  characters), instead of exhausting memory or taking many seconds to score each
+  tree.  Use `inapplicable = "hsj"` for larger blocks.  Preparing the step matrix
+  for blocks below this limit is around ten times faster.
+
+- `inapplicable = "xform"` no longer treats an ambiguity token as a state of its
+  own.  A hierarchy block took its secondary characters' states from the distinct
+  tokens observed in each column, so a polymorphic cell such as `{01}` was
+  admitted alongside `0` and `1` and sat one step from both rather than matching
+  either: a tree paid for a step that no resolution of the polymorphism requires.
+  Each such cell also multiplied the block's combination count -- four binary
+  secondary characters with one polymorphic cell apiece produced 82 states where
+  17 suffice, tripping the "large state space" warning and paying its quadratic
+  per-node cost -- and left the ordering of states at the mercy of the locale's
+  string collation.  States are now read from the dataset's contrast matrix, as
+  `inapplicable = "hsj"` already did.
+
+  **X-transformation lengths of data containing polymorphic or partly ambiguous
+  secondary characters will therefore change, and will not increase.**  A tree's
+  length is now the smallest that any resolution of its ambiguity attains, which
+  is what the criterion means by it.  Data coded only with unambiguous tokens,
+  `?` and `-` are unaffected by this change (though they may be affected by the
+  next).  A single secondary character may now take at most 31 states, and one
+  exceeding that is reported as an error rather than recoded incorrectly.
+
+- `inapplicable = "xform"` no longer returns an infinite length when a secondary
+  character has no observed state.  Scoring a tree drops any taxon the tree does
+  not bear, and dropping the only taxon at which a secondary character was
+  resolved left that character with an empty state space: no state was
+  admissible at any tip, so `TreeLength()` returned `Inf` without comment and
+  `MaximizeParsimony()` stopped with "missing value where TRUE/FALSE needed".
+  Such a character is now carried as a single unobserved state, contributing
+  nothing to any tree's length while still counting towards its block's gain
+  cost -- which the hierarchy fixes, not the taxa that happen to be sampled.
 
 - `WideSample(effort = 1)` on tree sets too large for a distance matrix
   converts the trees to splits once, rather than once per selected tree,
@@ -149,27 +243,37 @@
   a guard added to stop an unbounded probe loop -- but its reserved size was
   never matched to the feasibility gate that feeds it.  Measured against the
   worst character that gate admits, every one of them overflowed: a 3-state
-  character needs up to ~28,000 memo entries against the 4,096 reserved.
+  character needs up to ~7,000 memo entries against the 4,096 reserved.
   `StepInformation()` and `PrepareDataProfile(approx = "auto")` therefore fell
   back to the Monte Carlo approximation for essentially every multi-state
   character -- a documented mode, but not the one asked for.
 
-  The 2 s wall-clock budget is unchanged, and remains what caps the wait: a
-  character that cannot be solved within it still falls back to Monte Carlo.
-  Only the characters that fit inside that budget are affected.
-
   **Information amounts for those characters will therefore change**, from a
-  sampled estimate to the exact value.  Which characters those are depends on
-  how fast the machine is, since the budget is what decides; pass
-  `approx = "mc"` for the previous behaviour throughout.  Note that
-  `approx = "exact"` waives the feasibility gate but not the budget, so it too
-  can fall back on a slow machine.
+  sampled estimate to the exact value; pass `approx = "mc"` for the previous
+  behaviour throughout.
 
-  Under sanitizer builds the budget is scaled by the instrumentation's
-  slowdown.  Those builds run one to two orders of magnitude slower, so a 2 s
-  budget tripped on everything -- leaving the sanitizer inspecting the fallback
-  rather than the algorithm it was aimed at.  There is no responsiveness to
-  protect in a nightly memory check.
+- Profile parsimony scores no longer vary between calls. `MaximizeParsimony()`
+  could report a score that `TreeLength()` did not reproduce for the same trees,
+  because each call re-estimated the profiles of large multi-state characters
+  from new random trees. `StepInformation()` now uses the same random trees
+  whenever it meets the same character, on every platform, without touching R's
+  random number stream. `set.seed()` therefore no longer influences its result.
+
+  Whether a character is solved exactly or approximated now depends on
+  its size and number of states, not on whether the solver finishes within two
+  seconds. `maxSeconds` accordingly defaults to `Inf` in `StepInformation()` and
+  `PrepareDataProfile()`; setting a finite value restores a time limit, at the
+  cost of results that may differ between computers. `approx = "exact"` may
+  now take a minute or so per character, rather than approximating
+  after two seconds.
+
+- `StepInformation()` uses the exact probability of the minimum number of steps
+  when approximating a profile, as documented. Where at least ten random trees
+  exhibited the minimum, their frequency was used instead.
+
+- `StepInformation()` and `PrepareDataProfile()` support multi-state characters
+  with more than 152 informative leaves, which previously caused an error
+  ("too large to represent").
 
 - `constraint` now binds the trees `MaximizeParsimony()` returns, at three
   boundaries where it did not.  A starting tree supplied through `tree` was
@@ -282,20 +386,18 @@
   present be labelled "inapplicable", mismatching every secondary at once and
   charging that branch the full weight of the scaling parameter.  Secondaries
   are now unconstrained at tips whose primary may code the structure absent.
-  Second, the remaining ambiguity was resolved by a pass whose direction was a
-  property of the input rooting; that pass is now rooted canonically on the
-  first taxon, inside the scoring kernel, so the labelling depends only on the
-  unrooted topology.
+  Second, secondary characters were labelled before the primary was resolved,
+  by a pass whose direction was a property of the input rooting.  The two are
+  now resolved together, giving the exact minimum over all labellings of the
+  internal nodes.  Scores consequently depend neither on the rooting nor on the
+  order of taxa in the dataset.
 
   **HSJ scores on data with a mix of present and absent primaries may therefore
-  differ from previous versions.**  Most do not: across 180 simulated
-  tree--matrix pairs, 152 were unchanged, 27 fell (by up to 1) and one rose (by
-  0.25).  Falls are the removal of spurious inapplicable mismatches; a rise is
-  possible because a score is now taken at a fixed canonical rooting rather
-  than at whichever rooting the tree happened to arrive in, and that rooting
-  was sometimes the flattering one.  Scores are unchanged wherever every taxon
-  shares the controlling primary's presence, and Figure 1 of the paper still
-  scores 7 and 5.
+  differ from previous versions.**  They may also be lower than those given by
+  the algorithm printed in the paper, which fixes the secondary labels first
+  and so does not always attain the minimum.  Scores are unchanged
+  wherever every taxon shares the controlling primary's presence, and Figure 1
+  of the paper still scores 7 and 5.
 
   Unlike the x-transformation change above, this one alters what the search
   optimizes: the criterion is now a function of the unrooted tree, so
@@ -304,6 +406,12 @@
   length.  A secondary character is treated as unconstrained only at taxa whose
   controlling primary cannot code the structure present; where the primary is
   ambiguous but a secondary was observed, that observation still counts.
+
+- `inapplicable = "hsj"` no longer counts a secondary character coded `"-"` as
+  differing from its other states where the controlling primary is `"?"` or
+  `"1"`.  There, `"-"` is now equivalent to `"?"`, as it is under
+  `inapplicable = "xform"`; Hopkins & St John's own code likewise never counts
+  `"-"` as a mismatch.  Scores of data containing such codings may fall.
 
 - `inapplicable = "hsj"` scoring fixed an index-space confusion that could
   under- or over-count the controlling primary's gains and losses, and could

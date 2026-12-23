@@ -277,10 +277,163 @@ test_that("Monte Carlo step information is reproducible under set.seed()", {
   set.seed(7L); cc <- TreeSearch:::mc_fitch_scores(sc, 20000L)
   expect_false(identical(a, cc))
 
-  # The same property must hold one level up, through StepInformation()'s MC
-  # path (infeasible 3-state character forces approx = "mc").
+})
+
+test_that("Monte Carlo step information does not depend on R's RNG", {
+  # Regression: each call drew new random trees, so a character's profile -- and
+  # every profile parsimony score built on it -- changed between calls.
   char <- rep(c("0", "1", "2"), c(13, 13, 12))
-  set.seed(123L); s1 <- StepInformation(char, approx = "mc", mcSamples = 20000L)
-  set.seed(123L); s2 <- StepInformation(char, approx = "mc", mcSamples = 20000L)
-  expect_identical(s1, s2)
+  set.seed(1L)
+  s1 <- StepInformation(char, mcSamples = 5000L)
+  rngAfter <- .Random.seed
+  set.seed(1L)
+  expect_identical(rngAfter, .Random.seed) # User's stream not advanced
+  set.seed(2L)
+  expect_identical(StepInformation(char, mcSamples = 5000L), s1)
+  
+  # Only token frequencies matter, not labels or order
+  relabelled <- sample(rep(c("a", "b", "c"), c(12, 13, 13)))
+  expect_identical(StepInformation(relabelled, mcSamples = 5000L), s1)
+  
+  # Different characters meet different trees
+  expect_false(identical(
+    TreeSearch:::mc_fitch_scores(c(8L, 8L, 7L), 1000L, fixedSeed = TRUE),
+    TreeSearch:::mc_fitch_scores(c(8L, 7L, 8L), 1000L, fixedSeed = TRUE)))
+})
+
+test_that("Fixed-seed Monte Carlo sample is the same on every platform", {
+  # The generator's state was `unsigned long`: 64 bits on Linux and macOS, but
+  # 32 on Windows, so one seed gave different trees.
+  expect_equal(
+    TreeSearch:::mc_fitch_scores(c(13L, 13L, 12L), 12L, fixedSeed = TRUE),
+    c(16, 18, 17, 19, 20, 21, 20, 18, 16, 20, 14, 19)
+  )
+})
+
+test_that("Exact solver is selected by size, not by elapsed time", {
+  MaxDraws <- TreeSearch:::.MS_MAX_DRAWS
+  Draws <- TreeSearch:::.MSDraws
+  expect_equal(Draws(c(9, 9, 9)), 55 ^ 3)
+  expect_lte(Draws(c(9, 9, 9)), MaxDraws[[3]])
+  
+  # Skewed character on many tips: within split-count gate, but slow to solve.
+  # Formerly attempted, then abandoned with a warning after two seconds.
+  slow <- c(42L, 9L, 2L)
+  expect_lte(TreeSearch:::.MSSplitCount(slow), TreeSearch:::.MS_SC_THRESHOLD[[3]])
+  expect_gt(Draws(slow), MaxDraws[[3]])
+  char <- rep(c("0", "1", "2"), slow)
+  expect_silent(auto <- StepInformation(char, mcSamples = 1000L))
+  expect_identical(auto, StepInformation(char, approx = "mc", mcSamples = 1000L))
+  
+  # Characters that cannot fit in the solver's tables are not attempted
+  Overflows <- TreeSearch:::.MSOverflows
+  expect_false(Overflows(c(3, 3, 3, 3, 3)))
+  expect_true(Overflows(c(4, 4, 3, 3, 2)))
+  huge <- rep(as.character(1:5), 20)
+  expect_warning(exact <- StepInformation(huge, approx = "exact",
+                                          mcSamples = 1000L),
+                 "too large for exact")
+  expect_identical(exact, StepInformation(huge, mcSamples = 1000L))
+})
+
+test_that("Profile scores are reproducible between calls", {
+  set.seed(1L)
+  tokens <- matrix(sample(0:3, 120, TRUE), 60,
+                   dimnames = list(paste0("t", 1:60), NULL))
+  dat <- TreeTools::MatrixToPhyDat(tokens)
+  tree <- TreeTools::BalancedTree(names(dat))
+  score <- TreeLength(tree, dat, "profile")
+  expect_identical(TreeLength(tree, dat, "profile"), score)
+  expect_equal(TreeLength(c(tree, tree), dat, "profile"), c(score, score))
+  
+  result <- MaximizeParsimony(dat, concavity = "profile", maxReplicates = 1L,
+                              targetHits = 1L, verbosity = 0L, collapse = FALSE)
+  expect_equal(TreeLength(result[[1]], dat, "profile"), attr(result, "score"))
+})
+
+test_that("Multi-state characters with many tips do not overflow", {
+  # NUnrooted(n) cannot be represented once n > 152
+  for (split in list(rep(51L, 3), c(300L, 200L, 100L, 50L))) {
+    char <- rep(seq_along(split), split)
+    info <- StepInformation(char, mcSamples = 200L)
+    expect_true(all(is.finite(info)))
+    expect_true(all(diff(info) <= sqrt(.Machine[["double.eps"]])))
+    # Information at the minimum step count has a closed form
+    expect_equal(info[[1]],
+                 (TreeTools::LnUnrooted(sum(split)) -
+                    TreeTools::LnUnrootedMult(split)) / log(2))
+  }
+})
+
+test_that("mc_fitch_scores() rejects invalid counts", {
+  # Regression: a negative count shrank the tip buffer below the number of
+  # entries written to it, causing an out-of-bounds write.
+  expect_error(mc_fitch_scores(c(5L, -1L), 3L), "`state_counts`.*non-negative")
+  expect_error(mc_fitch_scores(c(-1L, 5L), 3L), "`state_counts`.*non-negative")
+  expect_error(mc_fitch_scores(c(5L, NA), 3L), "`state_counts`.*non-negative")
+  expect_error(mc_fitch_scores(rep(.Machine[["integer.max"]], 2), 3L),
+               "too many tips")
+  expect_error(mc_fitch_scores(c(5L, 1L), -1L), "`mcSamples`.*non-negative")
+  expect_error(mc_fitch_scores(c(5L, 1L), NA_integer_),
+               "`mcSamples`.*non-negative")
+})
+
+test_that("mc_fitch_scores() handles degenerate counts", {
+  expect_identical(mc_fitch_scores(integer(0), 3L), integer(3))
+  expect_identical(mc_fitch_scores(1L, 3L), integer(3))
+  expect_identical(mc_fitch_scores(c(0L, 5L), 3L), integer(3))
+  expect_identical(mc_fitch_scores(c(5L, 1L), 0L), integer(0))
+  expect_identical(mc_fitch_scores(c(1L, 1L), 3L), rep(1L, 3))
+
+  # States that do not occur have no effect
+  set.seed(1L); present <- mc_fitch_scores(c(6L, 4L), 50L)
+  set.seed(1L); absent <- mc_fitch_scores(c(6L, rep(0L, 70), 4L), 50L)
+  expect_identical(absent, present)
+})
+
+test_that("mc_fitch_scores() supports any number of states", {
+  # Regression: states beyond the 32nd shared a bit with earlier states.
+  # If each tip has a unique state, every tree requires k - 1 steps.
+  for (k in c(32L, 33L, 40L, 64L, 65L, 130L)) {
+    expect_identical(mc_fitch_scores(rep(1L, k), 5L), rep(k - 1L, 5))
+  }
+
+  # With two paired tokens and the rest unique, the minimum of k - 1 steps is
+  # attained only if the paths joining each pair do not meet, i.e. on the one
+  # in three trees whose induced quartet separates the pairs.
+  k <- 40L
+  set.seed(1L)
+  scores <- mc_fitch_scores(rep(1:2, c(k - 2L, 2L)), 20000L)
+  expect_setequal(scores, c(k - 1L, k))
+  expect_equal(mean(scores == k - 1L), 1 / 3, tolerance = 0.05)
+})
+
+test_that("StepInformation() handles more than 32 repeated tokens", {
+  k <- 40L
+  set.seed(1L)
+  info <- StepInformation(rep(seq_len(k), each = 2L), mcSamples = 5000L)
+  expect_true(all(is.finite(info)))
+  expect_true(all(diff(info) <= 0))
+  expect_equal(names(info)[1], as.character(k - 1L))
+  # Pairs seldom form cherries, so most need an additional step
+  expect_gt(info[["60"]], 1)
+})
+
+test_that("Monte Carlo profiles retain the exact minimum-step probability", {
+  # Regression: the simulated frequency replaced the exact value where at least
+  # ten random trees had the minimum number of steps
+  for (split in list(c(4, 2, 2, 2, 2), c(3, 2, 2), c(30, 3, 2, 2))) {
+    char <- rep(seq_along(split), split)
+    mc <- StepInformation(char, approx = "mc", mcSamples = 20000L)
+    expect_equal(mc[[1]],
+                 (TreeTools::LnUnrooted(sum(split)) -
+                    TreeTools::LnUnrootedMult(split)) / log(2))
+    # Probabilities sum to one: every tree has at most the maximum steps
+    expect_equal(mc[[length(mc)]], 0)
+    expect_true(all(diff(mc) <= 0))
+  }
+  mc <- StepInformation(rep(1:3, c(3, 2, 2)), approx = "mc")
+  exact <- StepInformation(rep(1:3, c(3, 2, 2)), approx = "exact")
+  # Approximation lists step counts that no tree requires, with no information
+  expect_equal(mc[names(exact)], exact, tolerance = 0.02)
 })
