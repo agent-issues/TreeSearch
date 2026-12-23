@@ -125,6 +125,9 @@ NULL
 #' This averages the fit of the best-matching split for each character.
 #' This is included for completeness, though it is not clear that this is a useful
 #' or meaningful measure.
+#'
+#' `ClusteringConcordance()` and `MutualClusteringConcordance()` return `NULL`,
+#' with a warning, if `tree` contains no resolved splits.
 #
 # I had previously considered calculating the entropy-weighted average of normalized
 # mutual information across all split-character pairs, where each pair contributes
@@ -154,6 +157,7 @@ ClusteringConcordance <- function(
   return = "edge",
   chanceCorrect = TRUE
 ) {
+  .CheckArgOrder(tree, dataset, "ClusteringConcordance(tree, dataset)")
   # Check inputs
   if (is.null(dataset)) {
     warning("Cannot calculate concordance without `dataset`.")
@@ -187,7 +191,12 @@ ClusteringConcordance <- function(
   # Prepare data
   # `tree` may carry tips absent from `dataset`; Subsplit restricts `splits` to the
   # shared taxa without renumbering nodes.
-  splits <- as.logical(Subsplit(as.Splits(tree), keep))
+  splits <- Subsplit(as.Splits(tree), keep)
+  if (length(splits) == 0L) {
+    warning("Cannot calculate concordance: `tree` contains no resolved splits.")
+    return(NULL)
+  }
+  splits <- as.logical(splits)
   # Recover each surviving split's original node number
   if (is.null(rownames(splits))) {
     fullRestricted <- as.logical(as.Splits(tree))[, TipLabels(tree) %in% keep,
@@ -562,6 +571,7 @@ ConcordanceTable <- function(tree, dataset, Col = QACol, largeClade = 0,
                              chanceCorrect = TRUE, plot = TRUE,
                              marginSize = 0L, paintSize = 0L,
                              palette = "default", ...) {
+  .CheckArgOrder(tree, dataset, "ConcordanceTable(tree, dataset)")
   cc <- ClusteringConcordance(tree, dataset, return = "all",
                               chanceCorrect = chanceCorrect)
   nodes <- seq_len(dim(cc)[[2]])
@@ -763,6 +773,7 @@ ConcordanceTable <- function(tree, dataset, Col = QACol, largeClade = 0,
 #' @importFrom TreeDist ClusteringEntropy MutualClusteringInfo
 #' @export
 MutualClusteringConcordance <- function(tree, dataset) {
+  .CheckArgOrder(tree, dataset, "MutualClusteringConcordance(tree, dataset)")
   if (is.null(dataset)) {
     warning("Cannot calculate concordance without `dataset`.")
     return(NULL)
@@ -770,6 +781,10 @@ MutualClusteringConcordance <- function(tree, dataset) {
 
   dataset <- dataset[MatchStrings(TipLabels(tree), names(dataset))]
   splits <- as.multiPhylo(as.Splits(tree))
+  if (length(splits) == 0L) {
+    warning("Cannot calculate concordance: `tree` contains no resolved splits.")
+    return(NULL)
+  }
   characters <- as.multiPhylo(dataset)
   blankRet <- matrix(0, length(splits), 2,
                      dimnames = list(names(splits), c("mi", "possible")))
@@ -867,6 +882,7 @@ QuartetConcordance <- function(
   unit = c("nrqs", "quartet"),
   chanceCorrect = TRUE
 ) {
+  .CheckArgOrder(tree, dataset, "QuartetConcordance(tree, dataset)")
   if (is.null(dataset)) {
     warning("Cannot calculate concordance without `dataset`.")
     return(NULL)
@@ -1408,6 +1424,7 @@ QuartetConcordance <- function(
 #' @importFrom TreeTools MatchStrings Subsplit
 #' @export
 PhylogeneticConcordance <- function(tree, dataset) {
+  .CheckArgOrder(tree, dataset, "PhylogeneticConcordance(tree, dataset)")
   if (is.null(dataset)) {
     warning("Cannot calculate concordance without `dataset`.")
     return(NULL)
@@ -1478,6 +1495,7 @@ PhylogeneticConcordance <- function(tree, dataset) {
 #' @importFrom TreeDist ClusteringInfo SharedPhylogeneticInfo
 #' @export
 SharedPhylogeneticConcordance <- function(tree, dataset) {
+  .CheckArgOrder(tree, dataset, "SharedPhylogeneticConcordance(tree, dataset)")
   if (is.null(dataset)) {
     warning("Cannot calculate concordance without `dataset`.")
     return(NULL)
@@ -1539,6 +1557,7 @@ SharedPhylogeneticConcordance <- function(tree, dataset) {
 #' @importFrom TreeTools MatchStrings
 #' @export
 ConcordantInformation <- function(tree, dataset) {
+  .CheckArgOrder(tree, dataset, "ConcordantInformation(tree, dataset)")
   dataset <- dataset[MatchStrings(TipLabels(tree), names(dataset))]
   originalInfo <- .UnpreparedInfo(dataset)
   dataset <- PrepareDataProfile(dataset)

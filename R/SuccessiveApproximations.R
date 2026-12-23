@@ -45,6 +45,7 @@ SuccessiveApproximations <- function (tree, dataset, outgroup = NULL, k = 3,
                                       extended_iw = TRUE,
                                       xpiwe_r = 0.5,
                                       xpiwe_max_f = 5) {
+  .CheckArgOrder(tree, dataset, "SuccessiveApproximations(tree, dataset)")
 
   if (!missing(suboptimal)) {
     warning("`suboptimal` has no effect: `SuccessiveApproximations()` returns ",
@@ -173,44 +174,21 @@ SuccessiveApproximations <- function (tree, dataset, outgroup = NULL, k = 3,
 #' @keywords internal
 #' @export
 SuccessiveWeights <- function(tree, dataset) {
-  # Data
-  if (inherits(dataset, "phyDat")) dataset <- PrepareDataSA(dataset)
-  if (!inherits(dataset, "saDat")) {
-    stop("Invalid data type; prepare data with PhyDat() or PrepareDataSA().")
+  .CheckArgOrder(tree, dataset, "SuccessiveWeights(tree, dataset)")
+  if (!inherits(dataset, "phyDat")) {
+    stop("`dataset` must be of class `phyDat`.")
   }
   at <- attributes(dataset)
   weight <- at[["weight"]]
   sa.weights <- at[["sa.weights"]]
   if (is.null(sa.weights)) sa.weights <- rep.int(1, length(weight))
-  steps <- CharacterLength(tree, dataset, compress = TRUE)
-  
-  # Return:
-  sum(steps * sa.weights * weight)
-}
 
-PrepareDataSA <- function (dataset) {
-# Written with reference to phangorn:::prepareDataFitch
-  at <- attributes(dataset)
-  nam <- at[["names"]]
-  nLevel <- length(at[["levels"]])
-  nChar <- at[["nr"]]
-  cont <- attr(dataset, "contrast")
-  nTip <- length(dataset)
-  
-  at[["names"]] <- NULL
-  powers.of.2 <- 2L ^ c(0L:(nLevel - 1L))
-  tmp <- cont %*% powers.of.2
-  tmp <- as.integer(tmp)
-  dataset <- unlist(dataset, FALSE, FALSE)
-  ret <- tmp[dataset] 
-  ret <- as.integer(ret)
-  attributes(ret) <- at
-  inappLevel <- which(at[["levels"]] == "-")
-  attr(ret, "dim") <- c(nChar, nTip)  
-  applicableTokens <- setdiff(powers.of.2, 2 ^ (inappLevel - 1))
-  attr(ret, "split.sizes") <- t(apply(ret, 1, function(x) vapply(applicableTokens, function (y) sum(x == y), integer(1))))
-  dimnames(ret) <- list(NULL, nam)
-  attr(ret, "bootstrap") <- list("split.sizes", "sa.weights")
-  class(ret) <- "saDat"
-  ret
+  # Work with individual characters, not patterns: if `tree` lacks some taxa,
+  # CharacterLength() recompresses the dataset, which may merge patterns.
+  index <- at[["index"]]
+  charWeight <- (sa.weights * weight / tabulate(index, length(weight)))[index]
+  steps <- CharacterLength(tree, dataset, compress = FALSE)
+
+  # Return:
+  sum(steps * charWeight)
 }

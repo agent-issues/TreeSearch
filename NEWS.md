@@ -276,6 +276,33 @@
   surfaces the per-tree scores of the retained pool via a `scores` attribute (and a `score`
   attribute on each tree), so `Suboptimality()` works on the result directly.
 
+- Invalid input is now reported clearly, rather than being ignored or causing
+  an obscure error:
+
+  - `MaximizeParsimony()` checks that `dataset` is a `phyDat` object in which
+    each taxon name is unique.
+
+  - `Resample()` rejects `proportion` values above one, and warns of
+    unrecognized arguments.
+
+  - `Bremer()` rejects unrecognized values of `format`.
+
+  - `Jackknife()` advises using `PrepareData()` when `dataset` has not been
+    prepared.
+
+  - `AdditionTree()` reports that a dataset contains no informative characters.
+
+  - `ClusteringConcordance()` and `MutualClusteringConcordance()` return `NULL`,
+    with a warning, if `tree` contains no resolved splits.
+
+  - Functions that take both `tree` and `dataset` now say if the two have been
+    swapped, and give the correct order.
+
+- `TreeLength()` returns an empty vector when given no trees.
+
+- `SuccessiveWeights()` now accepts `phyDat` objects; previously, it always
+  returned an error.
+
 - `QuartetConcordance()` gains `unit`, selecting the currency in which quartets
   are counted.  `unit = "nrqs"` (the new default) counts only non-redundant
   quartet statements: of the quartets resolved by a split of sizes

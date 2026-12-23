@@ -75,6 +75,7 @@ PlotCharacter <- function(tree, dataset, char = 1L,
                           Display = function(tree) tree,
                           ...
 ) {
+  .CheckArgOrder(tree, dataset, "PlotCharacter(tree, dataset)")
   UseMethod("PlotCharacter")
 }
 
