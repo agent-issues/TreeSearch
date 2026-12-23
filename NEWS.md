@@ -1043,14 +1043,17 @@
   for artificially low observed homoplasy.  Set `extended_iw = FALSE` to
   reproduce pre-2.0.0 behaviour.
 - `MaximizeParsimony()` has an entirely new parameter interface.
-  The previous `MaximizeParsimony()` (R-loop search using MorphyLib) has been
-  renamed to `Morphy()`.
-  Code that passes Morphy-style parameters (e.g. `ratchIter`, `tbrIter`,
-  `maxHits`) to `MaximizeParsimony()` will be automatically forwarded to
-  `Morphy()` with a deprecation warning.
-  Update your code to call `Morphy()` directly, or adopt the new
-  `MaximizeParsimony()` parameters.
-  This compatibility shim will be removed in a future release.
+  - `ratchIter`, `tbrIter`, `startIter`, `finalIter`, `maxHits`, `quickHits`,
+    `ratchEW` and `tolerance` are discontinued, and now produce an error.
+    Search intensity is set automatically; adjust it using `effort`,
+    `maxReplicates`, `targetHits`, `maxSeconds` or `control`.
+  - `maxTime` (in minutes) is deprecated in favour of `maxSeconds` (in seconds).
+    Values of `maxTime` are converted, with a warning.
+  - The order of arguments has changed. The third argument was `ratchIter`, and
+    is now `concavity`, so `MaximizeParsimony(dataset, tree, 5)` now conducts
+    an implied weights search with a concavity constant of 5, without warning.
+    Name every argument after `tree`.
+- `Suboptimality(proportional = )` is deprecated; use `normalize` instead.
 
 ## C++ search engine
 

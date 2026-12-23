@@ -111,10 +111,20 @@ SuboptimalTrees <- function(dataset, tree = NULL,
 #' each of which must bear a numeric attribute `score` giving its score.
 #' @param normalize Logical stating whether to normalize results to lowest
 #' score.
+#' @param proportional Deprecated; use `normalize` instead.
 #' @return `Suboptimality()` returns a numeric vector listing, for each tree,
 #' its difference in score from the optimal (lowest) within `trees`.
 #' @export
-Suboptimality <- function (trees, normalize = FALSE) {
+Suboptimality <- function (trees, normalize = FALSE, proportional) {
+  if (!missing(proportional)) {
+    .Deprecated(msg = paste0(
+      "`proportional` is deprecated in Suboptimality(). ",
+      "Use `normalize` instead."
+    ))
+    if (missing(normalize)) {
+      normalize <- proportional
+    }
+  }
   scores <- vapply(trees, attr, double(1), "score")
   minScore <- min(scores)
   excess <- scores - minScore

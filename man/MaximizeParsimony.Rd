@@ -385,7 +385,9 @@ controlled experiments and the preset smoke tests, which need to name a rung
 absolutely rather than relative to the automatic choice.  Not part of the
 stable interface: prefer \code{effort}.}
 
-\item{...}{Backward compatibility.}
+\item{...}{Fields of \code{\link[=SearchControl]{SearchControl()}}, which override those in \code{control}.
+For backward compatibility, \code{maxTime} (in minutes) is converted to
+\code{maxSeconds}, with a deprecation warning.}
 }
 \value{
 A \code{multiPhylo} object containing the best tree(s) found, with
