@@ -415,6 +415,14 @@ ReplicateResult run_single_replicate(
 bool capture_satisfies_constraint(TreeState& tree, ConstraintData* cd,
                                   const DataSet& ds, double& score);
 
+// Gate the tree of a replicate that the deadline cut short.  Such a tree is
+// complete and scored, just not fully optimized, so it is worth keeping.  Unlike
+// capture_satisfies_constraint(), a constraint violation is tested for but not
+// repaired: the deadline has already passed, and impose_constraint() is an
+// unbounded SPR loop with no interrupt check, so repairing would extend the
+// overrun.
+bool interrupted_tree_usable(ReplicateResult& rep, ConstraintData* cd);
+
 // Run the full driven search. Returns search statistics.
 // The pool contents (all retained trees) are accessible via the pool
 // reference stored in `pool_out`. Caller should extract edge matrices.

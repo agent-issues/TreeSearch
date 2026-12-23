@@ -184,6 +184,16 @@ void ThreadSafePool::extract_into(TreePool& out) {
 
 namespace {
 
+// Tree of a replicate that was stopped before it finished.  Each worker abandons
+// at most one.  The main thread decides after joining whether to pool it, as
+// only it knows whether the search ran out of time or met a stopping rule.
+struct UnfinishedTree {
+  bool present = false;
+  TreeState tree;
+  double score = 1e18;
+  std::vector<uint8_t> collapsed;
+};
+
 struct WorkerContext {
   const DataSet* ds_prototype;
   const DrivenParams* params;
@@ -209,6 +219,9 @@ struct WorkerContext {
 
   // Per-thread count of replicates dropped by the constraint capture gate
   int* thread_constraint_discards;
+
+  // Per-thread slot for the tree of a replicate that was cut short
+  UnfinishedTree* thread_unfinished;
 
   // Wall-clock deadline for sector phases (only meaningful when use_timeout)
   bool use_timeout;
@@ -282,10 +295,24 @@ void worker_thread(WorkerContext ctx) {
         ds_local, *ctx.params, cd_ptr, worker_check_timeout, 0, start_ptr,
         nullptr, rep_strat, nullptr);
 
-    if (ctx.stop_flag->load(std::memory_order_relaxed)) break;
-
     // Accumulate phase timings for this thread
     ctx.thread_timings[ctx.thread_id] += rep_result.timings;
+
+    // Cut short, by the stop flag or by the deadline -- which a worker can see
+    // before the main thread's next poll raises the flag.  The replicate is not
+    // complete, so it must not count as one; and starting another would only
+    // overrun the deadline.  Set the tree aside: if no replicate finishes in
+    // time, it is all the search has to show.
+    if (rep_result.interrupted) {
+      if (interrupted_tree_usable(rep_result, cd_ptr)) {
+        UnfinishedTree& slot = ctx.thread_unfinished[ctx.thread_id];
+        compute_collapsed_flags(rep_result.tree, ds_local, slot.collapsed);
+        slot.tree = std::move(rep_result.tree);
+        slot.score = rep_result.score;
+        slot.present = true;
+      }
+      break;
+    }
 
     // Add to shared pool with collapsed-topology dedup, gated on the
     // constraint exactly as the serial driver's capture is.
@@ -426,6 +453,7 @@ DrivenResult parallel_driven_search(
   std::vector<PhaseTimings> thread_timings(n_threads);
   std::vector<std::vector<double>> thread_scores(n_threads);
   std::vector<int> thread_constraint_discards(n_threads, 0);
+  std::vector<UnfinishedTree> thread_unfinished(n_threads);
 
   // Spawn worker threads
   WorkerGroup workers(stop_flag, n_threads);
@@ -433,6 +461,7 @@ DrivenResult parallel_driven_search(
     ctx.thread_timings = thread_timings.data();
     ctx.thread_scores = thread_scores.data();
     ctx.thread_constraint_discards = thread_constraint_discards.data();
+    ctx.thread_unfinished = thread_unfinished.data();
     ctx.thread_id = t;
     workers.spawn(worker_thread, ctx);
   }
@@ -646,6 +675,15 @@ DrivenResult parallel_driven_search(
     result.constraint_discards += thread_constraint_discards[t];
     for (double s : thread_scores[t]) {
       result.replicate_scores.push_back(s);
+    }
+  }
+
+  // Out of time (or cancelled): keep what the unfinished replicates had reached,
+  // as the serial driver does.  A search that met a stopping rule has the trees
+  // it was asked for, and drops its surplus replicates.
+  if (result.timed_out) {
+    for (const auto& u : thread_unfinished) {
+      if (u.present) shared_pool.add_unfinished(u.tree, u.score, u.collapsed);
     }
   }
 
