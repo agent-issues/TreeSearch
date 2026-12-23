@@ -3,8 +3,11 @@
 #' Searches for a tree that is optimal under the Successive Approximations 
 #' criterion \insertCite{Farris1969}{TreeSearch}.
 #'
-#' @inheritParams TreeTools::Renumber
 #' @inheritParams MaximizeParsimony
+#' @param tree A tree of class [`phylo`][ape::read.tree].
+#'   `SuccessiveApproximations()` does not start its search from this tree: it is
+#'   returned only if the search finds no tree, for example if `maxSuccIter = 0`.
+#'   `SuccessiveWeights()` scores this tree.
 #' @param outgroup if not NULL, taxa on which the tree should be rooted
 #' @param k Constant for successive approximations, see Farris 1969 p. 379
 #' @param maxSuccIter maximum iterations of successive approximation
@@ -17,11 +20,15 @@
 #' @param ratchetIter Controls ratchet intensity within each replicate.
 #'   Converted to `ratchetCycles` (approximately `ratchetIter / 500`,
 #'   capped at 10).
-#' @param suboptimal Retain trees that are this proportion less optimal
-#'   than the optimal tree.
+#' @param suboptimal Has no effect, and produces a warning if set.
+#'   Suboptimal trees are no longer retained.
 #' 
 #' @return `SuccessiveApproximations()` returns a list of class `multiPhylo`
-#' containing optimal (and slightly suboptimal, if suboptimal > 0) trees.
+#' containing a single tree: the best found in the final iteration.
+#' Other trees may be equally optimal.
+#' Its `score` attribute gives its score without successive weighting, under the
+#' optimality criterion specified by `concavity`, as calculated by
+#' [`TreeLength()`].
 #'
 #' @references 
 #' \insertAllCited{}
@@ -39,6 +46,11 @@ SuccessiveApproximations <- function (tree, dataset, outgroup = NULL, k = 3,
                                       extended_iw = TRUE,
                                       xpiwe_r = 0.5,
                                       xpiwe_max_f = 5) {
+
+  if (!missing(suboptimal)) {
+    warning("`suboptimal` has no effect: `SuccessiveApproximations()` returns ",
+            "a single tree.")
+  }
 
   if (k < 1) stop("k should be at least 1, see Farris 1969 p.379")
 
@@ -127,6 +139,17 @@ SuccessiveApproximations <- function (tree, dataset, outgroup = NULL, k = 3,
            Nnode = nTip - 1L),
       class = "phylo"
     )
+    if (useProfile || is.finite(concavity)) {
+      # The search reports an equal weights length.  Under profile parsimony,
+      # `dataset` is already prepared, so this uses the search's own profiles.
+      result$score <- TreeLength(
+        tr, dataset,
+        concavity = if (useProfile) "profile" else concavity,
+        extended_iw = extended_iw,
+        xpiwe_r = xpiwe_r,
+        xpiwe_max_f = xpiwe_max_f
+      )
+    }
     attr(tr, "score") <- result$score
   }
 
