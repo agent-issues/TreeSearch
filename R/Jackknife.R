@@ -53,7 +53,7 @@ Jackknife <- function(tree, dataset,
     stop("tree must be bifurcating; try RootTree() or MakeTreeBinary()")
   }
 
-  tree <- RenumberTips(tree, .SearchTipLabels(dataset))
+  tree <- .RenumberSearchTips(tree, dataset)
   edgeList <- tree[["edge"]]
   edgeList <- RenumberEdges(edgeList[, 1], edgeList[, 2])
 

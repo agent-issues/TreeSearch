@@ -108,6 +108,7 @@ by \code{attr(FunctionName, "stopAtPlateau") <- TRUE}.}
 
 \item{tree}{A fully-resolved starting tree in \code{\link[ape]{phylo}} format,
 with the desired outgroup.
+Must contain every taxon in \code{dataset}.
 Edge lengths are not supported and will be removed.}
 
 \item{InitializeData, CleanUpData}{Deprecated and will be removed in a

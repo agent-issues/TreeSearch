@@ -5,6 +5,22 @@
   if (is.ParsimonyData(dataset)) dataset[["tip.label"]] else names(dataset)
 }
 
+# Number the tips of a starting `tree` to match the rows of `dataset`.
+# Scorers see only an edge list, so they read tip `i` as row `i` of `dataset`.
+# `RenumberTips()` allows a tree to lack some of the taxa in `dataset`, but
+# numbers those that remain consecutively: they would be scored against the
+# wrong rows.
+.RenumberSearchTips <- function(tree, dataset) {
+  dataLabels <- .SearchTipLabels(dataset)
+  absent <- setdiff(dataLabels, tree[["tip.label"]])
+  if (length(absent)) {
+    stop("`tree` must contain every taxon in `dataset`.\n  Missing in `tree`: ",
+         paste0(absent, collapse = ", "))
+  }
+  # Return:
+  RenumberTips(tree, dataLabels)
+}
+
 # Shared deprecation notice for the `InitializeData`/`CleanUpData` hooks.
 .DeprecatedSearchHooks <- function(callingFn) {
   .Deprecated(
@@ -132,6 +148,7 @@ EdgeListSearch <- function (edgeList, dataset,
 #'  
 #' @param tree A fully-resolved starting tree in \code{\link[ape]{phylo}} format, 
 #' with the desired outgroup.
+#' Must contain every taxon in `dataset`.
 #' Edge lengths are not supported and will be removed.
 #' @inheritParams MaximizeParsimony
 #' @param EdgeSwapper a function that rearranges a parent and child vector,
@@ -211,7 +228,7 @@ TreeSearch <- function (tree, dataset,
   if (dim(tree[["edge"]])[1] != 2 * tree[["Nnode"]]) {
     stop("tree must be bifurcating; try rooting with ape::root")
   }
-  tree <- RenumberTips(tree, .SearchTipLabels(dataset))
+  tree <- .RenumberSearchTips(tree, dataset)
   edgeList <- tree[["edge"]]
   edgeList <- RenumberEdges(edgeList[, 1], edgeList[, 2])
 

@@ -130,3 +130,38 @@ test_that("EdgeListSearch() performs no rearrangements when maxIter = 0", {
                                 maxIter = 0, verbosity = 1L),
                  "after 0 rearrangements")
 })
+
+test_that("Custom searches reject a tree that lacks some of the taxa in `dataset`", {
+  data("inapplicable.phyData", package = "TreeSearch")
+  dataset <- inapplicable.phyData[["Vinther2008"]]
+  prepared <- PrepareData(dataset)
+  keep <- names(dataset)[c(3, 9, 12, 15, 18, 20, 21, 22, 23)]
+  set.seed(3)
+  subTree <- RandomTree(keep, root = TRUE)
+  missingTaxon <- paste0("Missing in `tree`: ", names(dataset)[[1]])
+
+  expect_error(TreeSearch(subTree, prepared, maxIter = 0, verbosity = 0),
+               missingTaxon, fixed = TRUE)
+  expect_error(Ratchet(subTree, prepared, ratchIter = 1, searchIter = 1,
+                       verbosity = 0),
+               missingTaxon, fixed = TRUE)
+  expect_error(Jackknife(subTree, prepared, jackIter = 1, searchIter = 1,
+                         verbosity = 0),
+               missingTaxon, fixed = TRUE)
+
+  # A custom scorer receives the same edge list, so is equally misled
+  expect_error(TreeSearch(subTree, dataset, maxIter = 0, verbosity = 0,
+                          TreeScorer = function(parent, child, dataset, ...) 1),
+               missingTaxon, fixed = TRUE)
+
+  # Taxa in the tree but not the dataset are still reported
+  extraTree <- RandomTree(c(names(dataset), "extra"), root = TRUE)
+  expect_error(TreeSearch(extraTree, prepared, maxIter = 0, verbosity = 0),
+               "extra")
+
+  # A matching subset of the data is scored correctly, whatever the tip order
+  subData <- dataset[rev(keep)]
+  result <- TreeSearch(subTree, PrepareData(subData), maxIter = 5,
+                       verbosity = 0)
+  expect_equal(attr(result, "score"), TreeLength(result, subData))
+})
