@@ -13,9 +13,6 @@
   given multiple trees whose nodes are not numbered in preorder, or that are
   given a new root by `Display`.  Characters are now reconstructed on each tree as
   rooted for display, matching the behaviour for a single tree.
-
-- `PlotCharacter()` accepts a named `tokenCol`, matching colours to tokens by
-  name, instead of failing with an error.
 - `MinimumLength()` no longer overestimates the minimum length of characters
   that contain overlapping polymorphisms (e.g. `{014}{234}{0235}{15}`), or
   ambiguously applicable tokens (e.g. `{-0}`) with a single `-`.
@@ -55,6 +52,8 @@
   all trees in `tree` are identical.  Its documentation no longer states that
   `tree` is used as a starting tree; this has not been the case since searches
   moved from `Morphy()` to `MaximizeParsimony()`.
+- `PlotCharacter()` accepts a named `tokenCol`, matching colours to tokens by
+  name, instead of failing with an error.
 - `WideSample()` no longer selects similar trees when `dist` is a measure of
   similarity.  `TreeDist::NyeSimilarity()` is now used as a distance; other
   similarity functions, such as `TreeDist::MASTSize()`, and matrices whose
