@@ -452,6 +452,15 @@ test_that("Interrupting parallel resampling stops its workers", {
   ))
 })
 
+test_that("Interrupting a progress callback stops the search's workers", {
+  ExpectCleanInterrupt(InterruptInChild(
+    "MaximizeParsimony(inapplicable.phyData[['Vinther2008']], nThreads = 2L,
+                       maxReplicates = 10000L, targetHits = 10000L,
+                       verbosity = 0L,
+                       progressCallback = function(info) Sys.sleep(5))"
+  ))
+})
+
 # --- Every resampling replicate runs to completion ---
 
 test_that("Parallel resampling does not cut short its last replicates", {

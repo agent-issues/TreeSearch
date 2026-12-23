@@ -177,6 +177,9 @@
 
 - The closing message of `MaximizeParsimony()` now says when a search stopped
   because it reached `targetHits`, rather than reporting "replicate limit".
+- `MaximizeParsimony(progressCallback = )` and the `TREESEARCH_PROGRESS_FILE`
+  environment variable now report progress when `nThreads > 1`; previously,
+  they were silently ignored.
 
 - `WideSample(effort = 1)` on tree sets too large for a distance matrix
   converts the trees to splits once, rather than once per selected tree,

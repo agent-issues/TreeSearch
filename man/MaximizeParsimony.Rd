@@ -338,7 +338,14 @@ Note that supplying a callback \emph{replaces} the per-replicate console line
 rather than adding to it, and that the callback fires only when a replicate
 or a fuse completes -- so on a dataset whose replicates take many minutes,
 nothing arrives until the first one finishes.  The heartbeat described under
-\code{verbosity} is independent of the callback and reports throughout.}
+\code{verbosity} is independent of the callback and reports throughout.
+
+When \code{nThreads > 1}, the callback runs in the main R session, which checks
+for finished replicates several times per second.  \code{replicate} then gives the
+number of replicates completed; replicates that finish at about the same
+time are reported in a single call, so some values may be skipped;
+\code{phase_score} is \code{-1} except in the final \code{"done"} call; and \code{"fuse"}
+events are not reported.  An error in the callback stops the search.}
 
 \item{control}{A \code{\link{SearchControl}} object (or a named list) of low-level
 search parameters.  Most users can rely on \code{effort} and

@@ -408,10 +408,17 @@ DrivenResult parallel_driven_search(
   double last_known_best = 1e18;
   int reps_at_last_improvement = 0;
 
+  // The progress callback wraps an R function.  Even copying it touches R's
+  // precious list, so workers get parameters without it: only this (main)
+  // thread may hold, copy or call it.
+  const bool has_callback = static_cast<bool>(params.progress_callback);
+  DrivenParams worker_params = params;
+  worker_params.progress_callback = nullptr;
+
   // Prepare worker context
   WorkerContext ctx;
   ctx.ds_prototype = &ds_prototype;
-  ctx.params = &params;
+  ctx.params = &worker_params;
   ctx.cd_prototype = cd;
   ctx.shared_pool = &shared_pool;
   ctx.stop_flag = &stop_flag;
@@ -467,6 +474,27 @@ DrivenResult parallel_driven_search(
     ctx.thread_id = t;
     workers.spawn(worker_thread, ctx);
   }
+
+  // Call the progress callback (main thread only).  Rcpp::Function turns an R
+  // error or interrupt raised by the callback into a C++ exception, so
+  // `workers` is joined before it propagates; no r_call_with_workers() needed.
+  auto report = [&](const char* phase, int done,
+                    const ThreadSafePool::PoolStatus& st,
+                    double phase_score) {
+    ProgressInfo pi;
+    pi.replicate = done;
+    pi.max_replicates = params.max_replicates;
+    pi.best_score = st.pool_size > 0 ? st.best_score : 1e18;
+    pi.hits_to_best = st.hits_to_best;
+    pi.target_hits = params.target_hits;
+    pi.pool_size = st.pool_size;
+    pi.phase = phase;
+    pi.elapsed_seconds = std::chrono::duration<double>(
+        std::chrono::steady_clock::now() - start_time).count();
+    pi.phase_score = phase_score;
+    params.progress_callback(pi);
+  };
+  int last_reported_done = 0; // replicate count at the last callback
 
   // Main thread: poll for interrupt and timeout
   int last_stab_done = 0;     // replicates_done at last consensus check
@@ -613,6 +641,16 @@ DrivenResult parallel_driven_search(
         }
       }
     }
+    // Progress callback.  Replicates finish on worker threads, so report from
+    // here; several that finish within one poll share a single call.
+    if (has_callback) {
+      const int done = replicates_done.load(std::memory_order_relaxed);
+      if (done > last_reported_done) {
+        last_reported_done = done;
+        report("replicate", done, shared_pool.status(), -1.0);
+      }
+    }
+
     // Progress reporting.  In an interactive session use \r to overwrite the
     // same console line; R_FlushConsole() is required there so the buffered
     // output is shown between event-loop ticks.  In non-interactive mode
@@ -623,7 +661,9 @@ DrivenResult parallel_driven_search(
     if (params.verbosity >= 1) {
       const bool isTty = TS_ISATTY();
       int done = replicates_done.load(std::memory_order_relaxed);
-      const bool repFinished = (done != last_progress_done);
+      // A callback replaces the per-replicate line, as in the serial driver; the
+      // time-driven heartbeat below is independent of it.
+      const bool repFinished = !has_callback && (done != last_progress_done);
       // Heartbeat: a replicate on a large matrix can run for hours, so reporting
       // only when `done` changes leaves a batch log silent for that whole time
       // and indistinguishable from a hung job.  Re-emit on a wall-clock cadence
@@ -669,6 +709,14 @@ DrivenResult parallel_driven_search(
   if (params.verbosity >= 1 && progress_on_line) {
     Rprintf("\n");
     progress_on_line = false;
+  }
+
+  // Report replicates that finished after the last poll
+  if (has_callback) {
+    const int done = replicates_done.load();
+    if (done > last_reported_done) {
+      report("replicate", done, shared_pool.status(), -1.0);
+    }
   }
 
   // Sum per-thread timings; merge per-thread replicate scores
@@ -751,6 +799,14 @@ DrivenResult parallel_driven_search(
     result.best_score = pool_out.best_score();
   } else {
     result.best_score = -1.0;
+  }
+
+  if (has_callback) {
+    ThreadSafePool::PoolStatus st;
+    st.best_score = pool_out.best_score();
+    st.hits_to_best = pool_out.hits_to_best();
+    st.pool_size = pool_out.size();
+    report("done", result.replicates_completed, st, result.best_score);
   }
 
   if (params.verbosity >= 1) {
