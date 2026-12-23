@@ -25,8 +25,7 @@ treespace_ui <- function(id) {
                   min = 1, max = 12, step = 1, width = 200),
       selectInput(ns("spaceCol"), "Colour trees by:",
                   list("Cluster membership" = "clust",
-                       "Parsimony score" = "score",
-                       "When first found" = "firstHit")),
+                       "Parsimony score" = "score")),
       selectInput(ns("spacePch"), "Plotting symbols:",
                   selected = "relat",
                   list("Cluster membership" = "clust",
@@ -55,10 +54,12 @@ treespace_ui <- function(id) {
 #' @param LogDistances Function that logs distance computation code.
 #' @param log_fns Named list of logging functions from logging.R:
 #'   BeginLogP, LogCommentP, LogCodeP, LogIndent, LogClusterings.
+#' @param extendedIw Reactive: does \code{scores()} use extended implied weights?
 treespace_server <- function(id, r, clusterings, silThreshold, scores,
                              concavity, distMeth, plotFormat,
                              distances, mapLines, LogDistances, log_fns,
-                             hierarchyCode = reactive(NULL)) {
+                             hierarchyCode = reactive(NULL),
+                             extendedIw = reactive(TRUE)) {
   moduleServer(id, function(input, output, session) {
 
     # Unpack logging functions
@@ -76,16 +77,25 @@ treespace_server <- function(id, r, clusterings, silThreshold, scores,
     spaceLwd <- reactive(2)
 
     FirstHit <- reactive({
-      r$trees <- WhenFirstHit(r$trees)
-      r$treeHash <- rlang::hash(r$trees)
-      attr(r$trees, "firstHit")
+      attr(WhenFirstHit(r$trees), "firstHit")
     })
 
-    LogFirstHit <- function() {
-      LogCodeP("whenHit <- gsub(\"^(seed|start|ratch\\\\d+|final)_\\\\d+$\", \"\\\\1\",
-              names(trees), perl = TRUE)")
-      LogCodeP("attr(trees, \"firstHit\") <- table(whenHit)[unique(whenHit)]")
-    }
+    # Only trees saved by TreeSearch 1.x record when they were first found, so
+    # only offer to colour by this property when the information is available.
+    observe({
+      choices <- list("Cluster membership" = "clust",
+                      "Parsimony score" = "score")
+      if (length(r$trees) && !is.null(FirstHit())) {
+        choices <- c(choices, list("When first found" = "firstHit"))
+      }
+      selected <- isolate(input$spaceCol)
+      updateSelectInput(session, "spaceCol", choices = choices,
+                        selected = if (isTRUE(selected %in% unlist(choices))) {
+                          selected
+                        } else {
+                          "clust"
+                        })
+    })
 
     FirstHitCols <- reactive({
       if (is.null(FirstHit())) {
@@ -123,8 +133,7 @@ treespace_server <- function(id, r, clusterings, silThreshold, scores,
           }
         }, "firstHit" = {
           if (is.null(FirstHit())) {
-            Notification("Data not available; were trees loaded from file?",
-                         type = "warning")
+            # Trees have changed; option is about to be withdrawn
             palettes[[1]]
           } else {
             rep(FirstHitCols(), FirstHit())
@@ -133,6 +142,15 @@ treespace_server <- function(id, r, clusterings, silThreshold, scores,
         "black"
       )
     })
+
+    # Interpolates `badToGood`, to within two units per RGB channel
+    LogGoodToBad <- function() {
+      c("goodToBad <- colorRampPalette(",
+        paste0("  ", EnC(rev(badToGood)[
+          round(seq(1, length(badToGood), length.out = 8))]), ","),
+        "  space = \"Lab\"",
+        paste0(")(", length(badToGood), ")"))
+    }
 
     LogTreeCols <- reactive({
       beige <- paste0("treeCols <- ", Enquote(palettes[[1]]), " # Arbitrarily")
@@ -151,12 +169,19 @@ treespace_server <- function(id, r, clusterings, silThreshold, scores,
           if (is.null(scores()) || length(unique(scores())) == 1L) {
             beige
           } else {
-            c(paste0("scores <- TreeLength(trees, dataset, concavity = ",
-                     paste(c(Enquote(concavity()), hierarchyCode()),
-                           collapse = ", "), ")"),
+            c("scores <- signif(TreeLength(",
+              "  RootTree(trees, 1),",
+              "  dataset,",
+              paste0("  concavity = ", Enquote(concavity()), ","),
+              paste0("  extended_iw = ", extendedIw(),
+                     if (!is.null(hierarchyCode())) ","),
+              if (!is.null(hierarchyCode())) {
+                paste0("  ", paste(hierarchyCode(), collapse = ", "))
+              },
+              "))",
               "normalized <- scores - min(scores)",
               "normalized <- 107 * normalized / max(normalized)",
-              "goodToBad <- hcl.colors(108, \"Temps\")",
+              LogGoodToBad(),
               "treeCols <- goodToBad[1 + normalized]"
             )
           }
@@ -166,17 +191,22 @@ treespace_server <- function(id, r, clusterings, silThreshold, scores,
           } else {
             c("trees <- WhenFirstHit(trees)",
               "firstHit <- attr(trees, \"firstHit\")",
-              paste0("treeCols <- rep(", LogFirstHitCols(), ", firstHit))")
+              paste0("treeCols <- rep(", LogFirstHitCols(), ", firstHit)")
             )
           }
         },
-        "treeCols <- black"
+        "treeCols <- \"black\""
       )
     })
 
     treeNameClustering <- reactive({
       ClusterStrings(names(r$trees))
     })
+
+    # Plotting symbol for each cluster of tree names
+    NamePch <- function(clusters) {
+      c(1, 3, 4, 2, seq_len(max(clusters))[-(1:4)])[clusters]
+    }
 
     treePch <- reactive({
       switch(
@@ -204,7 +234,7 @@ treespace_server <- function(id, r, clusterings, silThreshold, scores,
             16
           } else {
             indices <- treeNameClustering()
-            c(1, 3, 4, 2, seq_len(max(indices))[-(1:4)])[indices]
+            NamePch(indices)
           }
         }, 0)
     })
@@ -215,7 +245,7 @@ treespace_server <- function(id, r, clusterings, silThreshold, scores,
         "clust" = {
           cl <- clusterings()
           if (cl$sil > silThreshold()) {
-            "cl$cluster - 1"
+            "clustering - 1"
           } else {
             "16 # No clustering structure: Use filled circle"
           }
@@ -232,7 +262,8 @@ treespace_server <- function(id, r, clusterings, silThreshold, scores,
           if (is.null(names(r$trees))) {
             "16 # Filled circle"
           } else {
-            "ClusterStrings(names(trees))"
+            paste0(EnC(NamePch(seq_len(max(treeNameClustering())))),
+                   "[ClusterStrings(names(trees))]")
           }
         }, "0 # Square")
     }
@@ -434,7 +465,7 @@ treespace_server <- function(id, r, clusterings, silThreshold, scores,
         } else if (input$spaceCol == "score") {
           legendRes <- length(badToGood)
           leg <- rep(NA, legendRes)
-          leg[c(legendRes, 1)] <- signif(range(scores()))
+          leg[c(1, legendRes)] <- signif(range(scores()))
           legend("bottomright", bty = "n", border = NA,
                  legend = leg, fill = rev(badToGood),
                  y.intersp = 0.04, cex = 1.1)
@@ -444,6 +475,11 @@ treespace_server <- function(id, r, clusterings, silThreshold, scores,
 
     LogTreespacePlot <- function() {
       BeginLogP()
+
+      if (length(r$trees) < 3) {
+        LogCommentP("At least three trees are needed to map tree space")
+        return(invisible())
+      }
 
       LogClusterings()
       LogMapping()
@@ -457,7 +493,7 @@ treespace_server <- function(id, r, clusterings, silThreshold, scores,
         } else {
           LogCodeP("map[, 2] <- 0")
         }
-        LogCodeP("nDim <- 2 # Number of dimensions to plot")
+        LogCodeP("nDim <- 2 # Plot all trees on a line")
         nDim <- 2L
         nPanels <- 1L
       } else {
@@ -637,9 +673,6 @@ treespace_server <- function(id, r, clusterings, silThreshold, scores,
         }
       }
       if (input$spaceCol == "firstHit" && length(FirstHit())) {
-        LogCommentP("Record when trees first hit")
-        LogFirstHit()
-
         LogCommentP("Add legend for symbol colours")
         LogCodeP(
           "legend(",
@@ -656,10 +689,12 @@ treespace_server <- function(id, r, clusterings, silThreshold, scores,
       } else if (input$spaceCol == "score") {
         LogCommentP("Add legend for symbol colours")
         LogCodeP(
-          "goodToBad <- hcl.colors(108, \"Temps\")",
+          if (length(unique(scores())) < 2L) {
+            LogGoodToBad() # Otherwise already logged by LogTreeCols()
+          },
           "leg <- rep_len(NA, 108)",
           paste0("leg[c(1, 108)] <- ",
-                 EnC(rev(signif(range(scores()))))),
+                 EnC(signif(range(scores())))),
           "legend(",
           "  \"bottomright\",",
           "  legend = leg,",

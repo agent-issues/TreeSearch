@@ -152,7 +152,7 @@ test_that("Logged tree scores specify the inapplicable method", {
       ),
       {
         session$setInputs(spaceCol = "score")
-        logged <<- LogTreeCols()[[1]]
+        logged <<- paste(trimws(LogTreeCols()), collapse = " ")
       }
     )
     logged
@@ -162,7 +162,7 @@ test_that("Logged tree scores specify the inapplicable method", {
     LoggedScores(hierarchyCode = reactive(c(
       "hierarchy = CharacterHierarchy(\"1\" = 2:4)", "inapplicable = \"hsj\""
     ))),
-    ", hierarchy = CharacterHierarchy(\"1\" = 2:4), inapplicable = \"hsj\")",
+    "TRUE, hierarchy = CharacterHierarchy(\"1\" = 2:4), inapplicable = \"hsj\" ))",
     fixed = TRUE
   )
 })
@@ -221,4 +221,91 @@ test_that("Tree space can be plotted when topologies are repeated", {
 
   CheckMap(c(tree1, tree1, tree1, tree1), 1)
   CheckMap(c(tree1, tree2, tree1, tree2), 2)
+})
+
+# Run the code that the module logs for a tree space plot of `trees`, as if in
+# the user's R session.  `clustering` is a clustering result, as clusterings().
+run_treespace_script <- function(trees, inputs, scores = NULL,
+                                 clustering = list(
+                                   sil = 1, n = 2,
+                                   cluster = rep(1:2, length.out = length(trees))
+                                 ),
+                                 scriptScores = NULL) {
+  dists <- TreeDist::ClusteringInfoDistance(trees)
+  code <- character(0)
+  log_fns <- stub_log_fns
+  log_fns$LogCodeP <- function(...) code <<- c(code, unlist(list(...)))
+
+  shiny::testServer(
+    treespace_server,
+    args = list(
+      r            = reactiveValues(trees = trees, treeHash = rlang::hash(trees)),
+      clusterings  = reactive(clustering),
+      silThreshold = reactive(0.5),
+      scores       = reactive(scores),
+      concavity    = reactive(Inf),
+      distMeth     = reactive("cid"),
+      plotFormat   = reactive("space"),
+      distances    = reactive(dists),
+      mapLines     = reactive(c("hull", "mst", "seq")),
+      LogDistances = stub_LogDistances,
+      log_fns      = log_fns
+    ),
+    {
+      do.call(session$setInputs, inputs)
+      session$elapse(1000) # Debounced inputs
+      session$getReturned()$LogTreespacePlot()
+    }
+  )
+
+  pdf(NULL)
+  on.exit(dev.off())
+  # As logged by LogClusterings(), which is a stub here
+  env <- list2env(list(trees = trees, dists = dists,
+                       clustering = clustering$cluster,
+                       nClusters = clustering$n,
+                       clusterCol = palettes[[clustering$n]],
+                       dataset = NULL,
+                       # Stands in for scoring `trees` against a dataset
+                       TreeLength = function(...) scriptScores),
+                  parent = globalenv())
+  eval(parse(text = code), env)
+  env
+}
+
+test_that("Exported tree space scripts run", {
+  library(TreeTools, quietly = TRUE)
+  library(TreeSearch)
+  trees <- as.phylo(c(0, 5, 20, 300, 1200, 9000), 8)
+
+  # Cluster symbols
+  base <- list(spacePch = "clust", spaceCol = "clust")
+  env <- run_treespace_script(trees, c(base, spaceDim = 3))
+  expect_equal(env$treePch, c(0, 1, 0, 1, 0, 1))
+  expect_equal(env$nDim, 3)
+
+  # One dimension
+  env <- run_treespace_script(trees, c(base, spaceDim = 1))
+  expect_equal(env$nDim, 2)
+  expect_equal(unname(env$map[, 2]), rep(0, 6))
+
+  # Symbols by name, coloured by when found
+  names(trees) <- c("seed_00", "seed_01", "ratch1_02", "ratch1_03",
+                    "final_04", "final_05")
+  env <- run_treespace_script(
+    trees, list(spacePch = "name", spaceCol = "firstHit", spaceDim = 2))
+  expect_equal(substr(env$treeCols, 1, 7),
+               rep(hcl.colors(3, "viridis"), each = 2))
+  expect_length(env$treePch, 6)
+
+  # Legend for scores: trees with the lowest score are green
+  scores <- c(12, 10, 15, 11, 10, 14)
+  env <- run_treespace_script(
+    trees, list(spacePch = "clust", spaceCol = "score", spaceDim = 2),
+    scores = scores, scriptScores = scores)
+  expect_equal(as.numeric(env$leg[c(1, 108)]), c(10, 15))
+  expect_equal(substr(env$treeCols[c(2, 3)], 1, 7), env$goodToBad[c(1, 108)])
+
+  # Two trees can't be mapped
+  expect_null(run_treespace_script(trees[1:2], c(base, spaceDim = 1))$map)
 })

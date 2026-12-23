@@ -1095,6 +1095,9 @@ test_that("Repeating a search does not duplicate trees", {
     sample(0:1, 64, TRUE), 8L, 8L, dimnames = list(paste0("t", 1:8), NULL)
   ))
   r$dataHash <- "repeat"
+  logged <- character(0)
+  log_fns <- stub_log_fns
+  log_fns$LogCode <- function(...) logged <<- c(logged, ...)
 
   shiny::testServer(
     search_server,
@@ -1103,7 +1106,7 @@ test_that("Repeating a search does not duplicate trees", {
       AnyTrees       = reactive(length(r$trees) > 0),
       HaveData       = reactive(TRUE),
       UpdateAllTrees = function(x) r$trees <- r$allTrees <- c(x),
-      log_fns        = stub_log_fns
+      log_fns        = log_fns
     ),
     {
       session$setInputs(implied.weights = "off", epsilon = 0, targetHits = 2,
@@ -1113,6 +1116,22 @@ test_that("Repeating a search does not duplicate trees", {
       expect_gt(length(r$allTrees), 1)
       distances <- as.matrix(TreeDist::RobinsonFoulds(r$allTrees))
       expect_true(all(distances[upper.tri(distances)] > 0))
+
+      # The logged code identifies the same duplicates
+      first <- which(logged == "combined <- c(allTrees, newTrees)")[[1]]
+      last <- which(logged == "newTrees <- combined[!duplicated(topology)]")[[1]]
+      polytomy <- StarTree(paste0("t", 1:8))
+      env <- list2env(list(
+        allTrees = c(r$allTrees, polytomy),
+        newTrees = c(RootTree(r$allTrees, "t5"), polytomy,
+                     CollapseNode(BalancedTree(polytomy), 11))
+      ))
+      eval(parse(text = logged[first:last]), env)
+      expect_length(env$newTrees, length(r$allTrees) + 2)
+      expect_equal(
+        env$newTrees,
+        env$combined[!duplicated(TopologyKeys(env$combined))]
+      )
     }
   )
 })

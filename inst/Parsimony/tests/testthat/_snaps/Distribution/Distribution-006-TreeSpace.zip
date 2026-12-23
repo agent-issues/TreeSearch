@@ -11,8 +11,6 @@
 # This log was generated procedurally to facilitate the reproduction of
 # figures obtained during an interactive Shiny session.
 # It is provided without guarantee of completeness or accuracy.
-# In particular, code will not be logged when previously computed values
-# are retrieved from cache.
 # 
 # Before running, check that the script and any data files are in the
 # R working directory, which can be read with getwd() and set with setwd().
@@ -46,7 +44,7 @@ dataset <- ReadAsPhyDat(dataFile)
 
 # Load trees from file
 treeFile <- dataFile # Test mode
-trees <- read.nexus(treeFile)
+trees <- read.nexus(treeFile, force.multi = TRUE)
 
 # Compute tree distances
 dists <- TreeDist::ClusteringInfoDistance(trees)
