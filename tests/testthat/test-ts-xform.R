@@ -397,19 +397,15 @@ test_that("Xform search handles all-hierarchy data (zero Fitch words)", {
   expect_length(setdiff(seq_len(5L), HierarchyChars(h)), 0L)
 
   set.seed(42)
-  # This all-hierarchy matrix provably triggers T-374's open residue: pool
-  # membership is decided on search-time scores taken at differing rootings, so
-  # the returned trees do not share a length at the common rooting they are
-  # reported at (measured: 7 to 9), and MaximizeParsimony() warns and reports the
-  # smallest.  Pinned as an expectation rather than left as ambient noise in a
-  # green suite -- if this warning ever STOPS firing, the residue has been fixed
-  # (or masked) and that deserves to be noticed here.
-  res <- NULL
-  expect_warning(
+  # Trees were once accepted on their scores at differing rootings, so those
+  # returned here ranged from 7 to 9 steps at the common rooting (T-374).
+  expect_no_warning(
     res <- MaximizeParsimony(ds, hierarchy = h, inapplicable = "xform",
                              maxReplicates = 4L, targetHits = 3L,
-                             verbosity = 0L),
-    "do not share a length")
+                             verbosity = 0L))
+  expect_equal(unname(TreeLength(res, ds, hierarchy = h,
+                                 inapplicable = "xform")),
+               rep(attr(res, "score"), length(res)))
   expect_s3_class(res[[1]], "phylo")
   expect_equal(length(res[[1]]$tip.label), 6L)
   for (tr in res) {
@@ -506,9 +502,9 @@ test_that("MaximizeParsimony xform reports the length of the tree it returns (T-
   h <- do.call(CharacterHierarchy, hierArgs)
 
   set.seed(11)
-  res <- suppressWarnings(
-    MaximizeParsimony(ds, inapplicable = "xform", hierarchy = h,
-                      maxReplicates = 3L, verbosity = 0L))
+  expect_no_warning(
+    res <- MaximizeParsimony(ds, inapplicable = "xform", hierarchy = h,
+                             maxReplicates = 3L, verbosity = 0L))
 
   reported <- unique(unname(attr(res, "score")))
   expect_length(reported, 1L)
@@ -516,16 +512,6 @@ test_that("MaximizeParsimony xform reports the length of the tree it returns (T-
     TreeLength(tr, ds, hierarchy = h, inapplicable = "xform")
   }, numeric(1)))
 
-  # The contract is that the reported score is the canonical length of the pool,
-  # reproducible from the trees returned -- NOT that every returned tree shares
-  # it.  Pool membership is still decided on search-time scores taken at differing
-  # rootings, so on some data the pool genuinely spans a range and
-  # MaximizeParsimony() warns (all-hierarchy matrices do: see the zero-Fitch-words
-  # test above, which spans 7 to 9).  That is the open residue of T-374 and is
-  # deliberately out of scope for the reporting fix.  Assert the contract:
-  expect_equal(reported, min(returned))
-
-  # On THIS dataset the pool does happen to be self-consistent.  Asserted as a
-  # property of the data, not as something the code promises.
-  expect_equal(diff(range(returned)), 0)
+  # The search judges trees at the canonical rooting, so all share the score
+  expect_equal(returned, rep(reported, length(returned)))
 })

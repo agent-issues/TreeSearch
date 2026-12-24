@@ -334,6 +334,7 @@ struct PhaseTimings {
   double prune_reinsert_ms = 0.0;
   double final_tbr_ms = 0.0;
   double fuse_ms = 0.0;
+  double enum_ms = 0.0;    // collecting equally optimal trees after the search
 
   void operator+=(const PhaseTimings& o) {
     wagner_ms    += o.wagner_ms;
@@ -349,6 +350,7 @@ struct PhaseTimings {
     prune_reinsert_ms += o.prune_reinsert_ms;
     final_tbr_ms += o.final_tbr_ms;
     fuse_ms      += o.fuse_ms;
+    enum_ms      += o.enum_ms;
   }
 };
 

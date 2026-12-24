@@ -254,7 +254,7 @@ struct DataSet {
   mutable long long na_n_evs_hits = 0;   // served from evs_false_cache
   mutable long long na_n_evs_improved = 0;  // calls that found an improver
   // Convergences where certification was SKIPPED because the caller cleared
-  // TBRParams::certify_unrooted (and TS_NA_NOCERTIFY enabled the gate).  A null
+  // TBRParams::certify_unrooted (and TS_NA_NOCERTIFY, HSJ or XFORM enabled the gate).  A null
   // wall result must not be confusable with "the flag never reached a live call
   // site": do_reroot needs tabu_size == 0 and no mask/cd/pool, and the shipped
   // presets set tabuSize = 100/200, so under the default recipe only the sector

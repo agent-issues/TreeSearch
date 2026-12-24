@@ -51,180 +51,223 @@ std::vector<int> partition_weights(
 // its cost includes the loss, and its sets are all-ones (no constraint).
 //
 // The result is a property of the unrooted tree and the data alone: branch
-// costs are symmetric, and no tie is ever broken by tip or state order.
-static double score_hierarchy_block(
-    const TreeState& tree,
-    const HierarchyBlock& block,
-    double alpha,
-    const std::vector<int>& tip_labels,
-    int n_orig_chars,
-    int inapp_state,
-    const std::vector<uint32_t>& token_states)
-{
-  const int n_tip = tree.n_tip;
-  const int n_node = tree.n_node;
-  const int m = block.n_secondaries;
-  const double INF = std::numeric_limits<double>::infinity();
-  const double unit = m > 0 ? alpha / m : 0.0;
-  // Tolerance when comparing costs: far below 1/m, far above rounding error.
-  const double eps = 1e-9;
-  const uint32_t ANY = ~static_cast<uint32_t>(0);
+// costs are symmetric, and no tie is ever broken by tip or state order.  So a
+// message can summarize whatever lies on either side of a branch: "subtree"
+// above may equally be read as "the rest of the tree".
 
-  // `label` is a TOKEN (contrast-row) index, whereas block.absent_state and
-  // inapp_state are STATE (levels) indices; token_states translates a token
-  // into the set of states that it denotes (T-375, T-376).
-  // The structure is absent where the primary is "0", or is itself
-  // inapplicable, as in a nested hierarchy.  "?" may be absent or present.
-  const uint32_t inapp_bit = (inapp_state >= 0) ? (1u << inapp_state) : 0u;
-  // A negative absent_state means that no state in the dataset denotes absence.
-  const uint32_t zero_bit =
-    (block.absent_state >= 0) ? (1u << block.absent_state) : 0u;
-  const uint32_t absent_bits = zero_bit | inapp_bit;
+namespace {
 
-  // Costs are held as whole counts of primary changes and secondary mismatches,
-  // so that sums are exact and a score does not depend on addition order.
-  struct Cost {
-    int changes;
-    int mismatches;
-  };
-  struct Pair {
-    Cost cost;
-    int sets;  // offset into the pool of Fitch sets
-  };
-  auto value = [&](const Cost& c) { return c.changes + unit * c.mismatches; };
+const uint32_t ANY = ~static_cast<uint32_t>(0);
+// Tolerance when comparing costs: far below 1/m, far above rounding error.
+const double COST_EPS = 1e-9;
 
-  std::vector<Cost> absent(n_node, Cost{0, 0});
-  std::vector<Cost> present(n_node, Cost{0, 0});
-  std::vector<char> can_absent(n_node, 0);
-  std::vector<char> can_present(n_node, 0);
+} // namespace
 
-  std::vector<Pair> pairs;              // surviving pairs, node by node
-  std::vector<uint32_t> pool;           // their Fitch sets, m apiece
-  std::vector<int> first(n_node, 0);    // node's pairs: [first, first + count)
-  std::vector<int> count(n_node, 0);
-  pairs.reserve(static_cast<size_t>(n_node) * 2);
-  pool.reserve(static_cast<size_t>(n_node) * 2 * m);
+// Labels are TOKEN (contrast-row) indices, whereas block.absent_state and
+// inapp_state are STATE (levels) indices; token_states translates a token
+// into the set of states that it denotes (T-375, T-376).
+// The structure is absent where the primary is "0", or is itself
+// inapplicable, as in a nested hierarchy.  "?" may be absent or present.
+// A negative absent_state means that no state in the dataset denotes absence.
+HsjTerm::HsjTerm(const HierarchyBlock& block, double alpha,
+                 const std::vector<int>& tip_labels, int n_orig_chars,
+                 int inapp_state, const std::vector<uint32_t>& token_states)
+    : block_(block),
+      alpha_(alpha),
+      unit_(block.n_secondaries > 0 ? alpha / block.n_secondaries : 0.0),
+      tip_labels_(&tip_labels),
+      n_orig_chars_(n_orig_chars),
+      inapp_bit_(inapp_state >= 0 ? (1u << inapp_state) : 0u),
+      absent_bits_((block.absent_state >= 0 ? (1u << block.absent_state) : 0u) |
+                   inapp_bit_),
+      token_states_(&token_states) {}
 
-  std::vector<Pair> cand;
-  std::vector<uint32_t> cand_pool;
+void HsjTerm::reserve(size_t n_message) {
+  pairs_.reserve(n_message * 2);
+  sets_.reserve(n_message * 2 * block_.n_secondaries);
+}
 
-  auto add_absent_pair = [&](const Cost& c) {
-    cand.push_back({{c.changes + 1, c.mismatches},
-                    static_cast<int>(cand_pool.size())});
-    cand_pool.insert(cand_pool.end(), m, ANY);
-  };
+void HsjTerm::rewind(const Mark& m) {
+  pairs_.erase(pairs_.begin() + m.pairs, pairs_.end());
+  sets_.resize(m.sets);
+}
 
-  // Retain at `node` the candidates that no other candidate makes redundant.
-  auto keep_useful = [&](int node) {
-    // Only a pair that is no dearer can make another redundant.
-    std::stable_sort(cand.begin(), cand.end(),
-                     [&](const Pair& x, const Pair& y) {
-                       return value(x.cost) < value(y.cost);
-                     });
-    first[node] = static_cast<int>(pairs.size());
-    for (const Pair& b : cand) {
-      const uint32_t* b_sets = cand_pool.data() + b.sets;
-      bool redundant = false;
-      for (size_t i = first[node]; i < pairs.size() && !redundant; ++i) {
-        const double slack = value(b.cost) - value(pairs[i].cost) + eps;
-        if (alpha <= slack) {
-          redundant = true;
-          break;
-        }
-        const uint32_t* a_sets = pool.data() + pairs[i].sets;
-        int exceed = 0;
-        for (int j = 0; j < m && unit * exceed <= slack; ++j) {
-          if (b_sets[j] & ~a_sets[j]) ++exceed;
-        }
-        redundant = unit * exceed <= slack;
+void HsjTerm::add_absent_pair(const Cost& c) {
+  cand_.push_back({{c.changes + 1, c.mismatches},
+                   static_cast<int>(cand_sets_.size())});
+  cand_sets_.insert(cand_sets_.end(), block_.n_secondaries, ANY);
+}
+
+void HsjTerm::keep_useful(Message& out) {
+  const int m = block_.n_secondaries;
+  // Only a pair that is no dearer can make another redundant.
+  std::stable_sort(cand_.begin(), cand_.end(),
+                   [&](const Pair& x, const Pair& y) {
+                     return value(x.cost) < value(y.cost);
+                   });
+  out.first = static_cast<int>(pairs_.size());
+  for (const Pair& b : cand_) {
+    const uint32_t* b_sets = cand_sets_.data() + b.sets;
+    bool redundant = false;
+    for (size_t i = out.first; i < pairs_.size() && !redundant; ++i) {
+      const double slack = value(b.cost) - value(pairs_[i].cost) + COST_EPS;
+      if (alpha_ <= slack) {
+        redundant = true;
+        break;
       }
-      if (!redundant) {
-        pairs.push_back({b.cost, static_cast<int>(pool.size())});
-        pool.insert(pool.end(), b_sets, b_sets + m);
+      const uint32_t* a_sets = sets_.data() + pairs_[i].sets;
+      int exceed = 0;
+      for (int j = 0; j < m && unit_ * exceed <= slack; ++j) {
+        if (b_sets[j] & ~a_sets[j]) ++exceed;
       }
+      redundant = unit_ * exceed <= slack;
     }
-    count[node] = static_cast<int>(pairs.size()) - first[node];
-  };
-
-  for (int t = 0; t < n_tip; ++t) {
-    const int* labels = &tip_labels[static_cast<size_t>(t) * n_orig_chars];
-    const uint32_t primary = token_states[labels[block.primary_char]];
-    can_absent[t] = (primary & absent_bits) != 0;
-    // A secondary constrains nothing where its primary cannot be present.
-    // It does count where the primary is "?": observing it is evidence that
-    // the structure exists (T-374).
-    can_present[t] = (primary & ~absent_bits) != 0;
-
-    cand.clear();
-    cand_pool.clear();
-    if (can_present[t]) {
-      cand.push_back({{0, 0}, 0});
-      for (int j = 0; j < m; ++j) {
-        // "-" is not a state that a secondary takes: where the structure is
-        // present, it says nothing about which state occurs.  So drop it from
-        // a polymorphism, and read a lone "-" as "?".  Hopkins & St John's own
-        // code likewise never counts "-" as a mismatch.
-        const uint32_t states =
-          token_states[labels[block.secondary_chars[j]]] & ~inapp_bit;
-        cand_pool.push_back(states ? states : ANY);
-      }
+    if (!redundant) {
+      pairs_.push_back({b.cost, static_cast<int>(sets_.size())});
+      sets_.insert(sets_.end(), b_sets, b_sets + m);
     }
-    if (can_absent[t]) add_absent_pair({0, 0});
-    keep_useful(t);
   }
+  out.count = static_cast<int>(pairs_.size()) - out.first;
+}
 
-  auto absent_value = [&](int n) {
-    return can_absent[n] ? value(absent[n]) : INF;
-  };
-  auto present_value = [&](int n) {
-    return can_present[n] ? value(present[n]) : INF;
-  };
+HsjTerm::Message HsjTerm::tip(int t) {
+  const int* labels =
+      tip_labels_->data() + static_cast<size_t>(t) * n_orig_chars_;
+  const std::vector<uint32_t>& token_states = *token_states_;
+  const uint32_t primary = token_states[labels[block_.primary_char]];
+  Message out = {{0, 0}, {0, 0}, false, false, 0, 0};
+  out.can_absent = (primary & absent_bits_) != 0;
+  // A secondary constrains nothing where its primary cannot be present.
+  // It does count where the primary is "?": observing it is evidence that
+  // the structure exists (T-374).
+  out.can_present = (primary & ~absent_bits_) != 0;
 
-  for (int node : tree.postorder) {
-    const int ni = node - n_tip;
-    const int kids[2] = {tree.left[ni], tree.right[ni]};
-
-    // Node absent: each child is absent, or gains the structure.
-    can_absent[node] = 1;
-    for (int kid : kids) {
-      const bool gain = present_value(kid) + 1 < absent_value(kid);
-      const Cost& c = gain ? present[kid] : absent[kid];
-      absent[node].changes += c.changes + (gain ? 1 : 0);
-      absent[node].mismatches += c.mismatches;
+  cand_.clear();
+  cand_sets_.clear();
+  if (out.can_present) {
+    cand_.push_back({{0, 0}, 0});
+    for (int j = 0; j < block_.n_secondaries; ++j) {
+      // "-" is not a state that a secondary takes: where the structure is
+      // present, it says nothing about which state occurs.  So drop it from
+      // a polymorphism, and read a lone "-" as "?".  Hopkins & St John's own
+      // code likewise never counts "-" as a mismatch.
+      const uint32_t states =
+        token_states[labels[block_.secondary_chars[j]]] & ~inapp_bit_;
+      cand_sets_.push_back(states ? states : ANY);
     }
+  }
+  if (out.can_absent) add_absent_pair({0, 0});
+  keep_useful(out);
+  return out;
+}
 
-    // Node present: Fitch downpass on each secondary, for each combination of
-    // the children's pairs.
-    cand.clear();
-    cand_pool.clear();
-    for (int i = first[kids[0]]; i < first[kids[0]] + count[kids[0]]; ++i) {
-      for (int k = first[kids[1]]; k < first[kids[1]] + count[kids[1]]; ++k) {
-        const uint32_t* x = pool.data() + pairs[i].sets;
-        const uint32_t* y = pool.data() + pairs[k].sets;
-        Cost c = {pairs[i].cost.changes + pairs[k].cost.changes,
-                  pairs[i].cost.mismatches + pairs[k].cost.mismatches};
-        const int at = static_cast<int>(cand_pool.size());
+HsjTerm::Message HsjTerm::root() {
+  // Any state, at no cost
+  Message out = {{0, 0}, {0, 0}, true, true, 0, 0};
+  cand_.assign(1, {{0, 0}, 0});
+  cand_sets_.assign(block_.n_secondaries, ANY);
+  keep_useful(out);
+  return out;
+}
+
+HsjTerm::Cost HsjTerm::if_absent(const Message& x) const {
+  const double INF = std::numeric_limits<double>::infinity();
+  const bool gain = (x.can_present ? value(x.present) : INF) + 1 <
+      (x.can_absent ? value(x.absent) : INF);
+  return gain ? Cost{x.present.changes + 1, x.present.mismatches} : x.absent;
+}
+
+HsjTerm::Message HsjTerm::join(const Message& a, const Message& b) {
+  const int m = block_.n_secondaries;
+  Message out = {{0, 0}, {0, 0}, true, false, 0, 0};
+
+  // Node absent: each neighbour is absent, or gains the structure.
+  const Cost from_a = if_absent(a);
+  const Cost from_b = if_absent(b);
+  out.absent = {from_a.changes + from_b.changes,
+                from_a.mismatches + from_b.mismatches};
+
+  // Node present: Fitch downpass on each secondary, for each combination of
+  // the neighbours' pairs.
+  cand_.clear();
+  cand_sets_.clear();
+  for (int i = a.first; i < a.first + a.count; ++i) {
+    for (int k = b.first; k < b.first + b.count; ++k) {
+      const uint32_t* x = sets_.data() + pairs_[i].sets;
+      const uint32_t* y = sets_.data() + pairs_[k].sets;
+      Cost c = {pairs_[i].cost.changes + pairs_[k].cost.changes,
+                pairs_[i].cost.mismatches + pairs_[k].cost.mismatches};
+      const int at = static_cast<int>(cand_sets_.size());
+      for (int j = 0; j < m; ++j) {
+        uint32_t both = x[j] & y[j];
+        if (!both) {
+          both = x[j] | y[j];
+          ++c.mismatches;
+        }
+        cand_sets_.push_back(both);
+      }
+      if (!out.can_present || value(c) < value(out.present)) {
+        out.present = c;
+        out.can_present = true;
+      }
+      cand_.push_back({c, at});
+    }
+  }
+  add_absent_pair(out.absent);
+  keep_useful(out);
+  return out;
+}
+
+double HsjTerm::close(const Message& a, const Message& b,
+                      const Message& c) const {
+  const int m = block_.n_secondaries;
+  const Cost from_a = if_absent(a);
+  const Cost from_b = if_absent(b);
+  const Cost from_c = if_absent(c);
+  double best = value({from_a.changes + from_b.changes + from_c.changes,
+                       from_a.mismatches + from_b.mismatches +
+                           from_c.mismatches});
+
+  for (int i = a.first; i < a.first + a.count; ++i) {
+    const uint32_t* x = sets_.data() + pairs_[i].sets;
+    for (int k = b.first; k < b.first + b.count; ++k) {
+      const uint32_t* y = sets_.data() + pairs_[k].sets;
+      for (int l = c.first; l < c.first + c.count; ++l) {
+        const uint32_t* z = sets_.data() + pairs_[l].sets;
+        Cost sum = {
+          pairs_[i].cost.changes + pairs_[k].cost.changes +
+              pairs_[l].cost.changes,
+          pairs_[i].cost.mismatches + pairs_[k].cost.mismatches +
+              pairs_[l].cost.mismatches
+        };
         for (int j = 0; j < m; ++j) {
           uint32_t both = x[j] & y[j];
           if (!both) {
             both = x[j] | y[j];
-            ++c.mismatches;
+            ++sum.mismatches;
           }
-          cand_pool.push_back(both);
+          if (!(both & z[j])) ++sum.mismatches;
         }
-        if (!can_present[node] || value(c) < value(present[node])) {
-          present[node] = c;
-          can_present[node] = 1;
-        }
-        cand.push_back({c, at});
+        best = std::min(best, value(sum));
       }
     }
-    add_absent_pair(absent[node]);
-    keep_useful(node);
   }
+  return block_.weight * best;
+}
 
+// Weighted score of one hierarchy block
+static double score_hierarchy_block(const TreeState& tree, HsjTerm&& term) {
+  std::vector<HsjTerm::Message> below(tree.n_node);
+  term.reserve(tree.n_node + 1);
+  for (int t = 0; t < tree.n_tip; ++t) below[t] = term.tip(t);
   const int root = tree.postorder.back();
-  return std::min(absent_value(root), present_value(root));
+  for (int node : tree.postorder) {
+    const HsjTerm::Message& l = below[tree.left[node - tree.n_tip]];
+    const HsjTerm::Message& r = below[tree.right[node - tree.n_tip]];
+    if (node == root) return term.close(l, r, term.root());
+    below[node] = term.up(l, r);
+  }
+  return 0.0;
 }
 
 double hsj_score(
@@ -243,9 +286,9 @@ double hsj_score(
   // Score each hierarchy block via HSJ DP
   double hsj_total = 0.0;
   for (const auto& block : hierarchy_blocks) {
-    hsj_total += block.weight * score_hierarchy_block(
-        tree, block, alpha, tip_labels, n_orig_chars, ds.inapp_state,
-        ds.token_states);
+    hsj_total += score_hierarchy_block(
+        tree, HsjTerm(block, alpha, tip_labels, n_orig_chars, ds.inapp_state,
+                      ds.token_states));
   }
 
   return fitch_total + hsj_total;

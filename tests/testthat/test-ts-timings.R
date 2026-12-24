@@ -30,7 +30,7 @@ test_that("driven search returns timings vector", {
   expected_names <- c("wagner_ms", "tbr_ms", "xss_ms", "rss_ms", "css_ms",
                       "ratchet_ms", "drift_ms", "final_tbr_ms", "fuse_ms",
                       "nni_ms", "nni_perturb_ms", "anneal_ms",
-                      "prune_reinsert_ms")
+                      "prune_reinsert_ms", "enum_ms")
   expect_equal(sort(names(timings)), sort(expected_names))
   expect_true(is.numeric(timings))
 
@@ -42,6 +42,17 @@ test_that("driven search returns timings vector", {
   expect_gt(timings[["tbr_ms"]], 0)
   expect_gt(timings[["ratchet_ms"]], 0)
   expect_gt(timings[["final_tbr_ms"]], 0)
+})
+
+test_that("time spent collecting equally optimal trees is reported", {
+  for (nThreads in 1:2) {
+    set.seed(4781)
+    result <- TreeSearch:::ts_driven_search(
+      td$contrast, td$tip_data, td$weight, td$levels,
+      maxReplicates = 2L, targetHits = 2L, verbosity = 0L, nThreads = nThreads
+    )
+    expect_gt(result$timings[["enum_ms"]], 0)
+  }
 })
 
 test_that("timings sum is plausible", {

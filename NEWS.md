@@ -126,7 +126,12 @@
   optimal tree.  Previously some equally good neighbours could be missed,
   particularly in datasets with inapplicable tokens.  Searches that find fewer
   than `poolMaxSize` trees may take longer as a result; set `maxSeconds` to
-  limit the time available.
+  limit the time available.  The time spent is reported as `enum_ms` in the
+  `timings` attribute.
+- Searches with `inapplicable = "hsj"` or `"xform"` are many times faster on
+  datasets of 65 or more leaves with inapplicable tokens outside the
+  hierarchy.  Trees that a search visits only in passing are no longer checked
+  exhaustively for improvements.
 - Constrained searches no longer return trees that break the constraint when
   `constraint` also contains a character that is ignored as trivial (for
   example, one that codes a single outgroup taxon `0` and all others `1`), or a
@@ -585,15 +590,12 @@
   you are handed rather than of a rooting discarded during search.  It is an
   upper bound on the rooting-free minimum, exceeding it by at most the total
   number of secondary characters across hierarchy blocks (attained exactly by
-  87--98% of rootings in simulation).  This changes reporting only -- what the
-  search optimizes is untouched.
+  87--98% of rootings in simulation).
 
-  `MaximizeParsimony()` now also warns when the trees it returns do not share a
-  length at that common rooting, which can happen because pool membership is
-  still decided on scores taken at differing rootings.  Only the x-transformation
-  is affected; HSJ reporting is deliberately unchanged, since there
-  rooting-invariance is a property the method requires rather than a convention
-  to pick -- and it is now delivered, as the next entry describes.
+  Searches also compare trees by this score.  Previously, a tree could be
+  accepted on its score at another rooting, so the trees returned could differ in
+  length, and shorter or equally short trees could be missed.  Only the
+  x-transformation is affected.
 
 - `inapplicable = "hsj"` scores no longer depend on where the tree is rooted.
   Hopkins & St John (2021) define the score as a minimum over internal-node
@@ -623,8 +625,7 @@
   wherever every taxon shares the controlling primary's presence, and Figure 1
   of the paper still scores 7 and 5.
 
-  Unlike the x-transformation change above, this one alters what the search
-  optimizes: the criterion is now a function of the unrooted tree, so
+  This too alters what the search optimizes: the criterion is now a function of the unrooted tree, so
   `MaximizeParsimony()`'s reported score matches `TreeLength()` of the trees it
   returns without any re-scoring, and every tree in a returned set shares that
   length.  A secondary character is treated as unconstrained only at taxa whose
