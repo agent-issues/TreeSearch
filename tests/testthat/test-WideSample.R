@@ -31,14 +31,49 @@ test_that("n = 1 returns the medoid deterministically", {
   expect_equal(result, WideSample(trees, 1, dist = d))  # deterministic, no RNG
 })
 
-test_that("n = 1 medoid falls back to a matrix-free seed past the ceiling", {
+test_that("n = 1 returns a central tree without building a matrix", {
   skip_if_not_installed("TreeDist")
-  withr::local_options(WideSample.buildCeiling = 5L)
-  trees <- as.phylo(0:9, nTip = 8)  # 10 > the (lowered) build ceiling of 5
+  trees <- as.phylo(seq(0, 10000, length.out = 150), nTip = 8)
   names(trees) <- paste0("t", seq_along(trees))
-  result <- WideSample(trees, 1)    # function path, no matrix built
-  expect_equal(length(result), 1)
-  expect_true(all(names(result) %in% names(trees)))
+  centrality <- rowMeans(as.matrix(TreeDist::ClusteringInfoDistance(trees)))
+  columnsOnly <- function(tree1, tree2 = NULL) {
+    if (is.null(tree2) && length(tree1) > 2) stop("Full matrix requested")
+    TreeDist::ClusteringInfoDistance(tree1, tree2)
+  }
+
+  # Too many trees for a matrix
+  withr::with_options(list(WideSample.buildCeiling = 5L), {
+    result <- WideSample(trees, 1, dist = columnsOnly)
+    # All trees serve as references in a small set, so the medoid is exact
+    few <- trees[1:10]
+    expect_identical(
+      names(WideSample(few, 1)),
+      names(few)[which.min(rowSums(as.matrix(
+        TreeDist::ClusteringInfoDistance(few))))]
+    )
+  })
+  expect_length(result, 1)
+  # Reference trees are a sample, so the result is near-optimal
+  expect_lt(centrality[[names(result)]], quantile(centrality, 0.1))
+
+  # Too slow to build a matrix
+  local_mocked_bindings(.WideSampleMatrixSlow = function(...) TRUE)
+  expect_identical(WideSample(trees, 1, dist = columnsOnly), result)
+
+  # Fewer reference trees are used when time is short
+  counter <- new.env(parent = emptyenv())
+  counter[["n"]] <- 0
+  counting <- function(tree1, tree2 = NULL) {
+    if (length(tree2) == length(trees)) {
+      counter[["n"]] <- counter[["n"]] + 1
+    }
+    columnsOnly(tree1, tree2)
+  }
+  WideSample(trees, 1, dist = counting, maxSeconds = 1e-6)
+  expect_equal(counter[["n"]], 10 + 1)  # Including one to check validity
+  counter[["n"]] <- 0
+  WideSample(trees, 1, dist = counting, maxSeconds = Inf)
+  expect_equal(counter[["n"]], 100 + 1)
 })
 
 test_that("WideSample selects more diverse trees than random draws", {
@@ -265,10 +300,6 @@ test_that("FarFirst() is called with named arguments, robust to formal order", {
 
   trees <- as.phylo(0:9, nTip = 8)
   expect_length(WideSample(trees, 3, effort = 1), 3)      # tier-1 selection
-  expect_length(TreeSearch:::.WideSampleMedoid(
-    dist = function(a, b) rep(0, length(trees)),
-    trees = trees, nTrees = length(trees), dmat = NULL, buildCeiling = 0L
-  ), 1)
 })
 
 test_that("effort 1/2/3 return valid diverse subsets", {
@@ -336,6 +367,70 @@ test_that(".SelectWideSampleTier keys on (matrix-available, N)", {
   expect_equal(sel(2L, TRUE, 20000L, ceil), 2L)
   expect_equal(sel(3L, TRUE, 20000L, ceil), 3L)
   expect_equal(sel(4L, TRUE, 20000L, ceil), 4L)
+})
+
+test_that(".SelectWideSampleTier avoids matrices that are slow to build", {
+  sel <- TreeSearch:::.SelectWideSampleTier
+  ceil <- 12000L
+  exCeil <- 200L
+  for (nTrees in c(50L, 5000L)) {
+    expect_equal(sel(NULL, FALSE, nTrees, ceil, exCeil, TRUE,
+                     matrixSlow = TRUE), 1L)
+  }
+  # A matrix that already exists costs nothing to build
+  expect_equal(sel(NULL, TRUE, 5000L, ceil, exCeil, TRUE, matrixSlow = TRUE),
+               2L)
+  # A forced effort is honoured
+  for (effort in 1:4) {
+    expect_equal(sel(effort, FALSE, 5000L, ceil, exCeil, TRUE,
+                     matrixSlow = TRUE), effort)
+  }
+})
+
+test_that(".WideSampleMatrixSlow() reflects trees, leaves and time limit", {
+  slow <- TreeSearch:::.WideSampleMatrixSlow
+  expect_false(slow(1000, 40, 22, 60))
+  expect_true(slow(12000, 40, 22, 60))
+  expect_true(slow(1000, 200, 22, 60))
+  expect_true(slow(1000, 40, 22, 1))
+  expect_false(slow(12000, 200, 22, Inf))
+  # Integer input does not overflow
+  expect_true(slow(100000L, 1000L, 22L, 60))
+  # A matrix is cheaper than calculating most of its columns individually
+  expect_false(slow(12000, 40, 11000, 60))
+})
+
+test_that("maxSeconds limits time spent calculating distances", {
+  skip_if_not_installed("TreeDist")
+  trees <- as.phylo(0:59, nTip = 12)
+  columnsOnly <- function(tree1, tree2 = NULL) {
+    if (is.null(tree2) && length(tree1) > 2) stop("Full matrix requested")
+    TreeDist::ClusteringInfoDistance(tree1, tree2)
+  }
+  expect_error(WideSample(trees, 2, dist = columnsOnly), "Full matrix")
+
+  # Pretend that distances are slow, but heed `maxSeconds`
+  local_mocked_bindings(.WideSampleMatrixSlow = function(
+    nTrees, nTip, nCol, maxSeconds) {
+    expect_equal(c(nTrees, nTip, nCol), c(60, 12, 7))
+    maxSeconds < 60
+  })
+  expect_identical(WideSample(trees, 5, dist = columnsOnly, maxSeconds = 59),
+                   WideSample(trees, 5, effort = 1))
+  expect_error(WideSample(trees, 5, dist = columnsOnly, maxSeconds = Inf),
+               "Full matrix")
+  # A specified effort takes precedence
+  expect_error(
+    WideSample(trees, 5, dist = columnsOnly, effort = 2, maxSeconds = 1),
+    "Full matrix"
+  )
+  # Existing distances are used
+  d <- TreeDist::ClusteringInfoDistance(trees)
+  expect_identical(WideSample(trees, 5, dist = d, effort = 2, maxSeconds = 59),
+                   WideSample(trees, 5, dist = d, effort = 2))
+
+  expect_error(WideSample(trees, 5, maxSeconds = 0), "maxSeconds")
+  expect_error(WideSample(trees, 1, maxSeconds = NA), "maxSeconds")
 })
 
 test_that(".WideSampleColumnOracle probes the (tree, trees) contract", {
@@ -421,10 +516,4 @@ test_that("matrix-free FarFirst selects as from a pre-computed matrix", {
     WideSample(trees, 6, dist = TreeDist::ClusteringInfoDistance(trees),
                effort = 1)
   )
-  # The matrix-free medoid fallback picks the same seed as a phylo oracle.
-  phyloCol <- function(i) {
-    as.numeric(TreeDist::ClusteringInfoDistance(trees[[i]], trees))
-  }
-  seed <- Coreset::FarFirst(k = 1L, d = phyloCol, N = length(trees))
-  expect_equal(WideSample(trees, 1)[[1]], trees[[seed]])
 })
