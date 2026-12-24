@@ -1483,6 +1483,16 @@ consensus_server <- function(id, r,
       }
     })
 
+    # List dropped tips whenever they change. This can't be left to the
+    # input$keepNTips observer, which ignores changes that the app itself makes:
+    # for example, on choosing how many tips to show when trees are loaded.
+    observeEvent(
+      list(r$visibleConfigs, r$treeHash,
+           # Avoid slow rogue analysis if the result will not be shown
+           if ("consConfig" %in% r$visibleConfigs) DroppedTips()),
+      UpdateDroppedTaxaDisplay()
+    )
+
     # Force reactive UI-update functions to run whenever their dependencies
     # change. Without these observers, the reactives are never consumed on
     # initial load, leaving inputs with their placeholder values.
@@ -1549,10 +1559,6 @@ consensus_server <- function(id, r,
         r$outgroup <- input$outgroup
       }
     }, ignoreInit = TRUE, ignoreNULL = FALSE)
-
-    observeEvent(r$visibleConfigs, {
-      UpdateDroppedTaxaDisplay()
-    })
 
     ############################################################################
     # Cross-module reactivity: observe state changes -> update module inputs

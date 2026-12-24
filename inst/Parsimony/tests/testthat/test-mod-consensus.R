@@ -680,3 +680,53 @@ test_that("Split support is shown and logged when no character is mapped", {
   expect_gt(nLabels[[1]], 0)
   expect_equal(nLabels[[2]], nLabels[[1]])
 })
+
+test_that("Dropped tips are listed as soon as trees are loaded", {
+  skip_if_not_installed("Rogue")
+  sent <- new.env()
+  sent$js <- character(0)
+  runjs <- function(code) assign("js", c(sent$js, code), envir = sent)
+  source(test_path("../../server/mod_consensus.R"), local = TRUE)
+
+  # t9 is a rogue
+  base <- ape::read.tree(text = "((t1,(t2,(t3,t4))),((t5,t6),(t7,t8)));")
+  trees <- structure(lapply(paste0("t", c(1, 3, 5, 7, 8, 2)), function(where) {
+    TreeTools::AddTip(base, where, "t9")
+  }), class = "multiPhylo")
+  trees <- TreeTools::RenumberTips(trees, paste0("t", 1:9))
+
+  r <- make_cons_state(visibleConfigs = c("consConfig", "droppedTips"))
+  testServer(
+    consensus_server,
+    args = stub_cons_args(r, AnyTrees = reactive(length(r$trees) > 0),
+                          tipLabels = reactive(r$trees[[1]]$tip.label)),
+    {
+      session$setInputs(
+        outgroup = NULL, neverDrop = NULL, consP = 1, whichTree = 0L,
+        concordance = "none", mapDisplay = character(0), excludedTip = "",
+        keepNTips = 0L
+      )
+      session$elapse(200)
+      sent$js <- character(0)
+      r$trees <- trees
+      r$treeHash <- "with-rogue"
+      session$flushReact()
+      expect_equal(DroppedTips(), "t9")
+      # Without waiting for the user to change a setting.
+      # The browser's response to updateNumericInput() is ignored.
+      session$setInputs(keepNTips = r$keepNTips)
+      display <- grep("#droppedTips'", sent$js, fixed = TRUE, value = TRUE)
+      expect_match(display[length(display)], "show()", fixed = TRUE)
+      expect_match(grep("#droppedList').html(", sent$js, fixed = TRUE,
+                        value = TRUE), "t9", fixed = TRUE, all = FALSE)
+
+      # Nothing to list
+      r$trees <- trees[c(1, 1, 1)]
+      r$treeHash <- "no-rogue"
+      session$flushReact()
+      expect_equal(DroppedTips(), character(0))
+      display <- grep("#droppedTips'", sent$js, fixed = TRUE, value = TRUE)
+      expect_match(display[length(display)], "hide()", fixed = TRUE)
+    }
+  )
+})

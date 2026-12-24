@@ -243,6 +243,9 @@
   Exclusions are cleared, unless the new dataset contains exactly the same taxa;
   either way, the app says so.
 
+- `EasyTrees()` lists the tips left out of a consensus tree as soon as it is
+  shown, not only once a setting has been changed.
+
 - `EasyTrees()` retains taxon names when loading data from an Excel
   spreadsheet, instead of naming taxa after the column header (`Taxon1`,
   `Taxon2`, ...); the R script that it logs now does the same.
