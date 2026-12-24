@@ -125,6 +125,42 @@ ReadNewick <- function(filepath) {
   trees
 }
 
+# Advice if a spreadsheet does not have the expected layout
+checkStart <- "Check the sheet, and the first character row and column."
+
+# Coding matrix from a spreadsheet, as read by readxl::read_excel() with
+# `col_types = "text"`: taxon names are in column `nameCol`, with characters in
+# the columns to its right.
+# Rows with neither a name nor any codings are ignored. Blank cells (NA) are
+# treated as missing data; attribute "blankTaxa" names the taxa that have some.
+# Keep the code logged by UpdateData() in step with this function.
+SheetToMatrix <- function(sheet, nameCol) {
+  nameBlank <- is.na(sheet[[nameCol]])
+  dat <- as.matrix(sheet[, -seq_len(nameCol)])
+  blank <- is.na(dat)
+  unused <- nameBlank & rowSums(!blank) == 0
+  if (all(unused)) {
+    stop("no taxa found. ", checkStart)
+  }
+  if (any(nameBlank & !unused)) {
+    stop("some rows contain data but no taxon name. ", checkStart)
+  }
+
+  # `[[`, not unlist(): MatrixToPhyDat() would use the names that
+  # unlist() adds ("Taxon1", "Taxon2", ...) as the leaf labels
+  taxNames <- gsub(" ", "_", trimws(sheet[[nameCol]]))[!unused]
+  repeated <- unique(taxNames[duplicated(taxNames)])
+  if (length(repeated)) {
+    stop("taxon names are repeated (", ListTaxa(repeated), "). ", checkStart)
+  }
+
+  dat[blank] <- "?"
+  dat <- dat[!unused, , drop = FALSE]
+  rownames(dat) <- taxNames
+  structure(dat, blankTaxa = taxNames[rowSums(blank)[!unused] > 0],
+            blankRows = any(unused))
+}
+
 #' @param id Module namespace id.
 #' @param r AppState reactiveValues.
 #' @param parent_session The top-level Shiny session (for cross-module
@@ -458,7 +494,10 @@ data_server <- function(id, r, parent_session, callbacks, log_fns) {
         r$loadDataCode <- NULL
         r$bestSearchScore <- NULL
 
-        if (length(grep("\\.xlsx?$", dataFile))) {
+        # Why the file could not be read, to tell the user
+        readProblem <- NULL
+        isSheet <- length(grep("\\.xlsx?$", dataFile)) > 0
+        if (isSheet) {
           if (!requireNamespace("readxl", quietly = TRUE)) {
             install.packages("readxl")
           }
@@ -484,21 +523,24 @@ data_server <- function(id, r, parent_session, callbacks, log_fns) {
             )
 
             firstCol <- SheetStart(input$readxlSkipCols) - 1L
+            if (ncol(tibble) <= firstCol) {
+              stop("no characters found. ", checkStart)
+            }
             chars <- colnames(tibble)[-seq_len(firstCol)]
-            # `[[`, not unlist(): MatrixToPhyDat() would use the names that
-            # unlist() adds ("Taxon1", "Taxon2", ...) as the leaf labels
             taxNames <- gsub(" ", "_", trimws(tibble[[firstCol]]))
             output$readxl_taxa <- renderUI(HTML(paste(
               "<em>Taxon names</em>:",
-              paste(head(taxNames, 3), collapse = ", "), "...\n")))
+              paste(head(taxNames[!is.na(taxNames)], 3), collapse = ", "), "...\n")))
             output$readxl_chars <- renderUI(HTML(paste(
               "<em>Character names</em>:",
               paste(head(chars, 3), collapse = ", "), "...")))
             r$chars <- chars
 
-            dat <- as.matrix(tibble[, -seq_len(firstCol)])
-            rownames(dat) <- taxNames
-            dat <- MatrixToPhyDat(dat)
+            codings <- SheetToMatrix(tibble, firstCol)
+            blankTaxa <- attr(codings, "blankTaxa")
+            blankRows <- attr(codings, "blankRows")
+            attr(codings, "blankTaxa") <- attr(codings, "blankRows") <- NULL
+            dat <- MatrixToPhyDat(codings)
             if (attr(dat, "nr") == 0) {
               stop("No characters loaded; throw error")
             }
@@ -519,20 +561,37 @@ data_server <- function(id, r, parent_session, callbacks, log_fns) {
               "  .name_repair = \"minimal\",",
               "  col_types = \"text\"",
               ")",
+              if (blankRows) c(
+                "# Ignore blank rows",
+                paste0("excelSheet <- excelSheet[!is.na(excelSheet[[",
+                       firstCol, "]]), ]")
+              ),
               paste0("dat <- as.matrix(excelSheet[, -seq_len(",
                      firstCol, ")])"),
+              if (length(blankTaxa)) {
+                "dat[is.na(dat)] <- \"?\" # Treat blank cells as missing data"
+              },
               paste0("rownames(dat) <- gsub(\" \", \"_\", trimws(excelSheet[[",
                      firstCol, "]]))"),
               "dataset <- MatrixToPhyDat(dat)"
             ))
 
+            if (length(blankTaxa)) {
+              Notification(type = "warning", duration = 10, paste0(
+                "Blank cells treated as missing data (?) in: ",
+                ListTaxa(blankTaxa), "."))
+            }
+
             dat
-          }, error = function(e) NULL)
+          }, error = function(e) {
+            readProblem <<- conditionMessage(e)
+            NULL
+          })
         } else {
           hideElement("readxl_options")
         }
 
-        if (is.null(r$dataset)) suppressWarnings({
+        if (is.null(r$dataset) && !isSheet) suppressWarnings({
           r$dataset <- tryCatch({
             r$readDataFile <- "ReadTntAsPhyDat(dataFile)"
             ReadTntAsPhyDat(dataFile)
@@ -577,6 +636,12 @@ data_server <- function(id, r, parent_session, callbacks, log_fns) {
             }
             dat
           }, error = function(e) {
+            # ReadCharacters() returns a list if it finds no matrix
+            readProblem <<- if (is.null(r$chars) || is.list(r$chars)) {
+              "no character matrix found."
+            } else {
+              conditionMessage(e)
+            }
             r$readDataFile <- NULL
             NULL
           }))
@@ -610,7 +675,8 @@ data_server <- function(id, r, parent_session, callbacks, log_fns) {
       }
 
       if (is.null(r$dataset)) {
-        Notification(type = "error", "Could not read data from file")
+        Notification(type = "error", duration = 10, paste(
+          c("Could not read data from file", readProblem), collapse = ": "))
         # Consensus module observes nChars() for plottedChar/searchChar (T-063)
         return("Could not read data from file")
       } else {

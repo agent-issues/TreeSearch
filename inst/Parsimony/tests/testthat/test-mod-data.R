@@ -14,6 +14,7 @@ typingJiffy <- 105
 aFewTrees <- 48L
 fastSampleAbove <- 512L
 LogMsg <- function(...) invisible(NULL)
+ListTaxa <- function(taxa) paste(gsub("_", " ", taxa), collapse = ", ")
 
 # Source the module under test (relative to tests/testthat/)
 source("../../server/mod_data.R", local = TRUE)
@@ -429,6 +430,13 @@ test_that("Loading new data clears notes and hash from the old", {
   writeLines(c("xread", "4 5", matrixLines, ";", "proc /;"), tntFile)
   writeLines("this is not a data file", junkFile)
 
+  modEnv <- environment(data_server)
+  oldNotification <- get("Notification", modEnv)
+  on.exit(assign("Notification", oldNotification, envir = modEnv), add = TRUE)
+  notes <- character(0)
+  assign("Notification", function(ui, ...) notes <<- c(notes, ui),
+         envir = modEnv)
+
   r <- make_data_state(readTreeFile = NULL)
   shiny::testServer(
     data_server,
@@ -452,6 +460,7 @@ test_that("Loading new data clears notes and hash from the old", {
                                               datapath = junkFile))
       expect_null(r$dataset)
       expect_null(r$dataHash)
+      expect_match(notes[length(notes)], "file: no character matrix found")
     }
   )
 })
@@ -491,11 +500,19 @@ test_that("Cleared number boxes are tolerated", {
   )
 })
 
-# Load sheet `sheet` of testdata/taxa.xlsx, whose taxa are "Sp 1" ... "Sp 5",
-# through the module.  Returns the dataset it settles on, and the dataset
-# obtained by running the code that it logs for the user.
-upload_excel <- function(sheet, skipCols = 2L) {
-  xlFile <- normalizePath(test_path("testdata", "taxa.xlsx"))
+# Load sheet `sheet` of a spreadsheet, whose taxa are "Sp 1" ... "Sp 5",
+# through the module.  Returns the dataset it settles on, the dataset
+# obtained by running the code that it logs for the user, and notifications.
+upload_excel <- function(sheet, skipCols = 2L,
+                         xlFile = test_path("testdata", "taxa.xlsx")) {
+  xlFile <- normalizePath(xlFile)
+  modEnv <- environment(data_server)
+  oldNotification <- get("Notification", modEnv)
+  on.exit(assign("Notification", oldNotification, envir = modEnv))
+  notes <- character(0)
+  assign("Notification", function(ui, ..., type = "default") {
+    notes <<- c(notes, setNames(ui, type))
+  }, envir = modEnv)
   code <- character(0)
   log_fns <- stub_log_fns
   log_fns$LogCode <- function(...) code <<- c(code, ...)
@@ -503,8 +520,10 @@ upload_excel <- function(sheet, skipCols = 2L) {
 
   # The module compares the upload with the copy cached in tempdir()
   cached <- file.path(tempdir(), basename(xlFile))
-  file.copy(xlFile, cached, overwrite = TRUE)
-  on.exit(unlink(cached))
+  if (!file.exists(cached)) {
+    file.copy(xlFile, cached)
+  }
+  on.exit(unlink(cached), add = TRUE)
 
   r <- make_data_state()
   r$dataFileVisible <- TRUE
@@ -516,8 +535,8 @@ upload_excel <- function(sheet, skipCols = 2L) {
     {
       session$setInputs(dataSource = "file", readxl_sheet = sheet,
                         readxlSkip = 2L, readxlSkipCols = skipCols)
-      code <<- character(0)
-      session$setInputs(dataFile = data.frame(name = "taxa.xlsx",
+      code <<- notes <<- character(0)
+      session$setInputs(dataFile = data.frame(name = basename(xlFile),
                                               datapath = xlFile))
       dataset <<- r$dataset
     }
@@ -526,7 +545,7 @@ upload_excel <- function(sheet, skipCols = 2L) {
   oldWd <- setwd(dirname(xlFile))
   on.exit(setwd(oldWd), add = TRUE)
   eval(parse(text = code), logEnv)
-  list(dataset = dataset, logged = logEnv$dataset)
+  list(dataset = dataset, logged = logEnv$dataset, notes = notes)
 }
 
 test_that("Excel imports keep taxon names", {
@@ -546,6 +565,44 @@ test_that("Excel imports keep taxon names", {
   offset <- upload_excel("Offset", skipCols = 3L)
   expect_equal(names(offset$dataset), taxa)
   expect_equal(PhyDatToMatrix(offset$logged), PhyDatToMatrix(offset$dataset))
+})
+
+test_that("Blank cells and rows in spreadsheets are tolerated", {
+  skip_if_not_installed("readxl")
+  gapFile <- test_path("testdata", "gaps.xlsx")
+  gaps <- upload_excel("Gaps", xlFile = gapFile)
+  # Rows 4 and 7 are blank; "Sp 6" has a name, but no codings
+  expect_equal(names(gaps$dataset), paste0("Sp_", 1:6))
+  mat <- PhyDatToMatrix(gaps$dataset)
+  expect_equal(mat["Sp_2", ], c("0", "1", "?", "1"), ignore_attr = TRUE)
+  expect_equal(mat["Sp_6", ], rep("?", 4), ignore_attr = TRUE)
+  expect_equal(PhyDatToMatrix(gaps$logged), mat)
+  expect_match(gaps$notes[names(gaps$notes) == "warning"],
+               "missing data (?) in: Sp 2, Sp 6.", fixed = TRUE)
+
+  # No such warning, or extra code, without gaps
+  expect_false("warning" %in% names(upload_excel("Headed")$notes))
+})
+
+test_that("Reasons that a file cannot be read are given", {
+  skip_if_not_installed("readxl")
+  Problem <- function(...) {
+    upload <- upload_excel(...)
+    expect_null(upload$dataset)
+    upload$notes[names(upload$notes) == "error"]
+  }
+  gapFile <- test_path("testdata", "gaps.xlsx")
+  expect_match(Problem("Unnamed", xlFile = gapFile),
+               "Could not read .*: some rows contain data but no taxon name")
+  expect_match(Problem("Repeated", xlFile = gapFile),
+               "taxon names are repeated (Sp 1).", fixed = TRUE)
+  expect_match(Problem("Notes", xlFile = gapFile), "no characters found")
+
+  notSheet <- tempfile(fileext = ".xlsx")
+  on.exit(unlink(notSheet))
+  writeLines("Not a spreadsheet", notSheet)
+  expect_match(Problem("Sheet 1", xlFile = notSheet),
+               "Could not read data from file: .+")
 })
 
 # Load a Nexus matrix through the module; return the dataset and notifications

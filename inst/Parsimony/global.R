@@ -422,6 +422,13 @@ EnC <- function(...) {
   }
 }
 
+# Human-readable list of taxa, giving the first `n` in full
+ListTaxa <- function(taxa, n = 5L) {
+  nMore <- length(taxa) - n
+  paste0(paste(gsub("_", " ", head(taxa, n), fixed = TRUE), collapse = ", "),
+         if (nMore > 0) paste(" and", nMore, "more"))
+}
+
 # Shiny modules — sourced here so ui.R can call xxx_ui() at definition time
 source("server/mod_references.R")
 source("server/mod_downloads.R")
