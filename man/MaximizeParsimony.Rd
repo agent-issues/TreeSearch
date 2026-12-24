@@ -498,9 +498,7 @@ read.  From \code{effort} rung 5 the ladder raises \code{enumMaxTrees} for you.
 \item \strong{MPT-enumeration time.} After the main search, a TBR plateau walk
 looks for further equal-score trees; then every \acronym{SPR} neighbour
 of each optimal tree is scored exactly, and any that is also optimal is
-added.  (With \code{inapplicable = "xform"}, where length depends on the
-position of the root, some optimal neighbours can still be missed.)
-Both steps share a time reserve of
+added.  Both steps share a time reserve of
 \code{maxSeconds * enumTimeFraction}.  If this phase times out it
 returns a \emph{partial} set (the run reports \code{stop = "timeout"}); allow more
 \code{maxSeconds}, or raise \code{enumTimeFraction}, for a more complete set.

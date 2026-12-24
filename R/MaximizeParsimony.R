@@ -722,9 +722,7 @@
 #'   \item **MPT-enumeration time.** After the main search, a TBR plateau walk
 #'     looks for further equal-score trees; then every \acronym{SPR} neighbour
 #'     of each optimal tree is scored exactly, and any that is also optimal is
-#'     added.  (With `inapplicable = "xform"`, where length depends on the
-#'     position of the root, some optimal neighbours can still be missed.)
-#'     Both steps share a time reserve of
+#'     added.  Both steps share a time reserve of
 #'     `maxSeconds * enumTimeFraction`.  If this phase times out it
 #'     returns a *partial* set (the run reports `stop = "timeout"`); allow more
 #'     `maxSeconds`, or raise `enumTimeFraction`, for a more complete set.
