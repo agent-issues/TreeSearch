@@ -259,6 +259,11 @@
 
 - `PlotCharacter()` accepts a named `tokenCol`, matching colours to tokens by
   name, instead of failing with an error.
+- `WideSample()` no longer calculates every pairwise distance, which could take
+  hours, when this is expected to take longer than `maxSeconds`; unless `effort`
+  is specified, it uses the faster `FarFirst()` approach instead.
+  `WideSample(n = 1)` now returns a central tree, rather than a peripheral one,
+  from sets too large for a distance matrix.
 - `WideSample()` no longer selects similar trees when `dist` is a measure of
   similarity.  `TreeDist::NyeSimilarity()` is now used as a distance; other
   similarity functions, such as `TreeDist::MASTSize()`, and matrices whose

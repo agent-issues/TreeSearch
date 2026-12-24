@@ -10,7 +10,8 @@
   nTrees,
   ceiling,
   exactCeiling = 200L,
-  highsAvailable = requireNamespace("highs", quietly = TRUE)
+  highsAvailable = requireNamespace("highs", quietly = TRUE),
+  matrixSlow = FALSE
 )
 }
 \value{
@@ -25,5 +26,8 @@ ceiling cannot reach them (building the matrix would exhaust memory). The
 exact tier is additionally gated on a (smaller) exact ceiling and on the
 \pkg{highs} package being installed; \code{Grasp()} (\code{effort = 3}) is never
 auto-selected.
+If building a matrix would be too slow (\code{matrixSlow}; see
+\code{.WideSampleMatrixSlow()}), automatic selection opts for the matrix-free
+tier; a forced effort is honoured.
 }
 \keyword{internal}

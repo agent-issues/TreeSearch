@@ -51,12 +51,21 @@ is too large to store the distance matrix in memory; pass a pre-computed
 
 \item{maxSeconds}{Numeric: wall-clock budget, in seconds, for the
 refinement (\code{effort = 2}, \code{3}) and exact (\code{effort = 4}) tiers.
-Default \code{60}.}
+Default \code{60}.
+This does not include the time taken to calculate distances.  Unless
+\code{effort} is specified, a full distance matrix will only be calculated if
+this is expected to take less than \code{maxSeconds}; use \code{maxSeconds = Inf} to
+remove this restriction.
+If \code{effort} is \code{2}, \code{3} or \code{4}, all distances are calculated, however long
+this takes.  \code{FarFirst()} (\code{effort = 1}) calculates around
+\code{n * length(trees)} distances, and is not subject to a time limit.}
 }
 \value{
 A \code{multiPhylo} object of length \code{min(n, length(trees))} containing
 a topologically diverse (Max-Min) subset of \code{trees}.
-If \code{n == 1}, the single most central tree (the medoid) is returned.
+If \code{n == 1}, the single most central tree (the medoid) is returned; if
+calculating all distances is not affordable, centrality is measured relative
+to an evenly spaced sample of 10--100 trees, as \code{maxSeconds} allows.
 Attributes of the input (e.g. \code{score}, \code{hits_to_best}) are preserved,
 except \code{firstHit}, which describes the pre-subset set of trees and is
 dropped; call \code{\link[=WhenFirstHit]{WhenFirstHit()}} on the result to recompute it.
@@ -104,6 +113,14 @@ With \code{effort = NULL} (default) the tier is chosen automatically from
 \code{length(trees)}: the exact solver for small sets (up to ~200 trees, when
 \pkg{highs} is available), \code{DropAdd()} while the distance matrix is
 affordable to build, and \code{FarFirst()} beyond that.
+A matrix is affordable if it fits in memory and is expected to take no
+longer than \code{maxSeconds} to calculate: at the default of 60 seconds, up to
+around 1700 trees with 40 leaves, or 900 trees with 75 leaves.
+The expected time is computed from the number of trees and leaves, not
+measured, so the choice does not depend on the speed of the machine.
+It is calibrated to \code{ClusteringInfoDistance()} on a typical desktop; where
+\code{dist} is much faster (e.g. \code{\link[TreeDist:RobinsonFoulds]{TreeDist::RobinsonFoulds()}}), a larger
+\code{maxSeconds} will allow \code{DropAdd()} to be used with more trees.
 \code{Grasp()} (\code{effort = 3}) is never selected automatically, as its cost grows
 steeply with \code{n}.  A dense
 distance matrix is roughly \code{8 * length(trees)^2} bytes (about 1.1 GB at

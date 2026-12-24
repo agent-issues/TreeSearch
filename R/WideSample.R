@@ -43,6 +43,14 @@
 #' `length(trees)`: the exact solver for small sets (up to ~200 trees, when
 #' \pkg{highs} is available), `DropAdd()` while the distance matrix is
 #' affordable to build, and `FarFirst()` beyond that.
+#' A matrix is affordable if it fits in memory and is expected to take no
+#' longer than `maxSeconds` to calculate: at the default of 60 seconds, up to
+#' around 1700 trees with 40 leaves, or 900 trees with 75 leaves.
+#' The expected time is computed from the number of trees and leaves, not
+#' measured, so the choice does not depend on the speed of the machine.
+#' It is calibrated to `ClusteringInfoDistance()` on a typical desktop; where
+#' `dist` is much faster (e.g. [TreeDist::RobinsonFoulds()]), a larger
+#' `maxSeconds` will allow `DropAdd()` to be used with more trees.
 #' `Grasp()` (`effort = 3`) is never selected automatically, as its cost grows
 #'  steeply with `n`.  A dense
 #' distance matrix is roughly `8 * length(trees)^2` bytes (about 1.1 GB at
@@ -95,10 +103,19 @@
 #' @param maxSeconds Numeric: wall-clock budget, in seconds, for the
 #'   refinement (`effort = 2`, `3`) and exact (`effort = 4`) tiers.
 #'   Default `60`.
+#'   This does not include the time taken to calculate distances.  Unless
+#'   `effort` is specified, a full distance matrix will only be calculated if
+#'   this is expected to take less than `maxSeconds`; use `maxSeconds = Inf` to
+#'   remove this restriction.
+#'   If `effort` is `2`, `3` or `4`, all distances are calculated, however long
+#'   this takes.  `FarFirst()` (`effort = 1`) calculates around
+#'   `n * length(trees)` distances, and is not subject to a time limit.
 #'
 #' @return A `multiPhylo` object of length `min(n, length(trees))` containing
 #' a topologically diverse (Max-Min) subset of `trees`.
-#' If `n == 1`, the single most central tree (the medoid) is returned.
+#' If `n == 1`, the single most central tree (the medoid) is returned; if
+#' calculating all distances is not affordable, centrality is measured relative
+#' to an evenly spaced sample of 10--100 trees, as `maxSeconds` allows.
 #' Attributes of the input (e.g. `score`, `hits_to_best`) are preserved,
 #' except `firstHit`, which describes the pre-subset set of trees and is
 #' dropped; call [WhenFirstHit()] on the result to recompute it.
@@ -227,13 +244,19 @@ WideSample <- function(
   }
   matrixAvailable <- !is.null(dmat)
 
+  if (!is.numeric(maxSeconds) || length(maxSeconds) != 1L ||
+      is.na(maxSeconds) || maxSeconds <= 0) {
+    stop("`maxSeconds` must be a single positive number (or Inf)")
+  }
+
   # A single tree has no pairwise distance to maximize; return the medoid (the
   # most central tree) as the most representative single choice. Independent of
-  # `effort`/`maxSeconds`, so handled before they are validated.
+  # `effort`, so handled before it is validated.
   if (n == 1L) {
     # Return:
     return(.SubsetMultiPhylo(
-      trees, .WideSampleMedoid(dist, trees, nTrees, dmat, buildCeiling)
+      trees,
+      .WideSampleMedoid(dist, trees, nTrees, dmat, buildCeiling, maxSeconds)
     ))
   }
 
@@ -244,14 +267,13 @@ WideSample <- function(
     }
   }
 
-  if (!is.numeric(maxSeconds) || length(maxSeconds) != 1L ||
-      is.na(maxSeconds) || maxSeconds <= 0) {
-    stop("`maxSeconds` must be a single positive number (or Inf)")
-  }
-
   # --- select the solver tier on (matrix-available, N) ----------------------
-  tier <- .SelectWideSampleTier(effort, matrixAvailable, nTrees,
-                                buildCeiling, exactCeiling)
+  # FarFirst reads one column per selected tree, plus two to find its seed.
+  tier <- .SelectWideSampleTier(
+    effort, matrixAvailable, nTrees, buildCeiling, exactCeiling,
+    matrixSlow = !matrixAvailable &&
+      .WideSampleMatrixSlow(nTrees, max(NTip(trees)), n + 2L, maxSeconds)
+  )
 
   # --- build the matrix when the chosen tier needs one (tiers 2-4) ----------
   # Tier 1 (FarFirst) stays matrix-free: it reads distances through a column
@@ -362,14 +384,22 @@ WideSample <- function(
 #' exact tier is additionally gated on a (smaller) exact ceiling and on the
 #' \pkg{highs} package being installed; `Grasp()` (`effort = 3`) is never
 #' auto-selected.
+#' If building a matrix would be too slow (`matrixSlow`; see
+#' `.WideSampleMatrixSlow()`), automatic selection opts for the matrix-free
+#' tier; a forced effort is honoured.
 #' @return Integer tier (1, 2, 3 or 4); errors when a forced effort is
 #'   unreachable.
 #' @keywords internal
 .SelectWideSampleTier <- function(effort, matrixAvailable, nTrees, ceiling,
                                   exactCeiling = 200L,
                                   highsAvailable =
-                                    requireNamespace("highs", quietly = TRUE)) {
+                                    requireNamespace("highs", quietly = TRUE),
+                                  matrixSlow = FALSE) {
   if (is.null(effort)) {
+    if (matrixSlow && !matrixAvailable) {
+      # Return:
+      return(1L)                       # FarFirst, matrix-free
+    }
     if (nTrees <= exactCeiling && highsAvailable) {
       # Return:
       return(4L)                       # exact, when affordable and available
@@ -396,30 +426,73 @@ WideSample <- function(
        "this large, or pass a pre-computed distance matrix.")
 }
 
+#' Expected time to calculate distances
+#'
+#' Times are predicted, not measured, so that decisions based on them are
+#' reproducible.
+#' Constants reflect `ClusteringInfoDistance()` with 8--300 leaves, whose time
+#' per pair of trees increases with the square of the number of leaves.
+#' Distances calculated one column at a time each take longer.
+#' @param nTip Integer: number of leaves in each tree.
+#' @return Named numeric vector: expected seconds to calculate a full distance
+#'   `matrix`, and a single `column` thereof.
+#' @keywords internal
+.WideSampleSeconds <- function(nTrees, nTip) {
+  # Double arithmetic: products may exceed .Machine$integer.max
+  nTrees <- as.double(nTrees)
+  pairSeconds <- 2.5e-8 * as.double(nTip) ^ 2
+  # Return:
+  c(matrix = pairSeconds * nTrees * (nTrees - 1) / 2,
+    column = (5e-5 + 1.3 * pairSeconds) * nTrees)
+}
+
+#' Would a distance matrix take too long to build?
+#'
+#' Compares the expected time to build a full distance matrix with
+#' `maxSeconds`, and with the expected time to calculate `nCol` of its columns
+#' one at a time.  Columns are slower per distance, so if many are needed it is
+#' quicker to build the matrix.
+#' @param nCol Integer: number of columns required by the matrix-free approach.
+#' @inheritParams .WideSampleSeconds
+#' @return Logical scalar: `TRUE` if the matrix-free approach should be used.
+#' @keywords internal
+.WideSampleMatrixSlow <- function(nTrees, nTip, nCol, maxSeconds) {
+  seconds <- .WideSampleSeconds(nTrees, nTip)
+  # Return:
+  seconds[["matrix"]] > maxSeconds &&
+    seconds[["column"]] * nCol < seconds[["matrix"]]
+}
+
 #' The medoid tree, for the single-tree (`n == 1`) case
 #'
 #' Returns the index of the most central tree -- the medoid, minimizing summed
 #' distance to all others. Uses the distance matrix when one is available or
-#' affordable to build; when only a distance function is supplied for a set too
-#' large to build a matrix, the central medoid is not affordable, so the
-#' deterministic peripheral seed ([Coreset::FarFirst()] with `k = 1`) is returned
-#' as a matrix-free fallback.
+#' affordable to build. Otherwise, distances are summed over an evenly spaced
+#' sample of trees, each requiring one matrix column: as many as are expected
+#' to be calculated within `maxSeconds`, between 10 and 100.
 #' @return Integer index (1-based) of the selected tree.
 #' @keywords internal
-.WideSampleMedoid <- function(dist, trees, nTrees, dmat, buildCeiling) {
-  if (is.null(dmat) && nTrees <= buildCeiling) {
-    dmat <- as.matrix(dist(trees))
-  }
-  if (!is.null(dmat)) {
-    # Medoid: smallest summed distance to the rest (diagonal is zero, so it
-    # does not bias the sum). which.min breaks ties on the smallest index.
-    # Return:
-    which.min(rowSums(dmat))
+.WideSampleMedoid <- function(dist, trees, nTrees, dmat, buildCeiling,
+                              maxSeconds = Inf) {
+  total <- if (is.null(dmat)) {
+    nTip <- max(NTip(trees))
+    affordable <- maxSeconds / .WideSampleSeconds(nTrees, nTip)[["column"]]
+    nRef <- min(nTrees, max(10, min(100, floor(affordable))))
+    if (nTrees <= buildCeiling &&
+        !.WideSampleMatrixSlow(nTrees, nTip, nRef, maxSeconds)) {
+      rowSums(as.matrix(dist(trees)))
+    } else {
+      colFn <- .WideSampleColumnOracle(dist, trees, nTrees)
+      refs <- unique(round(seq(1, nTrees, length.out = nRef)))
+      Reduce(function(sum, i) sum + colFn(i), refs, numeric(nTrees))
+    }
   } else {
-    colFn <- .WideSampleColumnOracle(dist, trees, nTrees)
-    # Return:
-    as.integer(Coreset::FarFirst(k = 1L, d = colFn, N = nTrees))
+    # The diagonal is zero, so does not bias the sum
+    rowSums(dmat)
   }
+  # which.min breaks ties on the smallest index.
+  # Return:
+  which.min(total)
 }
 
 #' Build a column-oracle closure for the matrix-free `FarFirst()` path
