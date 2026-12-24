@@ -138,10 +138,10 @@
   of zero-weight characters, instead of reporting their length as zero, which
   also gave them infinite consistency indices in `Consistency()`.
 
-- `TreeLength()` under implied weights now scores a single tree in units of
-  `steps * scale` when `attr(dataset, "weight")` contains fractional weights,
+- `TreeLength()` under implied weights or profile parsimony now scales the score
+  of a single tree when `attr(dataset, "weight")` contains fractional weights,
   matching its score for a list of trees, and the score reported by
-  `MaximizeParsimony()`.
+  `MaximizeParsimony()`.  `SuccessiveWeights()` now applies the same scale.
 
 - Character weights so large that tree scores could exceed the range of an
   integer now produce an error, instead of a wrong and often negative score.

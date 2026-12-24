@@ -179,15 +179,15 @@ test_that("PrepareDataProfile() retains character weights", {
   for (weight in list(rep(1L, 3), c(3L, 1L, 2L), c(1, 0, 1), c(0, 0, 2),
                       c(0.5, 1, 1.5))) {
     weighted <- Reweight(weight)
-    expected <- sum(each * weight)
     expect_equal(attr(PrepareDataProfile(weighted), "weight"), weight)
-    expect_equal(TreeLength(tree, weighted, "profile"), expected)
 
-    # The C++ engine expresses fractional weights in units of `scale`
+    # Scores are in units of `scale` where weights are fractional
     scale <- if (all(weight == round(weight))) 1 else
       getOption("TreeSearch.fractional.scale", 1260L)
+    expected <- sum(each * weight) * scale
+    expect_equal(TreeLength(tree, weighted, "profile"), expected)
     expect_equal(TreeLength(c(tree, tree), weighted, "profile"),
-                 rep(expected * scale, 2))
+                 rep(expected, 2))
   }
 
   # Integer weighting is equivalent to replicating characters

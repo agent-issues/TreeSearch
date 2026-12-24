@@ -678,8 +678,10 @@ test_that("ConcordantInformation() respects character weights", {
   totals <- c("informationContent", "signal", "noise", "matrixToTree")
   expect_equal(Info(fractional)[totals],
                Info(MatrixToPhyDat(mtx[, c(1, 2, 2, 3, 3, 3)]))[totals] / 2)
+  # Information is in bits, whereas `TreeLength()` scales fractional weights
+  scale <- getOption("TreeSearch.fractional.scale", 1260L)
   expect_equal(Info(fractional)[["noise"]],
-               TreeLength(tree, fractional, "profile"))
+               TreeLength(tree, fractional, "profile") / scale)
 })
 
 test_that("ClusteringConcordance() aligns splits to dataset tips (#86)", {
