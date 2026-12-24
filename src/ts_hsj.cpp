@@ -76,7 +76,10 @@ static double score_hierarchy_block(
   // The structure is absent where the primary is "0", or is itself
   // inapplicable, as in a nested hierarchy.  "?" may be absent or present.
   const uint32_t inapp_bit = (inapp_state >= 0) ? (1u << inapp_state) : 0u;
-  const uint32_t absent_bits = (1u << block.absent_state) | inapp_bit;
+  // A negative absent_state means that no state in the dataset denotes absence.
+  const uint32_t zero_bit =
+    (block.absent_state >= 0) ? (1u << block.absent_state) : 0u;
+  const uint32_t absent_bits = zero_bit | inapp_bit;
 
   // Costs are held as whole counts of primary changes and secondary mismatches,
   // so that sums are exact and a score does not depend on addition order.

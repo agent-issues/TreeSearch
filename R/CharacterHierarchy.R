@@ -201,14 +201,9 @@ ValidateHierarchy <- function(hierarchy, dataset) {
 
   nChar <- length(attr(dataset, "index"))
   allLevels <- attr(dataset, "allLevels")
-  levels <- attr(dataset, "levels")
-  contrast <- attr(dataset, "contrast")
 
-  # Identify the inapplicable token
-  inappToken <- "-"
-  if (!inappToken %in% allLevels) {
-    stop("Dataset does not contain an inapplicable token ('-').")
-  }
+  # `dataset` need not contain the inapplicable token: dropping taxa may leave
+  # only those in which every controlling character is present or unknown.
 
   # Build the original character matrix
   idx <- attr(dataset, "index")
@@ -480,14 +475,15 @@ HierarchyControlling <- function(hierarchy) {
 # The index of "0" depends on the dataset's `levels` ordering (e.g. it is 1 for
 # c("-", "0", "1") but 0 for c("0", "1")), so it must be computed rather than
 # hard-coded.  The inapplicable token "-" is also treated as absent by the
-# scorer; if no "0" level exists, the index of "-" is returned.
+# scorer; if no "0" level exists, the index of "-" is returned, or -1 if there
+# is no "-" either, and thus no state that denotes absence.
 .HSJAbsentState <- function(dataset) {
   lv <- attr(dataset, "levels")
   idx <- match("0", lv)
   if (is.na(idx)) {
     idx <- match("-", lv)
   }
-  if (is.na(idx)) 0L else as.integer(idx - 1L)
+  if (is.na(idx)) -1L else as.integer(idx - 1L)
 }
 
 

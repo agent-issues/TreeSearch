@@ -54,8 +54,8 @@
 #'
 #' `TreeSearch` treats topologies as unrooted, so [`TreeLength()`] and
 #' [`MaximizeParsimony()`] both evaluate x-transformation lengths at a canonical
-#' rooting -- on the first taxon of `dataset` -- giving one length per topology
-#' and making a reported score reproducible.  That length is an upper bound on
+#' rooting -- on the first taxon of `dataset` that the tree contains -- giving one
+#' length per topology and making a reported score reproducible.  That length is an upper bound on
 #' the rooting-free minimum, exceeding it by at most the total number of
 #' secondary characters across blocks.  If a rooting is biologically meaningful
 #' to you, score the tree yourself with the block's `cost_matrix` rather than
