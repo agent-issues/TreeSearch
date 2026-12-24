@@ -249,6 +249,10 @@
 - `EasyTrees()` explains that quartet distances are not available for trees with
   more than 402 leaves, instead of showing an R error.
 
+- Plot scripts exported from `EasyTrees()` no longer rotate the branches of trees
+  that were read from TNT files, or of searched trees on which the position of an
+  excluded tip is marked.
+
 - `EasyTrees()` retains taxon names when loading data from an Excel
   spreadsheet, instead of naming taxa after the column header (`Taxon1`,
   `Taxon2`, ...); the R script that it logs now does the same.

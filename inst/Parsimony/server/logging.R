@@ -100,6 +100,26 @@
     ))
   }
   
+  # read.nexus() numbers leaves in the order in which they occur in the first
+  # tree. If the app's trees are numbered otherwise, as are those from TNT files
+  # and searches, then plots will differ in the rotation of nodes, unless they
+  # are sorted; plots that mark an excluded tip never are.
+  # Returns code that restores the numbering, or NULL if there is no need.
+  RenumberCode <- function() {
+    first <- r$allTrees[[1]]
+    labels <- first[["tip.label"]]
+    first[["tip.label"]] <- seq_along(labels)
+    asRead <- read.tree(text = write.tree(first))[["tip.label"]]
+    if (!identical(as.integer(asRead), seq_along(labels))) {
+      paste0("trees <- RenumberTips(trees, ",
+             if (HaveData() && identical(names(r$dataset), labels)) {
+               "names(dataset)"
+             } else {
+               EnC(labels)
+             }, ") # Plot leaves in their original order")
+    }
+  }
+  
   BeginLogP <- function() {
     r$plotLog <- NULL
     LogCommentP(c(
@@ -148,6 +168,7 @@
       LogCodeP(c(
         paste0("treeFile <- ", Enquote(TreeFileName(r$treeFiles))),
         "trees <- read.nexus(treeFile, force.multi = TRUE)",
+        RenumberCode(),
         if (!identical(r$trees, r$allTrees)) {
           c(
             if (!is.null(r$thinningSeed)) {
