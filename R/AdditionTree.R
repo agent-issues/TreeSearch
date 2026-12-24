@@ -203,7 +203,12 @@ AdditionTree <- function(dataset, concavity = Inf, constraint, sequence) {
 # Taxa keep the order they have in `dataset`, whatever the order of `taxa`:
 # x-transformation scores are calculated with the tree rooted on the first taxon,
 # so must not depend on the order in which a tree lists its leaves.
-.KeepTaxa <- function(dataset, taxa) {
+#
+# Set `splitWeights = TRUE` where characters are scored under a hierarchy.
+# Characters that come to share a pattern then remain separate patterns if their
+# weights differ, as an equal share of the total would misstate the weights of
+# the characters within a hierarchy block.
+.KeepTaxa <- function(dataset, taxa, splitWeights = FALSE) {
   taxa <- taxa[order(match(taxa, names(dataset)))]
   ret <- .Recompress(dataset[taxa])
   weight <- attr(dataset, "weight")
@@ -214,6 +219,20 @@ AdditionTree <- function(dataset, concavity = Inf, constraint, sequence) {
   }
 
   charWeight <- (weight / tabulate(oldIndex, length(weight)))[oldIndex]
+  if (splitWeights) {
+    # `signif()` disregards rounding error in the calculation of shares
+    group <- paste(newIndex, signif(charWeight, 12))
+    first <- which(!duplicated(group))
+    if (length(first) > attr(ret, "nr")) {
+      pattern <- newIndex[first]
+      at <- attributes(ret)
+      ret <- lapply(ret, `[`, pattern)
+      newIndex <- match(group, group[first])
+      at[["index"]] <- newIndex
+      at[["nr"]] <- length(pattern)
+      attributes(ret) <- at
+    }
+  }
   newWeight <- as.numeric(tapply(
     charWeight, factor(newIndex, seq_len(attr(ret, "nr"))), sum
   ))

@@ -83,3 +83,52 @@ test_that(".KeepTaxa() retains the order of taxa in the dataset", {
   expect_equal(names(shuffled), c("t1", "t2", "t5", "t7"))
   expect_equal(shuffled, .KeepTaxa(dataset, c("t1", "t2", "t5", "t7")))
 })
+
+test_that("Characters in a hierarchy keep their weights when taxa are dropped", {
+  # Characters 2 and 4 differ only in t2
+  mat <- cbind(c(0, 0, 1, 1, 1, 1, 1),
+               c("-", "-", 0, 1, 0, 1, 1),
+               c("-", "-", 0, 0, 1, 1, 1),
+               c("-", 0, 0, 1, 0, 1, 1))
+  rownames(mat) <- paste0("t", 1:7)
+  kept <- setdiff(rownames(mat), "t2")
+  hierarchy <- CharacterHierarchy("1" = 2:3)
+  tree <- PectinateTree(kept)
+
+  for (weights in list(c(1, 1, 1, 3), c(2, 2, 2, 0), c(0.5, 0.5, 0.5, 1.5))) {
+    dataset <- Reweight(MatrixToPhyDat(mat), weights)
+
+    split <- .KeepTaxa(dataset, kept, splitWeights = TRUE)
+    expect_equal(PhyDatToMatrix(split), PhyDatToMatrix(dataset[kept]))
+    expect_equal(attr(split, "weight")[attr(split, "index")], weights)
+
+    # Characters 1:3 form a block; 4 is an ordinary character, scored alone.
+    # Scores with fractional weights are in units of `steps * scale`
+    scale <- if (all(weights == round(weights))) 1 else 1260
+    for (inapplicable in c("hsj", "xform")) {
+      Score <- function(tree, dataset) {
+        TreeLength(tree, dataset, hierarchy = hierarchy,
+                   inapplicable = inapplicable)
+      }
+      block <- Score(tree, MatrixToPhyDat(mat[kept, 1:3]))
+      other <- TreeLength(tree, MatrixToPhyDat(mat[kept, 4, drop = FALSE]))
+      expected <- scale * (weights[[1]] * block + weights[[4]] * other)
+      expect_equal(Score(tree, dataset), expected)
+      expect_equal(Score(list(tree, tree), dataset), rep(expected, 2))
+
+      expect_warning(
+        result <- MaximizeParsimony(dataset, tree, hierarchy = hierarchy,
+                                    inapplicable = inapplicable,
+                                    maxReplicates = 1L, verbosity = 0L),
+        "Dropping taxa in dataset"
+      )
+      expect_equal(attr(result, "score"), Score(result[[1]], dataset))
+    }
+  }
+
+  # TaxonInfluence() drops each taxon in turn, t2 included
+  expect_no_error(TaxonInfluence(
+    Reweight(MatrixToPhyDat(mat), c(1, 1, 1, 3)), hierarchy = hierarchy,
+    inapplicable = "xform", maxReplicates = 1L, verbosity = 0L
+  ))
+})

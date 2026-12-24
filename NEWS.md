@@ -8,6 +8,10 @@
   no longer fail with "Dataset does not contain an inapplicable token" when every
   taxon coded `-` is left out.  `ValidateHierarchy()` accepts such datasets.
 
+- Scoring with a `hierarchy` no longer fails with "Characters in a hierarchy block
+  must have equal weights" when leaving out taxa makes characters with different
+  weights identical.
+
 - Requires TreeDist >= 2.10.0, the first release to export a function that the
   concordance measures use. `WideSample()` now directs users to install
   'Coreset' from CRAN.

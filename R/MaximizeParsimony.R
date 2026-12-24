@@ -1670,7 +1670,8 @@ MaximizeParsimony <- function(
   if (length(datOnly)) {
     warning("Dropping taxa in dataset but not on tree: ",
             paste0(datOnly, collapse = ", "))
-    dataset <- .KeepTaxa(dataset, setdiff(taxa, datOnly))
+    dataset <- .KeepTaxa(dataset, setdiff(taxa, datOnly),
+                         splitWeights = !is.null(hierarchy))
   }
 
   # Normalize each start into the form the C++ engine expects.

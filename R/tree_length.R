@@ -89,7 +89,8 @@ TreeLength.phylo <- function(tree, dataset, concavity = Inf,
   }
 
   if (nTip < length(dataset)) {
-    dataset <- .KeepTaxa(dataset, tree[["tip.label"]])
+    dataset <- .KeepTaxa(dataset, tree[["tip.label"]],
+                         splitWeights = !is.null(hierarchy))
   }
 
   # --- Validate inapplicable-handling parameters ---
@@ -308,7 +309,8 @@ TreeLength.list <- function(tree, dataset, concavity = Inf,
   }
   nTip <- nTip[1]
   if (nTip < length(dataset)) {
-    dataset <- .KeepTaxa(dataset, TipLabels(tree[[1]]))
+    dataset <- .KeepTaxa(dataset, TipLabels(tree[[1]]),
+                         splitWeights = !is.null(hierarchy))
   }
   if (useMissing) {
     dataset <- .GapsAsMissing(dataset)
