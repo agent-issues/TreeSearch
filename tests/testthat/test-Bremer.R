@@ -650,3 +650,113 @@ test_that(".BremerConstraint emits the aggregate NA warning (VF-4/TA-3)", {
   expect_length(res$bremer, length(ref$splitNames))
   expect_true(all(is.na(res$bremer)))
 })
+
+# --- topological constraints ---
+
+# As `oracleBremer()`, but considering only trees that satisfy `constraint`.
+# Clades present in all such trees are given as `NA`.
+constrainedOracle <- function(reference, dataset, constraint) {
+  tips <- names(dataset)
+  trees <- structure(lapply(allBinaryTrees(tips), RootTree, tips[1]),
+                     class = "multiPhylo")
+  consChars <- PhyDatToMatrix(constraint)
+  # A two-state character adds a single step to exactly those trees that satisfy it
+  satisfies <- Reduce(`&`, lapply(seq_len(ncol(consChars)), function(i) {
+    TreeLength(trees, MatrixToPhyDat(consChars[tips, i, drop = FALSE])) == 1
+  }))
+  trees <- trees[satisfies]
+  lengths <- TreeLength(trees, dataset)
+  displayed <- vapply(seq_along(trees), function(j) {
+    SplitFrequency(reference, trees[j])
+  }, SplitFrequency(reference, trees)) > 0.5
+  apply(displayed, 1, function(has) {
+    if (all(has)) NA_real_ else min(lengths[!has]) - min(lengths)
+  })
+}
+
+conflictData <- StringToPhyDat(
+  "1100000 1110000 1110000 1111000 1111100 0011000", 1:7, byTaxon = FALSE)
+names(conflictData) <- c(LETTERS[1:6], "out")
+
+test_that("Bremer() reports NA for clades that `constraint` requires", {
+  # `dataset` contradicts the constraint {D, E}
+  constraint <- StringToPhyDat("0001100", 1:7, byTaxon = FALSE)
+  names(constraint) <- names(conflictData)
+  set.seed(1)
+  trees <- MaximizeParsimony(conflictData, constraint = constraint,
+                             collapse = FALSE, maxReplicates = 8L,
+                             verbosity = 0L)
+  ref <- trees[[1]]
+  Lstar <- attr(trees, "score")
+  truth <- constrainedOracle(ref, conflictData, constraint)
+  expect_equal(sum(is.na(truth)), 1L)
+
+  expect_no_warning(expect_message(
+    con <- Bremer(ref, conflictData, constraint = constraint,
+                  optimalScore = Lstar, maxReplicates = 12L, verbosity = 0L),
+    paste("requires 1 of 4 clades.* node", names(truth)[is.na(truth)])))
+  expect_equal(c(con[names(truth)]), truth)
+  expect_false(any(attr(con, "censored")))
+
+  # The pool cannot inform the clade either, and more searching will not help
+  suppressWarnings(expect_message(
+    pool <- Bremer(ref, conflictData, method = "pool", constraint = constraint,
+                   optimalScore = Lstar, maxBremer = 5, maxReplicates = 12L,
+                   verbosity = 0L),
+    "requires 1 of 4 clades"))
+  expect_equal(is.na(pool[names(truth)]), is.na(truth), ignore_attr = TRUE)
+  expect_equal(attr(pool, "censored"), is.infinite(pool), ignore_attr = TRUE)
+
+  # Character output flags the same node
+  lab <- suppressMessages(
+    Bremer(ref, conflictData, constraint = constraint, optimalScore = Lstar,
+           format = "character", maxReplicates = 12L, verbosity = 0L))
+  expect_equal(which(is.na(lab)) + NTip(ref),
+               as.integer(names(truth)[is.na(truth)]))
+})
+
+test_that("Bremer() conducts no search if `constraint` is the reference tree", {
+  ref <- ape::read.tree(text = "(out,(F,(E,(D,(C,(A,B))))));")
+  expect_message(
+    con <- Bremer(ref, conflictData, constraint = ref, verbosity = 0L),
+    "requires 4 of 4 clades")
+  expect_length(con, 4L)
+  expect_true(all(is.na(con)))
+  expect_equal(attr(con, "censored"), logical(4))
+})
+
+test_that("An empty converse search does not affect other clades", {
+  # Neither character alone requires a clade, as each leaves taxa free;
+  # but together they allow only trees that contain {A, B}
+  constraint <- MatrixToPhyDat(cbind(
+    c(A = "1", B = "1", C = "0", D = "0", E = "0", F = "0", out = "?"),
+    c("1", "1", "0", "?", "?", "?", "0")))
+  ref <- ape::read.tree(text = "(out,(F,(E,(D,(C,(A,B))))));")
+  truth <- constrainedOracle(ref, conflictData, constraint)
+  expect_equal(sum(is.na(truth)), 1L)
+  set.seed(1)
+  expect_warning(
+    con <- Bremer(ref, conflictData, constraint = constraint,
+                  maxReplicates = 12L, verbosity = 0L),
+    "1 converse-constraint search.*unless `constraint` allows no such tree")
+  expect_equal(c(con[names(truth)]), truth)
+})
+
+test_that("An empty converse search returns a sentinel, not a score", {
+  dat <- StringToPhyDat("1100000 1110000 1111000 0110000", 1:7, byTaxon = FALSE)
+  names(dat) <- names(conflictData)
+  ref <- ape::read.tree(text = "(out,(F,(E,(D,(C,(A,B))))));")
+  Converse <- function(...) {
+    MaximizeParsimony(dat, constraint = ref, maxReplicates = 2L, nThreads = 1L,
+                      .negativeConstraint = as.Splits(ref, names(dat))[[1]],
+                      verbosity = 0L, ...)
+  }
+  expect_lt(attr(Converse(), "score"), 0)
+
+  # x-transformation scores are recalculated once the search is complete
+  hierarchy <- CharacterHierarchy("1" = 2)
+  dat <- StringToPhyDat("1111000 1100--- 1110000 0110000", 1:7, byTaxon = FALSE)
+  names(dat) <- names(conflictData)
+  expect_lt(attr(Converse(inapplicable = "xform", hierarchy = hierarchy),
+                 "score"), 0)
+})

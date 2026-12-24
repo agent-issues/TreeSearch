@@ -1993,8 +1993,10 @@ MaximizeParsimony <- function(
     # tree the constraint gate accepted -- or, benignly, that the time limit
     # expired before the first one finished.  Check rather than assume, so a
     # short budget still returns a tree when the fallback happens to comply.
-    # A purely negative constraint has no `consSplitMatrix` to check.
-    if (!is.null(constraintConfig[["consSplitMatrix"]]) &&
+    # A converse search instead reports the engine's "no tree" sentinel, below:
+    # `constraint` may require the forbidden clade, leaving nothing to find.
+    if (is.null(.negativeConstraint) &&
+        !is.null(constraintConfig[["consSplitMatrix"]]) &&
         .ConstraintViolated(treeTpl, constraintConfig[["consSplitMatrix"]],
                             constraintConfig[["consZero"]])) {
       stop("The search returned no tree satisfying `constraint`. Check that ",
@@ -2055,8 +2057,11 @@ MaximizeParsimony <- function(
   # Where every block has zero weight, no step matrix contributes to the score,
   # so `best_score` does not depend on the rooting.  Nor can the trees be
   # rescored, as the collapse above may then have contracted some of their edges.
+  #
+  # Nor is there anything to rescore if the search found no tree: the starting
+  # tree already bears its own score, or a converse search's sentinel.
   bestScore <- result$best_score
-  if (length(xformArgs$xformChars) > 0L && length(outTrees) > 0L) {
+  if (length(xformArgs$xformChars) > 0L && length(resultTrees) > 0L) {
     # The second argument is evaluated only if `outTrees` turns out not to be
     # binary, so the ordinary path builds nothing extra.
     bestScore <- .XformPoolScore(
