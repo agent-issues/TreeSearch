@@ -27,6 +27,10 @@
 #' block's gain cost, which is a property of the hierarchy rather than of the
 #' taxa sampled.  A single secondary may take at most 31 levels.
 #'
+#' A taxon whose primary character is coded `"?"` may take any state, present or
+#' absent.  Any states observed in its secondary characters are disregarded,
+#' whereas `inapplicable = "hsj"` takes them into account.
+#'
 #' ## Size limit
 #'
 #' The number of combinations is the product of the secondary characters' state

@@ -330,7 +330,9 @@ optimal neighbour, the pool is full, or time runs out.
 Trees that differ only in the resolution of zero-length branches are represented
 in the pool by a single tree, and only that tree's neighbours are examined.
 Under the x-transformation, whose score depends on the position of the root,
-the sweep scores each tree as `TreeLength()` does, rooted on the first taxon.
+the sweep scores each tree as `TreeLength()` does, rooted on the first taxon;
+earlier stages of the search may use other roots, so some optimal neighbours can
+still be missed.
 
 ### Outer cycle loop
 
@@ -632,6 +634,8 @@ Timeout is checked between search phases and periodically within TBR, SPR,
 NNI and drift passes, sectorial searches, tree fusing, and the exact check that
 a tree is locally optimal when characters are inapplicable.
 A search thus typically stops within a few tens of milliseconds of its limit.
+Under profile parsimony, the time taken to calculate profiles before the search
+begins does not count towards the limit.
 A replicate that is cut short contributes the best tree it had reached to the
 pool, provided that tree satisfies any constraint, but is not counted among the
 completed replicates.

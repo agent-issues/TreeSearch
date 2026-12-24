@@ -131,11 +131,18 @@ not use the Brazeau-Gardner-Smith inapplicable algorithm.  No
 hierarchy required.}
 \item{\code{"hsj"}}{Dissimilarity-metric scoring of
 \insertCite{Hopkins2021;textual}{TreeSearch}.  Requires a
-\code{hierarchy}; controlled by \code{hsj_alpha}.}
+\code{hierarchy}; controlled by \code{hsj_alpha}.
+Where a controlling character is coded \code{"?"}, any states observed in its
+secondary characters still contribute to the score.}
 \item{\code{"xform"}}{Step-matrix recoding approximating maximum homology
 via x-transformations
 \insertCite{Goloboff2021;textual}{TreeSearch}.  Requires a
-\code{hierarchy}.  \strong{Scores are rooting-sensitive}: the step matrix of
+\code{hierarchy}, in which the states of the secondary characters in each
+block form at most 1024 combinations (e.g. ten binary characters).
+Where a controlling character is coded \code{"?"}, the taxon is treated as
+wholly unknown for that block: unlike under \code{"hsj"}, any states observed
+in its secondary characters are disregarded.
+\strong{Scores are rooting-sensitive}: the step matrix of
 this recoding is asymmetric -- gaining the controlling character costs one more
 than the number of secondaries it brings into existence, against 1 to
 lose it -- so a tree's length depends on where its root sits, whereas
