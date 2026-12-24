@@ -68,6 +68,10 @@ taxa from a dataset that validated -- is carried as a single unobserved
 level: it adds nothing to any tree's length, but still counts towards the
 block's gain cost, which is a property of the hierarchy rather than of the
 taxa sampled.  A single secondary may take at most 31 levels.
+
+A taxon whose primary character is coded \code{"?"} may take any state, present or
+absent.  Any states observed in its secondary characters are disregarded,
+whereas \code{inapplicable = "hsj"} takes them into account.
 }
 
 \subsection{Size limit}{

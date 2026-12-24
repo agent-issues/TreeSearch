@@ -59,6 +59,8 @@ secondary character variation:
 
 A secondary character coded `-` is never counted as differing.
 Where the controlling primary is `1` or `?`, `-` is treated as `?`.
+Where the controlling primary is `?`, any states observed in its secondary
+characters still contribute to the score.
 
 ```{r hsj, eval = FALSE}
 hierarchy <- CharacterHierarchy("1" = 2:5, "6" = 7:8)
@@ -91,6 +93,10 @@ only some of the taxa can produce -- contributes nothing to any tree's length,
 but still counts towards its block's gain cost, since that cost is fixed by the
 hierarchy rather than by the taxa sampled.
 A single secondary character may take at most 31 states.
+
+Where the controlling primary is `?`, the taxon is treated as wholly unknown:
+unlike under the HSJ method, any states observed in the block's secondary
+characters are disregarded.
 
 The step matrix has a state for every combination of the secondary characters'
 states, so large blocks are slow to score.

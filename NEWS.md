@@ -97,7 +97,10 @@
 - `MaximizeParsimony()` now keeps to `maxSeconds`, and responds promptly to an
   interrupt. Previously, sectorial searches, tree fusing and the listing of
   equally short trees could each run on for seconds past the limit, particularly
-  with inapplicable tokens or several threads.
+  with inapplicable tokens or several threads.  With `concavity = "profile"`,
+  the limit applies once profiles have been calculated, which can take longer
+  than the search; to calculate them only once, pass the output of
+  `PrepareDataProfile()` as `dataset`.
 
 - `MaximizeParsimony()` now sets `timed_out = TRUE` when `maxSeconds` cuts short
   the final listing of equally short trees, as documented. Previously an
@@ -114,7 +117,8 @@
   optimal tree.  Previously some equally good neighbours could be missed,
   particularly in datasets with inapplicable tokens.  Searches that find fewer
   than `poolMaxSize` trees may take longer as a result; set `maxSeconds` to
-  limit the time available.
+  limit the time available.  Searches with `inapplicable = "xform"` can still
+  miss such trees, as their length depends on the position of the root.
 - Constrained searches no longer return trees that break the constraint when
   `constraint` also contains a character that is ignored as trivial (for
   example, one that codes a single outgroup taxon `0` and all others `1`), or a
@@ -149,8 +153,9 @@
   that have fractional weights.  Previously, each such character was treated as
   hundreds of identical copies, so every replicate was close to the full dataset
   and support values were overstated.  If any weight is fractional, each
-  character is now drawn whole and keeps its weight.  Results with whole-number
-  weights are unchanged.
+  character is now drawn whole and keeps its weight.  Whole-number weights are
+  resampled as before, though changes to the search mean that a given random seed
+  may produce different trees, particularly under implied weights.
 - Character weights are now respected when a `hierarchy` is used
   (`inapplicable = "hsj"` or `"xform"`) in `TreeLength()`,
   `MaximizeParsimony()` and `Resample()`.  Previously, ordinary characters with
@@ -617,7 +622,9 @@
   returns without any re-scoring, and every tree in a returned set shares that
   length.  A secondary character is treated as unconstrained only at taxa whose
   controlling primary cannot code the structure present; where the primary is
-  ambiguous but a secondary was observed, that observation still counts.
+  ambiguous but a secondary was observed, that observation still counts.  (Under
+  `inapplicable = "xform"`, it does not: a taxon whose controlling primary is
+  `"?"` is treated as wholly unknown.)
 
 - `inapplicable = "hsj"` no longer counts a secondary character coded `"-"` as
   differing from its other states where the controlling primary is `"?"` or

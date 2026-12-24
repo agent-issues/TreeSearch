@@ -349,6 +349,9 @@ result <- MaximizeParsimony(largeDataset, maxSeconds = 60)
 attr(result, "timed_out") # TRUE if time limit was hit
 ```
 
+With `concavity = "profile"`, the limit applies once profiles have been
+calculated, which can itself take some time with large datasets.
+
 ### Warm start
 
 Supply a tree to start the first replicate from a known topology:

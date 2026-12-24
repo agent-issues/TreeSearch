@@ -722,7 +722,9 @@
 #'   \item **MPT-enumeration time.** After the main search, a TBR plateau walk
 #'     looks for further equal-score trees; then every \acronym{SPR} neighbour
 #'     of each optimal tree is scored exactly, and any that is also optimal is
-#'     added.  Both steps share a time reserve of
+#'     added.  (With `inapplicable = "xform"`, where length depends on the
+#'     position of the root, some optimal neighbours can still be missed.)
+#'     Both steps share a time reserve of
 #'     `maxSeconds * enumTimeFraction`.  If this phase times out it
 #'     returns a *partial* set (the run reports `stop = "timeout"`); allow more
 #'     `maxSeconds`, or raise `enumTimeFraction`, for a more complete set.
@@ -834,12 +836,17 @@
 #'       hierarchy required.}
 #'     \item{`"hsj"`}{Dissimilarity-metric scoring of
 #'       \insertCite{Hopkins2021;textual}{TreeSearch}.  Requires a
-#'       `hierarchy`; controlled by `hsj_alpha`.}
+#'       `hierarchy`; controlled by `hsj_alpha`.
+#'       Where a controlling character is coded `"?"`, any states observed in its
+#'       secondary characters still contribute to the score.}
 #'     \item{`"xform"`}{Step-matrix recoding approximating maximum homology
 #'       via x-transformations
 #'       \insertCite{Goloboff2021;textual}{TreeSearch}.  Requires a
 #'       `hierarchy`, in which the states of the secondary characters in each
 #'       block form at most 1024 combinations (e.g. ten binary characters).
+#'       Where a controlling character is coded `"?"`, the taxon is treated as
+#'       wholly unknown for that block: unlike under `"hsj"`, any states observed
+#'       in its secondary characters are disregarded.
 #'       **Scores are rooting-sensitive**: the step matrix of
 #'       this recoding is asymmetric -- gaining the controlling character costs one more
 #'       than the number of secondaries it brings into existence, against 1 to
@@ -1004,8 +1011,12 @@
 #'   were slower to the optimum on every matrix tested), and setting
 #'   `ratchetCycles` yourself overrides this entirely.
 #' @param maxSeconds Numeric: maximum wall-clock time in seconds for the
-#'   search. When reached, the current replicate finishes and the search
-#'   stops. `0` (default) means no time limit.
+#'   search.  When reached, the search stops promptly, without finishing the
+#'   current replicate, and returns the best trees found so far.
+#'   `0` (default) means no time limit.
+#'   With `concavity = "profile"`, the time taken to calculate profiles does not
+#'   count towards the limit, and can exceed it.  To calculate profiles only
+#'   once, pass the output of [`PrepareDataProfile()`] as `dataset`.
 #' @param nThreads Integer: number of parallel threads for search replicates.
 #'   \describe{
 #'     \item{`1` (default)}{Serial execution -- identical to previous behaviour.}
