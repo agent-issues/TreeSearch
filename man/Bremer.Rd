@@ -51,8 +51,8 @@ scoring parameters passed to \code{MaximizeParsimony()}.
 These will usually match the parameters used to obtain \code{tree}.}
 
 \item{\dots}{Further arguments passed to \code{\link[=MaximizeParsimony]{MaximizeParsimony()}} /
-\code{\link[=SuboptimalTrees]{SuboptimalTrees()}}, e.g. \code{maxReplicates}, \code{maxSeconds}, \code{effort},
-\code{nThreads}, \code{verbosity}.}
+\code{\link[=SuboptimalTrees]{SuboptimalTrees()}}, e.g. \code{constraint}, \code{maxReplicates}, \code{maxSeconds},
+\code{effort}, \code{nThreads}, \code{verbosity}.}
 }
 \value{
 \code{Bremer()} returns a numeric vector (or, if \code{format = "character"}, a
@@ -66,6 +66,10 @@ this marks clades that were present in every pooled tree, whose value is given
 as \code{Inf}.  This denotes that the pool contains no evidence with which to
 estimate support, \strong{not} that support is high, or exceeds \code{maxBremer}: use
 \code{method = "constraint"} to evaluate such clades.
+
+Support is \code{NA} where it could not be estimated: because \code{constraint}
+requires the clade, or, under \code{method = "constraint"}, because the search
+found no tree that lacks the clade (which generates a warning).
 }
 \description{
 \code{Bremer()} calculates the Bremer support (decay index)
@@ -97,6 +101,13 @@ not recommended for publication values.}
 
 Ensure that search options (\code{concavity}, \code{inapplicable}, ...) match those
 used to find \code{tree}.
+
+If a topological \code{constraint} was used to find \code{tree}, pass it to \code{Bremer()}
+too: support is then measured among the trees that satisfy the constraint.
+A clade that the constraint itself requires occurs in every such tree, so
+its support cannot be estimated, and is reported as \code{NA}, with a message.
+To measure the support that \code{dataset} provides for such a clade, omit
+\code{constraint}.
 }
 \examples{
 data("inapplicable.phyData", package = "TreeSearch")

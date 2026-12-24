@@ -371,7 +371,8 @@
 - New `Bremer()` calculates Bremer (decay) support for each clade of a reference
   tree.  The approximate `method = "pool"` warns when a clade occurs in every
   sampled tree: such clades are reported as `Inf` because their support could not
-  be estimated, not because it is high.
+  be estimated, not because it is high.  Clades that a topological `constraint`
+  requires are reported as `NA`.
 
 - New `SuboptimalTrees()` returns every tree the search retained within a given
   number of steps of the optimum, each annotated with its parsimony score, for
