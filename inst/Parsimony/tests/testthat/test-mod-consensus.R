@@ -821,3 +821,105 @@ test_that("Scripts run if split support is shown on unresolved trees", {
   expect_equal(Script(trees[[1]], trees[1]), 1)
   expect_equal(Script(trees, trees), 1)
 })
+
+test_that("Characters are mapped onto whichever trees are fully resolved", {
+  skip_if_not_installed("PlotTools")
+  resolved <- ape::read.tree(text = "(t1,(t2,(t3,(t4,(t5,t6)))));")
+  other <- ape::read.tree(text = "(t1,(t3,(t2,(t4,(t5,t6)))));")
+  polytomy <- ape::read.tree(text = "(t1,(t2,(t3,(t4,t5,t6))));")
+  single <- ape::read.tree(text = "(t1,(t2,(t3,(((t4,(t5,t6)))))));")
+  expect_equal(IsResolved(list(resolved, polytomy, single, UnrootTree(other))),
+               c(TRUE, FALSE, TRUE, TRUE))
+  expect_equal(HasSingles(list(resolved, polytomy, single)),
+               c(FALSE, FALSE, TRUE))
+
+  dataset <- support_data(2, paste0("t", 1:6))
+  shown <- NULL
+  notes <- character(0)
+  modEnv <- environment(consensus_server)
+  oldNotification <- get("Notification", modEnv)
+  oldErrorPlot <- get("ErrorPlot", modEnv)
+  on.exit({
+    assign("Notification", oldNotification, envir = modEnv)
+    assign("ErrorPlot", oldErrorPlot, envir = modEnv)
+  })
+  assign("Notification", function(ui, ...) notes <<- c(notes, ui),
+         envir = modEnv)
+  assign("ErrorPlot", function(...) shown <<- paste0(...), envir = modEnv)
+
+  # View tree `which` in app; then run the exported script.
+  # Returns the tree drawn by each.
+  View <- function(trees, which, dat = dataset) {
+    trees <- RenumberTips(structure(trees, class = "multiPhylo"),
+                          paste0("t", 1:6))
+    shown <<- NULL
+    notes <<- character(0)
+    code <- comments <- character(0)
+    ret <- NULL
+    r <- make_cons_state(trees = trees, dataset = dat, outgroup = "t1",
+                         treeHash = rlang::hash(list(trees, which, dat)))
+    args <- stub_cons_args(r, AnyTrees = reactive(TRUE),
+                           HaveData = reactive(TRUE), nChars = reactive(12L),
+                           tipLabels = reactive(trees[[1]]$tip.label))
+    args$plotFormat <- reactive("ind")
+    args$log_fns$LogCodeP <- function(...) {
+      code <<- c(code, unlist(list(...)))
+    }
+    args$log_fns$LogCommentP <- function(txt, ...) {
+      comments <<- c(comments, txt)
+    }
+    pdf(NULL)
+    on.exit(dev.off())
+    LastEdge <- function() get("last_plot.phylo", ape::.PlotPhyloEnv)$edge
+    testServer(consensus_server, args = args, {
+      session$setInputs(
+        outgroup = "t1", neverDrop = character(0), consP = 1,
+        whichTree = which, plottedChar = 1L, concordance = "none",
+        mapDisplay = character(0), excludedTip = ""
+      )
+      session$elapse(200)
+      CharacterwisePlot()
+      if (is.null(shown)) ret$app <<- LastEdge()
+      LogCharacterwisePlot()
+      ret$displayed <<- DisplayedTree()
+    })
+    if (any(grepl("PlotCharacter(", code, fixed = TRUE))) {
+      eval(parse(text = code),
+           list2env(list(trees = trees, dataset = dat), parent = globalenv()))
+      ret$script <- LastEdge()
+    }
+    c(ret, list(comments = comments))
+  }
+
+  mixed <- list(polytomy, resolved, single, other)
+  cons <- View(mixed, 0L)
+  expect_null(shown)
+  expect_match(notes, "the 3 of 4 trees that are fully resolved", all = FALSE)
+  # Not the consensus of all trees, which has fewer splits
+  expect_equal(NSplits(cons$displayed), 2)
+  expect_equal(cons$script, cons$app)
+
+  one <- View(mixed, 3L)
+  expect_null(shown)
+  expect_length(notes, 0)
+  expect_false(HasSingles(list(one$displayed)))
+  expect_equal(one$script, one$app)
+
+  poly <- View(mixed, 1L)
+  expect_match(shown, "Tree 1 is not fully resolved")
+  expect_null(poly$script)
+  expect_match(poly$comments, "Tree 1 is not fully resolved", all = FALSE)
+
+  View(list(polytomy, polytomy), 0L)
+  expect_match(shown, "No tree is fully resolved")
+
+  # The dataset is only blamed when it is at fault
+  View(mixed, 0L, dataset[1:5])
+  expect_match(shown, "Load dataset")
+
+  # Usual case: no extra code or notes
+  usual <- View(list(resolved, other), 0L)
+  expect_length(notes, 0)
+  expect_false(any(grepl("fully resolved", usual$comments)))
+  expect_equal(usual$script, usual$app)
+})

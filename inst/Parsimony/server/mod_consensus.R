@@ -119,6 +119,23 @@ consensus_ui <- function(id) {
 }
 
 # ---------------------------------------------------------------------------
+# Trees onto which characters can be mapped
+# ---------------------------------------------------------------------------
+
+# Is each tree fully resolved, however it is rooted?
+IsResolved <- function(trees) {
+  vapply(trees, function(tr) {
+    NSplits(tr) == length(tr[["tip.label"]]) - 3L
+  }, logical(1), USE.NAMES = FALSE)
+}
+
+# Do trees contain nodes with a single child, as those from TNT files may?
+HasSingles <- function(trees) {
+  vapply(trees, function(tr) any(tabulate(tr[["edge"]][, 1]) == 1L),
+         logical(1), USE.NAMES = FALSE)
+}
+
+# ---------------------------------------------------------------------------
 # Server
 # ---------------------------------------------------------------------------
 consensus_server <- function(id, r,
@@ -544,12 +561,90 @@ consensus_server <- function(id, r,
     # Tree plotting
     ############################################################################
 
+    # Which trees can the plotted character be mapped onto?
+    # Reconstructing states at a polytomy would require an arbitrary resolution.
+    mappable <- reactive(IsResolved(r$trees))
+
+    # The mappable trees, without any single-child nodes
+    MappedTrees <- reactive({
+      trees <- r$trees[mappable()]
+      if (any(HasSingles(trees))) {
+        trees <- structure(lapply(trees, function(tr) {
+          ape::collapse.singles(Preorder(tr))
+        }), class = "multiPhylo")
+      }
+      trees
+    })
+
+    # Log code to create `mappedTrees`, if necessary.
+    # Returns the name of the variable that contains the mapped trees.
+    LogMappedTrees <- function() {
+      singles <- any(HasSingles(r$trees[mappable()]))
+      if (all(mappable()) && !singles) {
+        return("trees")
+      }
+      LogCommentP("Characters can only be mapped onto fully resolved trees")
+      LogCodeP(if (all(mappable())) {
+        "mappedTrees <- trees"
+      } else {
+        c("resolved <- vapply(trees, NSplits, 1) == NTip(trees) - 3",
+          "mappedTrees <- trees[resolved]")
+      })
+      if (singles) {
+        LogCommentP("Remove nodes with a single child", 0)
+        LogCodeP(
+          "mappedTrees[] <- lapply(mappedTrees, function(tr) {",
+          "  ape::collapse.singles(Preorder(tr))",
+          "})"
+        )
+      }
+      "mappedTrees"
+    }
+
+    # Why can a character not be mapped onto the selected tree(s)?
+    # NULL if it can.
+    MappingProblem <- reactive({
+      noData <- setdiff(tipLabels(), names(r$dataset))
+      if (length(noData)) {
+        paste0("Load dataset with\ncharacter codings\nfor taxa on tree")
+      } else if (whichTree() > 0 && !isTRUE(mappable()[whichTree()])) {
+        paste0("Tree ", whichTree(), " is not fully resolved,\n",
+               "so characters cannot\nbe mapped onto it")
+      } else if (!any(mappable())) {
+        paste0("No tree is fully resolved,\n",
+               "so characters cannot\nbe mapped")
+      }
+    })
+
+    # Not part of the plot, as cached plots are shown without running its code
+    observe({
+      note <- if (AnyTrees() && identical(plotFormat(), "ind") &&
+                  PlottedChar() > 0L && isTRUE(whichTree() == 0) &&
+                  is.null(MappingProblem()) && !all(mappable())) {
+        paste0("Showing the consensus of the ", sum(mappable()), " of ",
+               length(r$trees), " trees that are fully resolved: ",
+               "characters cannot be mapped onto the others.")
+      }
+      if (is.null(note)) {
+        removeNotification(ns("mappingNote"))
+      } else {
+        Notification(note, type = "warning", duration = 10,
+                     id = ns("mappingNote"))
+      }
+    })
+
     PlottedTree <- reactive({
       if (length(r$trees) > 0L) {
+        # If mapping a character, show the trees onto which it is mapped
+        mapping <- PlottedChar() > 0L && is.null(MappingProblem())
         plottedTree <- if (whichTree() > 0) {
-          r$trees[[whichTree()]]
+          if (mapping) {
+            MappedTrees()[[sum(mappable()[seq_len(whichTree())])]]
+          } else {
+            r$trees[[whichTree()]]
+          }
         } else {
-          Consensus(r$trees, p = 1)
+          Consensus(if (mapping) MappedTrees() else r$trees, p = 1)
         }
         plottedTree <- UserRoot(plottedTree)
         plottedTree <- SortEdges(plottedTree)
@@ -561,11 +656,17 @@ consensus_server <- function(id, r,
       }
     })
 
-    LogPlottedTree <- function() {
+    # `treesVar`: variable containing the trees, per LogMappedTrees()
+    LogPlottedTree <- function(treesVar = "trees") {
       if (whichTree() > 0) {
-        LogCodeP(paste0("plottedTree <- trees[[", whichTree(), "]]"))
+        i <- if (treesVar == "trees") {
+          whichTree()
+        } else {
+          sum(mappable()[seq_len(whichTree())])
+        }
+        LogCodeP(paste0("plottedTree <- ", treesVar, "[[", i, "]]"))
       } else {
-        LogCodeP("plottedTree <- Consensus(trees, p = 1)")
+        LogCodeP(paste0("plottedTree <- Consensus(", treesVar, ", p = 1)"))
       }
       LogUserRoot("plottedTree")
       if (!("tipsRight" %in% input$mapDisplay)) {
@@ -761,7 +862,7 @@ consensus_server <- function(id, r,
       # from the dataset (e.g. trees loaded from a superset dataset), causing
       # a matrix-dimension mismatch inside LengthAdded / TreeLength.
       if (!setequal(tl, dl)) return(NULL)
-      LengthAdded(r$trees,
+      LengthAdded(MappedTrees(),
                   r$dataset[tl, PlottedChar()],
                   concavity())
     })
@@ -774,6 +875,9 @@ consensus_server <- function(id, r,
       }
       plottedTree <- PlottedTree()
       if (length(n) && n > 0L) {
+        if (!is.null(MappingProblem())) {
+          return(ErrorPlot(MappingProblem()))
+        }
         pc <- tryCatch({
           extraLen <- PolEscVal()
           # Clamp to non-negative: LengthAdded() can return negative values
@@ -791,7 +895,7 @@ consensus_server <- function(id, r,
             if (whichTree() > 0) {
               MakeTreeBinary(plottedTree)
             } else {
-              lapply(r$trees, function(t) MakeTreeBinary(UserRoot(t)))
+              lapply(MappedTrees(), function(t) MakeTreeBinary(UserRoot(t)))
             },
             r$dataset,
             n,
@@ -822,10 +926,9 @@ consensus_server <- function(id, r,
         },
         error = function(cond) {
           cli::cli_alert_danger(cond)
-          Notification(type = "error",
-                       "Could not match dataset to taxa in trees")
-          ErrorPlot("Load dataset with\n", "character codings\n",
-                    "for taxa on tree")
+          Notification(type = "error", paste("Could not map character:",
+                                             conditionMessage(cond)))
+          ErrorPlot("Could not map character")
           return()
         }
         )
@@ -842,10 +945,15 @@ consensus_server <- function(id, r,
       BeginLogP()
       LogPar()
       n <- PlottedChar()
+      if (length(n) && n > 0L && !is.null(MappingProblem())) {
+        LogCommentP(strsplit(MappingProblem(), "\n")[[1]])
+        return(invisible())
+      }
+      treesVar <- if (length(n) && n > 0L) LogMappedTrees() else "trees"
       if (whichTree() > 0) {
         LogCommentP(paste("Select tree", whichTree(), "from tree set"))
       }
-      LogPlottedTree()
+      LogPlottedTree(treesVar)
       if (length(n) && n > 0L) {
         if (whichTree() > 0) {
           LogCommentP(paste("Map character", n, "onto tree", whichTree()))
@@ -862,7 +970,7 @@ consensus_server <- function(id, r,
           LogCommentP("Colour tips by their impact on tree score", 0)
           LogCodeP(
             "impact <- LengthAdded(",
-            "  trees,",
+            paste0("  ", treesVar, ","),
             paste0("  dataset[trees[[1]]$tip.label, ", n, "],"),
             paste0("  concavity = ", Enquote(concavity())),
             ")",
@@ -877,9 +985,9 @@ consensus_server <- function(id, r,
           if (whichTree() > 0) {
             "  tree = MakeTreeBinary(plottedTree),"
           } else if (is.null(rootCode)) {
-            "  tree = lapply(trees, MakeTreeBinary),"
+            paste0("  tree = lapply(", treesVar, ", MakeTreeBinary),")
           } else {
-            paste0("  tree = lapply(trees, function(tr) MakeTreeBinary(",
+            paste0("  tree = lapply(", treesVar, ", function(tr) MakeTreeBinary(",
                    rootCode, ")),")
           },
           "  dataset = dataset,",

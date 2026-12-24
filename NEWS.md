@@ -258,6 +258,10 @@
 - Plot scripts exported from `EasyTrees()` run when split support is shown on a
   tree that has no resolved splits.
 
+- `EasyTrees()` maps characters when some trees are not fully resolved, using the
+  trees that are.  If none can be used, it says so, instead of requesting a
+  different dataset.  Trees with single-child nodes can also be used.
+
 - `EasyTrees()` retains taxon names when loading data from an Excel
   spreadsheet, instead of naming taxa after the column header (`Taxon1`,
   `Taxon2`, ...); the R script that it logs now does the same.
