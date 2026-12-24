@@ -1,5 +1,9 @@
 # To integrate into 2.0.0 notes
 
+- `TreeLength(inapplicable = "xform")` no longer depends on the order of a tree's
+  tip labels when the tree lacks some of the taxa in `dataset`.  Trees are now
+  always rooted on the first taxon of `dataset` that they contain.
+
 - Requires TreeDist >= 2.10.0, the first release to export a function that the
   concordance measures use. `WideSample()` now directs users to install
   'Coreset' from CRAN.

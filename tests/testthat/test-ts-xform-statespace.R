@@ -372,3 +372,36 @@ test_that("Conrad2008, with an unobserved secondary, has finite length", {
                TreeLength(result[[1]], dataset, hierarchy = hierarchy,
                           inapplicable = "xform"))
 })
+
+
+# ===== Trees lacking taxa ====================================================
+
+test_that("Length does not depend on tip label order when taxa are dropped", {
+  mat <- cbind(c(0, 0, 0, 0, 1, 1, 0, 1),
+               c("-", "-", "-", "-", 1, 1, "-", 0),
+               c("-", "-", "-", "-", 0, 1, "-", 0))
+  rownames(mat) <- paste0("t", 1:8)
+  dataset <- XssDat(mat)
+  Score <- function(tree, data = dataset) {
+    TreeLength(tree, data, hierarchy = CharacterHierarchy("1" = 2:3),
+               inapplicable = "xform")
+  }
+
+  # No tree contains t8
+  tree <- ape::read.tree(text = "((((((t1,t4),t7),t3),t6),t2),t5);")
+  relabelled <- lapply(
+    list(1:7, c(3, 7, 1, 5, 2, 4, 6), 7:1),
+    function(i) RenumberTips(tree, paste0("t", i))
+  )
+  # The score when rooted on t1, as if t8 had never been in the dataset
+  expected <- Score(tree, XssDat(mat[1:7, ]))
+
+  expect_equal(vapply(relabelled, Score, numeric(1)), rep(expected, 3))
+  # In a list, the first tree must not determine the root
+  expect_equal(Score(relabelled), rep(expected, 3))
+  expect_equal(Score(rev(relabelled)), rep(expected, 3))
+  expect_equal(Score(structure(relabelled[2:3], class = "multiPhylo")),
+               rep(expected, 2))
+  # Nor may the rooting of the tree
+  expect_equal(Score(RootTree(relabelled[[2]], "t5")), expected)
+})

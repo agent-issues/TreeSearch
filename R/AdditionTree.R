@@ -199,7 +199,12 @@ AdditionTree <- function(dataset, concavity = Inf, constraint, sequence) {
 #
 # A `phyDat` records only the total weight of each pattern; characters that
 # share a pattern receive equal shares, which sum to the original total.
+#
+# Taxa keep the order they have in `dataset`, whatever the order of `taxa`:
+# x-transformation scores are calculated with the tree rooted on the first taxon,
+# so must not depend on the order in which a tree lists its leaves.
 .KeepTaxa <- function(dataset, taxa) {
+  taxa <- taxa[order(match(taxa, names(dataset)))]
   ret <- .Recompress(dataset[taxa])
   weight <- attr(dataset, "weight")
   oldIndex <- attr(dataset, "index")

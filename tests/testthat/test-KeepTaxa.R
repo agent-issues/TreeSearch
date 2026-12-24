@@ -75,3 +75,11 @@ test_that("Weights of constraint characters are ignored", {
   expect_equal(.PrepareConstraint(Reweight(constraint, 0.5), dat),
                .PrepareConstraint(constraint, dat))
 })
+
+test_that(".KeepTaxa() retains the order of taxa in the dataset", {
+  dataset <- TreeTools::StringToPhyDat("00110101 01010011", paste0("t", 1:8),
+                                       byTaxon = FALSE)
+  shuffled <- .KeepTaxa(dataset, c("t7", "t2", "t5", "t1"))
+  expect_equal(names(shuffled), c("t1", "t2", "t5", "t7"))
+  expect_equal(shuffled, .KeepTaxa(dataset, c("t1", "t2", "t5", "t7")))
+})
