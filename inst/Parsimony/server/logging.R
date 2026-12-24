@@ -208,8 +208,13 @@
   DataFileName <- function(n) if (length(n)) {
     paste0("dataFile-", sessionTag, "-", TwoWide(n), ".txt")
   }
+  # Extension of each cached spreadsheet: readxl chooses how to read a file by
+  # its extension, so an .xls file must not be renamed .xlsx.
+  excelExt <- character(0)
   ExcelFileName <- function(n) if (length(n)) {
-    paste0("excelFile-", sessionTag, "-", TwoWide(n), ".xlsx")
+    ext <- serverEnv$excelExt[n]
+    ext[is.na(ext)] <- "xlsx"
+    paste0("excelFile-", sessionTag, "-", TwoWide(n), ".", ext)
   }
   TreeFileName <- function(n) if (length(n)) {
     paste0("treeFile-", sessionTag, "-", TwoWide(n), ".txt")
@@ -224,6 +229,9 @@
   CacheInput <- function(type, fileName) {
     key <- paste0(type, "Files")
     r[[key]] <- r[[key]] + 1
+    if (type == "excel") {
+      serverEnv$excelExt[r[[key]]] <- tolower(tools::file_ext(fileName))
+    }
     file.copy(fileName, paste0(tempdir(), "/", LastFile(type)),
               overwrite = TRUE)
   }

@@ -230,6 +230,9 @@
 - The legend for tree space plots coloured by parsimony score in `EasyTrees()` is
   no longer upside down: the best (lowest) scores are green.
 
+- R scripts and session logs exported from `EasyTrees()` run when data were loaded
+  from an `.xls` file.
+
 - `EasyTrees()` retains taxon names when loading data from an Excel
   spreadsheet, instead of naming taxa after the column header (`Taxon1`,
   `Taxon2`, ...); the R script that it logs now does the same.
