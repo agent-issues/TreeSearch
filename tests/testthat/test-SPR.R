@@ -13,8 +13,9 @@ test_that("SPR handles root rearrangement", {
     SPR(PectinateTree(4), edgeToBreak = 1, mergeEdge = 5),
     SPR(PectinateTree(4), edgeToBreak = 1, mergeEdge = 6)),
     all.equal, SPR(PectinateTree(4), edgeToBreak = 1))), 1)
-  expect_warning(SPR(PectinateTree(4), edgeToBreak = 2),
-                 "No rearrangement possible with this root position")
+  # Edge 2 leads from the root to leaves 2-4: only leaf 1 can move
+  moved <- SPR(PectinateTree(4), edgeToBreak = 2)
+  expect_false(all(as.Splits(moved) %in% as.Splits(PectinateTree(4))))
 })
 
 test_that("SPRMoves() and TBRMoves() reject edges that do not form a tree", {
