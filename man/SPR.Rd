@@ -43,7 +43,9 @@ RootedSPRSwap(
 
 \item{edgeToBreak}{the index of an edge to bisect, generated randomly if not specified.}
 
-\item{mergeEdge}{the index of an edge on which to merge the broken edge.}
+\item{mergeEdge}{the index of an edge on which to merge the broken edge.
+If this edge is descended from \code{edgeToBreak}, \code{SPR()} moves the part of the
+tree that contains the root; otherwise, it moves the part below \code{edgeToBreak}.}
 
 \item{parent}{Integer vector corresponding to the first column of the edge
 matrix of a tree of class \code{\link[ape]{phylo}}, i.e.

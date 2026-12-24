@@ -320,6 +320,14 @@
   former number of moves. Lower values of `whichMove` give the same tree as
   before.
 
+- `SPR()` and `SPRSwap()` can now reach every tree one SPR move away. When
+  breaking an edge, they never moved the part of the tree that contained the
+  root, so could not reach some trees (up to 6 of 56 with seven leaves).
+  The tree returned for a given random seed therefore changes, as do the results
+  of `TreeSearch()` and `Ratchet()` when `SPRSwap()` is among the swappers.
+  `SPR(mergeEdge = )` now accepts an edge below `edgeToBreak`, instead of giving
+  an error.
+
 - `SPRMoves()` and `TBRMoves()` are many times faster on large trees.
 
 - `SuccessiveApproximations(outgroup = )` now accepts an outgroup that is not

@@ -323,6 +323,37 @@ test_that("cSPR() can reach the complete SPR neighbourhood", {
   Test(as.phylo(9876, 8))
 })
 
+test_that("SPR() can reach the complete SPR neighbourhood", {
+  Test <- function (tree) {
+    tree <- Preorder(tree)
+    edges <- seq_len(nrow(tree[["edge"]]))
+    moves <- expand.grid(edgeToBreak = edges, mergeEdge = edges)
+    # Some pairs warn that they will not change the topology
+    trees <- suppressWarnings(Map(SPR, list(tree), moves[["edgeToBreak"]],
+                                  moves[["mergeEdge"]]))
+    neighbours <- SPRNeighbours(tree)
+    expect_setequal(setdiff(TopologyKey(trees), TopologyKey(list(tree))),
+                    neighbours)
+    neighbours
+  }
+  for (nTip in 4:7) {
+    Test(BalancedTree(nTip))
+    Test(PectinateTree(nTip))
+  }
+  # Root edges that lead to a leaf, a cherry, and larger clades
+  Test(RootTree(BalancedTree(7), "t1"))
+  Test(RootTree(BalancedTree(7), c("t1", "t2")))
+  tree <- RootTree(PectinateTree(7), c("t1", "t2", "t3"))
+  neighbours <- Test(tree)
+  
+  # Edges chosen at random.  Each neighbour has a probability of around 1% or
+  # more, so 2500 draws will miss one with a probability below 1e-8.
+  withr::local_seed(1)
+  drawn <- unique(lapply(seq_len(2500), function (i) SPR(tree)))
+  expect_setequal(setdiff(TopologyKey(drawn), TopologyKey(list(tree))),
+                  neighbours)
+})
+
 test_that("SPR move indices do not overflow in large trees", {
   # int_fast16_t has 16 bits on Windows and macOS: a tree with 120 leaves has
   # more than 2^15 - 1 moves.

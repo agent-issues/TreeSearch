@@ -69,6 +69,8 @@ SPRWarning <- function (parent, child, error) {
 #' @inheritParams TBR
 #' @param edgeToBreak the index of an edge to bisect, generated randomly if not specified.
 #' @param mergeEdge the index of an edge on which to merge the broken edge.
+#' If this edge is descended from `edgeToBreak`, `SPR()` moves the part of the
+#' tree that contains the root; otherwise, it moves the part below `edgeToBreak`.
 #' @return This function returns a tree in \code{phyDat} format that has undergone one \acronym{SPR} iteration.
 #' 
 #' @references \insertCite{Felsenstein2004}{TreeSearch}
@@ -208,17 +210,6 @@ SPRSwap <- function (parent, child, nEdge = length(parent), nNode = nEdge / 2L,
   brokenEdgeDaughters <- parent == brokenEdge.childNode
   nearBrokenEdge <- brokenEdge | brokenEdgeSister | brokenEdgeParent | brokenEdgeDaughters
   breakingRootEdge <- !any(brokenEdgeParent)
-  if (breakingRootEdge) {
-    if (edgeToBreak != 1 && all(edgesCutAdrift[-1])) {
-      return(SPRWarning(parent, child, "No rearrangement possible with this root position."))
-    }
-    
-    # Edge to break is the Root Node.
-    # These daughters are going to have the root as a parent.
-    brokenRootDaughters <- parent == child[brokenEdgeSister]
-    # Why did I do this?  Breaks SPR(BalancedTree(4), 1)
-    # nearBrokenEdge <- nearBrokenEdge | brokenRootDaughters
-  }
   
   if (!is.null(mergeEdge)) { # Quick sanity checks
     if (mergeEdge > nEdge) {
@@ -232,20 +223,37 @@ SPRSwap <- function (parent, child, nEdge = length(parent), nNode = nEdge / 2L,
     } else if (nearBrokenEdge[mergeEdge]) {
       return(SPRWarning(parent, child,
                         "Selected mergeEdge will not change tree topology."))
-    } else if (DescendantEdges(edge = edgeToBreak, parent = parent,
-                               child = child, nEdge = nEdge)[[mergeEdge]]) {
-      stop("mergeEdge is within pruned subtree")
     }
   } else {
-    mergeEdge <- which(!nearBrokenEdge & !edgesOnAdriftSegment & notDuplicateRoot)
+    # Either part of the bisected tree may be grafted onto the other.
+    # When breaking a root edge, merging with a daughter of its sister moves only
+    # the root (agent-issues/TreeSearch#143).
+    mergeEdge <- which(!nearBrokenEdge & notDuplicateRoot)
     nCandidates <- length(mergeEdge)
-    #####Assert(nCandidates > 0)
+    if (nCandidates == 0) {
+      return(SPRWarning(parent, child,
+                        "No rearrangement possible on breaking this edge."))
+    }
     if (nCandidates > 1) {
       mergeEdge <- SampleOne(mergeEdge, len = nCandidates)
     }
   }
   
+  if (edgesOnAdriftSegment[[mergeEdge]]) {
+    # Prune the part that contains the root, and graft it below the broken edge
+    if (!breakingRootEdge) {
+      # Equivalent to re-rooting the part below the broken edge
+      return(TBRSwap(parent, child, nEdge, edgeToBreak = edgeToBreak,
+                     mergeEdges = c(mergeEdge, which(brokenEdgeSister))))
+    }
+    # Both root edges represent the same split, so break the other instead
+    brokenEdge <- brokenEdgeSister
+    brokenEdgeSister <- seq_along(parent) == edgeToBreak
+  }
+  
   if (breakingRootEdge) {
+    # These daughters are going to have the root as a parent.
+    brokenRootDaughters <- parent == child[brokenEdgeSister]
     parent[brokenRootDaughters] <- brokenEdge.parentNode
     spareNode <- child[brokenEdgeSister]
     child[brokenEdgeSister] <- child[[mergeEdge]]
