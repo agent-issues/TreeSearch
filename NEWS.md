@@ -116,6 +116,10 @@
   than `poolMaxSize` trees may take longer as a result; set `maxSeconds` to
   limit the time available.  The time spent is reported as `enum_ms` in the
   `timings` attribute.
+- Searches with `inapplicable = "hsj"` or `"xform"` are many times faster on
+  datasets of 65 or more leaves with inapplicable tokens outside the
+  hierarchy.  Trees that a search visits only in passing are no longer checked
+  exhaustively for improvements.
 - Constrained searches no longer return trees that break the constraint when
   `constraint` also contains a character that is ignored as trivial (for
   example, one that codes a single outgroup taxon `0` and all others `1`), or a

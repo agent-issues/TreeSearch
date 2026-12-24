@@ -1971,8 +1971,13 @@ TBRResult tbr_search(TreeState& tree, const DataSet& ds,
   // shipped default is byte-identical to the parent commit and the
   // floor-attainment gate (not this commit) decides whether to flip it.  Read
   // once per call, not per outer iteration, per the getenv-cost lesson.
+  //
+  // HSJ and XFORM always honour the flag.  exact_verify_sweep cannot score their
+  // neighbours incrementally, so certifying each sector took most of the search.
+  const bool full_rescore_only = ds.scoring_mode == ScoringMode::HSJ
+      || ds.scoring_mode == ScoringMode::XFORM;
   const bool certify_na = params.certify_unrooted
-      || std::getenv("TS_NA_NOCERTIFY") == nullptr;
+      || (!full_rescore_only && std::getenv("TS_NA_NOCERTIFY") == nullptr);
   // B2 ceiling probe (measurement only, env-gated => production byte-identical):
   // count SPR-regraft candidates that pass collapse Condition 1 (zero parent
   // cost) but are NOT conservatively collapsed (Condition 3 fails) — the set an
