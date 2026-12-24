@@ -166,6 +166,41 @@ test_that("Optimal trees are complete with hierarchical characters", {
                         inapplicable = "hsj"), 0)
 })
 
+test_that("Optimal trees are complete with x-transformation", {
+  # Two blocks with differing numbers of states.  In each of these matrices, the
+  # best score at any root is also the best at the root used to report scores;
+  # where it is not, neighbours of the trees returned may be missed.
+  hierarchy <- CharacterHierarchy("1" = 2:4, "5" = 6)
+  RandomBlock <- function(primary, nSecondary) {
+    cbind(primary, replicate(nSecondary, ifelse(
+      primary == "0", "-", sample(c("0", "1"), nTip, TRUE)
+    )))
+  }
+  ExpectComplete <- function(...) {
+    states <- cbind(...)
+    dimnames(states) <- list(tips, NULL)
+    # Trees that owe their place to another rooting prompt a warning
+    expect_equal(suppressWarnings(
+      NMissing(MatrixToPhyDat(states), hierarchy = hierarchy,
+               inapplicable = "xform")
+    ), 0)
+  }
+  for (seed in c(1, 2, 9, 21, 35)) {
+    set.seed(seed)
+    blocks <- cbind(
+      RandomBlock(c("0", "0", "1", "1", "1", "1", "1"), 3),
+      RandomBlock(sample(c("0", "0", "0", "1", "1", "1", "1")), 1)
+    )
+    other <- replicate(4, sample(c("0", "1"), nTip, TRUE))
+    gappy <- replicate(4, sample(c("0", "1", "-"), nTip, TRUE))
+    ExpectComplete(blocks, other)
+    if (seed < 3) {
+      ExpectComplete(blocks)
+      ExpectComplete(blocks, gappy)
+    }
+  }
+})
+
 TreeIsBinary <- function(tree) {
   nrow(tree[["edge"]]) == 2 * NTip(tree) - 2
 }

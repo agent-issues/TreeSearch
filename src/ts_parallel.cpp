@@ -770,6 +770,7 @@ DrivenResult parallel_driven_search(
   pool_out.raise_max_size(params.enum_pool_max_size);
 
   if (pool_out.size() > 0 && pool_out.size() < pool_out.max_size) {
+    const auto enum_start = std::chrono::steady_clock::now();
     TBRParams tp;
     tp.accept_equal = true;
     tp.tabu_size = 100;
@@ -792,6 +793,8 @@ DrivenResult parallel_driven_search(
       collect_equal_neighbours(pool_out, ds_prototype, tp, cd_ptr,
                                check_enum_timeout);
     }
+    result.timings.enum_ms += std::chrono::duration<double, std::milli>(
+        std::chrono::steady_clock::now() - enum_start).count();
   }
 
   // result.replicates_completed and result.hits_to_best already set

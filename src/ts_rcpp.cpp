@@ -2268,7 +2268,8 @@ List ts_driven_search(
     Named("anneal_ms")    = result.timings.anneal_ms,
     Named("prune_reinsert_ms") = result.timings.prune_reinsert_ms,
     Named("final_tbr_ms") = result.timings.final_tbr_ms,
-    Named("fuse_ms")      = result.timings.fuse_ms
+    Named("fuse_ms")      = result.timings.fuse_ms,
+    Named("enum_ms")      = result.timings.enum_ms
   );
 
   // Per-strategy diagnostics (T-190)

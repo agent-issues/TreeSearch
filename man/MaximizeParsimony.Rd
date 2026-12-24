@@ -432,7 +432,9 @@ the two fired; in a serial search, comparing
 (in milliseconds) spent in each search phase across all replicates:
 \code{wagner_ms}, \code{tbr_ms}, \code{xss_ms}, \code{rss_ms}, \code{css_ms}, \code{ratchet_ms},
 \code{drift_ms}, \code{final_tbr_ms}, \code{fuse_ms}, \code{nni_ms}, \code{nni_perturb_ms},
-\code{anneal_ms}, \code{prune_reinsert_ms}.}
+\code{anneal_ms}, \code{prune_reinsert_ms}, \code{enum_ms}.
+\code{enum_ms} is the time spent collecting further equally optimal trees
+once the replicates are complete.}
 \item{\code{replicate_scores}}{Numeric vector of the best parsimony score
 found by each completed replicate.  Passed to \code{\link[=ScoreSpectrum]{ScoreSpectrum()}} for
 Chao1-style landscape coverage estimation.}

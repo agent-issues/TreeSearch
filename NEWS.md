@@ -114,7 +114,8 @@
   optimal tree.  Previously some equally good neighbours could be missed,
   particularly in datasets with inapplicable tokens.  Searches that find fewer
   than `poolMaxSize` trees may take longer as a result; set `maxSeconds` to
-  limit the time available.
+  limit the time available.  The time spent is reported as `enum_ms` in the
+  `timings` attribute.
 - Constrained searches no longer return trees that break the constraint when
   `constraint` also contains a character that is ignored as trivial (for
   example, one that codes a single outgroup taxon `0` and all others `1`), or a

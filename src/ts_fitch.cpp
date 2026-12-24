@@ -1613,39 +1613,7 @@ double score_tree(TreeState& tree, const DataSet& ds) {
     // Xform: Fitch on non-hierarchy chars + Sankoff on recoded hierarchy chars.
     double fitch_part = fitch_score_ew(tree, ds);
     if (ds.sankoff_n_chars > 0) {
-      // Build SankoffData on the fly from DataSet fields.
-      // Reuse the Sankoff engine's multi-char scoring.
-      SankoffData sd;
-      sd.n_tips = tree.n_tip;
-      sd.n_chars = ds.sankoff_n_chars;
-      sd.max_states = ds.sankoff_max_states;
-      sd.chars.resize(sd.n_chars);
-      for (int ch = 0; ch < sd.n_chars; ++ch) {
-        const int ns = ds.sankoff_n_states[ch];   // per-character state count
-        const int ms = ds.sankoff_max_states;     // source block row-stride
-        sd.chars[ch].n_states = ns;
-        sd.chars[ch].forced_root_state = ds.sankoff_forced_root[ch];
-        // sankoff_score_char reads cost_matrix at the per-character stride,
-        // cost_matrix[s * ns + t]; the source block in ds.sankoff_cost_matrices
-        // is laid out at the max_states stride (unpack_xform writes
-        // dst[r * max_states + c]). Compact the top-left ns x ns block down to
-        // the ns stride here, exactly as ts_sankoff_test does. Copying the whole
-        // max_states^2 block verbatim left a stride mismatch whenever
-        // ns < max_states (two recoded Sankoff chars of differing state counts):
-        // rows s > 0 were then read from the zero-padded gap, silently treating
-        // transition (loss) costs as 0 and undercounting the tree's score.
-        sd.chars[ch].cost_matrix.resize(static_cast<size_t>(ns) * ns);
-        const double* src = ds.sankoff_cost_matrices.data() +
-            static_cast<size_t>(ch) * ms * ms;
-        for (int r = 0; r < ns; ++r) {
-          for (int c = 0; c < ns; ++c) {
-            sd.chars[ch].cost_matrix[static_cast<size_t>(r) * ns + c] =
-                src[static_cast<size_t>(r) * ms + c];
-          }
-        }
-      }
-      sd.tip_costs = ds.sankoff_tip_costs;
-
+      const SankoffData sd = sankoff_data(ds);
       fitch_part += sankoff_score(
           tree.left.data(), tree.right.data(),
           tree.postorder.data(), tree.n_internal,
