@@ -14,6 +14,8 @@ ErrorPlot <- function(...) invisible(NULL)
 Enquote <- function(x, ...) deparse(x)
 EnC <- function(...) paste0("c(", paste(sapply(..., deparse), collapse = ", "), ")")
 PutTree <- PutData <- function(...) invisible(NULL)
+# Defines CharacterNames()
+source(test_path("../../server/mod_search.R"), local = TRUE)
 source(test_path("../../server/mod_consensus.R"), local = TRUE)
 
 noop <- function(...) NULL
@@ -729,6 +731,40 @@ test_that("Dropped tips are listed as soon as trees are loaded", {
       expect_match(display[length(display)], "hide()", fixed = TRUE)
     }
   )
+})
+
+test_that("Names of characters from spreadsheets are shown", {
+  updates <- new.env()
+  updateSelectizeInput <- function(session, inputId, choices = NULL, ...) {
+    assign(inputId, choices, envir = updates)
+  }
+  source(test_path("../../server/mod_consensus.R"), local = TRUE)
+  dataset <- support_data(1)
+  charNames <- paste("Character", LETTERS[1:12])
+
+  Check <- function(chars, hash) {
+    r <- make_cons_state(dataset = dataset, chars = chars)
+    testServer(
+      consensus_server,
+      args = stub_cons_args(r, HaveData = reactive(TRUE),
+                            nChars = reactive(12L)),
+      {
+        session$setInputs(plottedChar = 2L, concordance = "none", consP = 1)
+        session$elapse(100)
+        r$dataHash <- hash
+        session$flushReact()
+        expect_equal(updates$searchChar, paste0(1:12, ": ", charNames))
+        expect_match(output$charMapLegend$html, "Character B", fixed = TRUE)
+      }
+    )
+  }
+  Check(charNames, "sheet")
+
+  # As returned by ReadCharacters()
+  chars <- PhyDatToMatrix(dataset)
+  colnames(chars) <- charNames
+  attr(chars, "state.labels") <- rep(list(c("absent", "present")), 12)
+  Check(chars, "nexus")
 })
 
 test_that("Cluster view explains why trees can't be compared", {

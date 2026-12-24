@@ -1286,7 +1286,7 @@ consensus_server <- function(id, r,
           }
 
           tagList(
-            tags$h3(colnames(r$chars)[n]),
+            tags$h3(CharacterNames(r$chars)[n]),
             tags$ul(style = "list-style: none;",
                     .State(1), .State(2), .State(3), .State(4), .State(5),
                     .State(6), .State(7), .State(8), .State(9),
@@ -1582,7 +1582,7 @@ consensus_server <- function(id, r,
                            min = 0L, max = n, value = 1L)
         updateSelectizeInput(session, "searchChar",
                              choices = paste0(seq_len(n), ": ",
-                                              colnames(r$chars)),
+                                              CharacterNames(r$chars)),
                              selected = "",
                              server = TRUE)
       } else {

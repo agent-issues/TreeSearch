@@ -253,6 +253,8 @@
   that were read from TNT files, or of searched trees on which the position of an
   excluded tip is marked.
 
+- `EasyTrees()` shows the names of characters that were loaded from a spreadsheet.
+
 - `EasyTrees()` retains taxon names when loading data from an Excel
   spreadsheet, instead of naming taxa after the column header (`Taxon1`,
   `Taxon2`, ...); the R script that it logs now does the same.
