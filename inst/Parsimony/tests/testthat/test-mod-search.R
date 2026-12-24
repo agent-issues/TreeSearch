@@ -11,6 +11,7 @@ source("../../server/mod_search.R", local = TRUE)
 
 # Stub globals that the module references from global.R
 Notification <- function(...) invisible(NULL)
+ListTaxa <- function(taxa) paste(gsub("_", " ", taxa), collapse = ", ")
 Icon <- function(...) shiny::icon(..., class = "fas")
 Enquote <- function(x) if (is.character(x)) paste0("\"", x, "\"") else signif(x)
 EnC <- function(x) {
@@ -951,6 +952,51 @@ test_that("Emptying 'Exclude taxa' restores all taxa", {
 
       # Signal files are removed by the worker / result observer
       expect_null(cancelFile())
+    }
+  )
+})
+
+test_that("Exclusions only outlast a change of dataset if taxa are the same", {
+  modEnv <- environment(search_server)
+  oldNotification <- get("Notification", modEnv)
+  on.exit(assign("Notification", oldNotification, envir = modEnv))
+  notes <- character(0)
+  assign("Notification", function(ui, ...) notes <<- c(notes, ui),
+         envir = modEnv)
+
+  r <- make_search_state()
+  shiny::testServer(
+    search_server,
+    args = list(r = r, AnyTrees = reactive(FALSE), HaveData = reactive(TRUE),
+                UpdateAllTrees = function(x) NULL, log_fns = stub_log_fns),
+    {
+      r$dataset <- search_data
+      session$setInputs(searchWithout = NULL)
+      session$setInputs(searchWithout = c("t1", "t8"))
+      expect_equal(notes, character(0))
+
+      # Same taxa, in a different order; unreadable file loaded in between
+      r$dataset <- NULL
+      session$flushReact()
+      r$dataset <- search_data[8:1]
+      session$flushReact()
+      expect_equal(r$searchWithout, c("t1", "t8"))
+      expect_length(notes, 1L)
+      expect_match(notes, "still exclude t1, t8", fixed = TRUE)
+
+      # A superset is not the same
+      moreTaxa <- PhyDatToMatrix(search_data)[c(1:8, 8), ]
+      rownames(moreTaxa)[9] <- "t9"
+      r$dataset <- MatrixToPhyDat(moreTaxa)
+      session$flushReact()
+      expect_null(r$searchWithout)
+      expect_length(SearchTips(), 9L)
+      expect_match(notes[2], "no longer exclude t1, t8", fixed = TRUE)
+
+      # Nothing to report if nothing is excluded
+      r$dataset <- search_data
+      session$flushReact()
+      expect_length(notes, 2L)
     }
   )
 })

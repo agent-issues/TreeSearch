@@ -55,11 +55,14 @@ treespace_ui <- function(id) {
 #' @param log_fns Named list of logging functions from logging.R:
 #'   BeginLogP, LogCommentP, LogCodeP, LogIndent, LogClusterings.
 #' @param extendedIw Reactive: does \code{scores()} use extended implied weights?
+#' @param distanceProblem Reactive: text explaining why trees can't be compared
+#'   using \code{distMeth}, or NULL if they can (from clustering module).
 treespace_server <- function(id, r, clusterings, silThreshold, scores,
                              concavity, distMeth, plotFormat,
                              distances, mapLines, LogDistances, log_fns,
                              hierarchyCode = reactive(NULL),
-                             extendedIw = reactive(TRUE)) {
+                             extendedIw = reactive(TRUE),
+                             distanceProblem = reactive(NULL)) {
   moduleServer(id, function(input, output, session) {
 
     # Unpack logging functions
@@ -294,7 +297,7 @@ treespace_server <- function(id, r, clusterings, silThreshold, scores,
 
     mapping <- bindCache(reactive({
       LogMsg("mapping()")
-      if (maxProjDim() > 1L) {
+      if (maxProjDim() > 1L && is.null(distanceProblem())) {
         withProgress(
           message = "Mapping trees",
           value = 0.99,
@@ -345,6 +348,9 @@ treespace_server <- function(id, r, clusterings, silThreshold, scores,
     TreespacePlot <- function() {
       if (length(r$trees) < 3) {
         return(ErrorPlot("Need at least\nthree trees to\nmap tree space"))
+      }
+      if (!is.null(distanceProblem())) {
+        return(ErrorPlot(distanceProblem()))
       }
 
       cl <- clusterings()
@@ -478,6 +484,10 @@ treespace_server <- function(id, r, clusterings, silThreshold, scores,
 
       if (length(r$trees) < 3) {
         LogCommentP("At least three trees are needed to map tree space")
+        return(invisible())
+      }
+      if (!is.null(distanceProblem())) {
+        LogCommentP(strsplit(distanceProblem(), "\n")[[1]])
         return(invisible())
       }
 
@@ -784,7 +794,7 @@ treespace_server <- function(id, r, clusterings, silThreshold, scores,
     }
 
     output$pcQuality <- renderCachedPlot({
-      if (length(r$trees) < 3) {
+      if (length(r$trees) < 3 || !is.null(distanceProblem())) {
         return()
       }
       dstnc <- distances()

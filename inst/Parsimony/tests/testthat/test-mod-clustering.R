@@ -217,3 +217,42 @@ test_that("Clustering copes with repeated topologies", {
     CheckClusters(rep(1:3, c(8, 7, 5)), 2, distMethod)
   }
 })
+
+test_that("Quartet distances are only offered for trees of manageable size", {
+  Problem <- function(nLeaves, method) {
+    trees <- structure(rep(list(TreeTools::BalancedTree(nLeaves)), 4),
+                       class = "multiPhylo")
+    ret <- NULL
+    shiny::testServer(
+      clustering_server,
+      args = list(
+        r = reactiveValues(trees = trees, treeHash = paste("q", nLeaves)),
+        distMeth = reactive(method), log_fns = stub_log_fns
+      ),
+      {
+        session$setInputs(clThresh = 0.5)
+        session$elapse(100)
+        ret <<- distanceProblem()
+        if (!is.null(ret)) {
+          expect_equal(clusterings()$n, 1)
+        }
+      }
+    )
+    ret
+  }
+  expect_null(Problem(402, "qd"))
+  expect_match(Problem(403, "qd"), "up to 402 leaves; these have 403")
+  expect_null(Problem(403, "cid"))
+
+  skip_if_not_installed("Quartet")
+  Dist <- function(nLeaves) {
+    trees <- structure(list(TreeTools::BalancedTree(nLeaves),
+                            TreeTools::PectinateTree(nLeaves)),
+                       class = "multiPhylo")
+    suppressWarnings(Quartet::QuartetDivergence(
+      Quartet::ManyToManyQuartetAgreement(trees), similarity = FALSE))
+  }
+  expect_false(anyNA(Dist(402)))
+  # If this fails, Quartet now supports larger trees: raise maxQuartetLeaves
+  expect_true(anyNA(Dist(403)))
+})

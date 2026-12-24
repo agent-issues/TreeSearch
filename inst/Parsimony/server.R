@@ -108,6 +108,7 @@ server <- function(input, output, session) {
     )
   )
   distances      <- cl$distances
+  distanceProblem <- cl$distanceProblem
   LogDistances   <- cl$LogDistances
   silThreshold   <- cl$silThreshold
   clusterings    <- cl$clusterings
@@ -127,6 +128,7 @@ server <- function(input, output, session) {
     distances = distances,
     mapLines = reactive(input$mapLines),
     LogDistances = LogDistances,
+    distanceProblem = distanceProblem,
     log_fns = list(
       BeginLogP      = BeginLogP,
       LogCommentP    = LogCommentP,
@@ -162,6 +164,7 @@ server <- function(input, output, session) {
     plotFormat = reactive(input$plotFormat),
     plotSize  = reactive(input$plotSize),
     distMeth  = reactive(input$distMeth),
+    distanceProblem = distanceProblem,
     log_fns = list(
       LogMsg      = LogMsg,
       LogComment  = LogComment,
