@@ -215,18 +215,15 @@ test_that("Search over a subset with an unobserved secondary completes", {
 
 
 test_that("A pool with no finite length is reported, not branched on", {
-  # `diff(range(c(Inf, Inf)))` is `NaN`, which aborted the reporting `if` with
-  # "missing value where TRUE/FALSE needed" whatever produced the infinities.
+  # This once failed with "missing value where TRUE/FALSE needed".
   expect_warning(reported <- TreeSearch:::.ReportXformScore(c(Inf, Inf), 7),
                  "no finite x-transformation length")
   expect_equal(reported, 7)
 
   # A pool that is only partly infinite still reports the shortest finite
-  # length (and, these two differing, warns about that too).
-  expect_warning(
-    expect_warning(mixed <- TreeSearch:::.ReportXformScore(c(Inf, 3, 5), 7),
-                   "no finite x-transformation length"),
-    "do not share a length")
+  # length.
+  expect_warning(mixed <- TreeSearch:::.ReportXformScore(c(Inf, 3, 5), 7),
+                 "no finite x-transformation length")
   expect_equal(mixed, 3)
 })
 

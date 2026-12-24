@@ -1924,10 +1924,8 @@ MaximizeParsimony <- function(
     # "collapse zero-length branches" -- done entirely in C++ (ts_collapse_pool)
     # to avoid a per-tree R surgery quagmire.  The kernel re-roots each tree on
     # tip 0 (so root-adjacent edges are trivial -> rooting-invariant *contraction*;
-    # note the LENGTH is not rooting-invariant under XFORM, T-374, which is why
-    # the XFORM pool is rescored at this rooting below.  HSJ needs no rescore:
-    # its length is an exact minimum of a sum of symmetric costs, and hence a
-    # function of the unrooted topology),
+    # the length of a tree under XFORM depends on its rooting, T-374, but the
+    # search scores every tree at this same rooting),
     # flags aggressive (min-length-0) internal edges in the *search's* scoring
     # mode, contracts them, and deduplicates on the collapsed topology.
     #
@@ -2030,29 +2028,12 @@ MaximizeParsimony <- function(
   }
 
   # --- XFORM: report the score of the tree we are actually returning ---
-  # `result$best_score` is recorded mid-search at whatever rooting the replicate
-  # held.  XFORM's step matrix is asymmetric, so the score is rooting-dependent,
-  # and `ts_collapse_pool()` above hands back every tree re-rooted on tip 0.
-  # Reporting `best_score` therefore gives the user a number that `TreeLength()`
-  # of the returned tree does not reproduce -- measured at 178 reported against
-  # 183 returned (T-385; repro in dev/red-team/heavy-tests/).  Rescore the
-  # returned pool at the canonical rooting instead: |pool| evaluations, negligible
-  # against a search, and `TreeLength()` canonicalizes identically, so the two
-  # agree by construction.
-  #
-  # This deliberately does NOT change what the search optimizes.  The reported
-  # value stays a rooting-dependent upper bound on the min-over-rootings
-  # objective, exceeding it by at most the sum of `nSec` over hierarchy blocks
-  # (measured: attained by 87-98% of rootings, mean overstatement 0.02-0.17
-  # steps).
-  #
-  # Min-over-rootings reporting -- the variant the plan calls better -- is NOT used.
-  # It reports a quantity the search never compared, but the deciding objection is
-  # cost: evaluated naively it is (2 * nTip - 3) x on the Sankoff term, so a
-  # 4000-tip pool of 100 trees would need ~800k evaluations at the boundary.
-  # Doing it affordably needs an all-rootings up-down DP, which is its own piece
-  # of work (Option 4), not a line in a reporting fix.
-  # See dev/plans/2026-07-29-t374b-xform-rooting-policy.md (Option 3).
+  # XFORM's step matrix is asymmetric, so its score depends on the rooting.  The
+  # search and `TreeLength()` both score at the first taxon of the dataset (T-374,
+  # T-385), so `result$best_score` should already be the score of every tree
+  # returned.  Rescore them regardless: it is negligible against a search, and
+  # picks up trees with polytomies or without a finite length.
+  # See dev/plans/2026-07-29-t374b-xform-rooting-policy.md.
   #
   # Where every block has zero weight, no step matrix contributes to the score,
   # so `best_score` does not depend on the rooting.  Nor can the trees be
@@ -2215,11 +2196,9 @@ MaximizeParsimony <- function(
 }
 
 # Reduce a pool's canonical-rooting lengths to the one number reported.
-# `fallback` covers a pool with no finite length: `diff(range(.))` is then
-# `NaN`, which `if` cannot branch on -- the abort a degenerate hierarchy block
-# used to produce (T-394).  A non-finite member is reported here and then
-# dropped, so it does not also raise the T-374 residue warning below; silence
-# there means "the finite lengths agree", not "the residue is fixed".
+# `fallback` covers a pool with no finite length, as a degenerate hierarchy
+# block used to produce (T-394).  A non-finite member is reported here and then
+# dropped.
 .ReportXformScore <- function(canonicalScores, fallback) {
   finite <- is.finite(canonicalScores)
   if (!all(finite)) {
@@ -2232,19 +2211,7 @@ MaximizeParsimony <- function(
   if (!any(finite)) {
     return(fallback)
   }
-  canonicalScores <- canonicalScores[finite]
-
-  if (diff(range(canonicalScores)) > sqrt(.Machine$double.eps)) {
-    # Pool membership is chosen on search-time scores taken at differing
-    # rootings (`result$scores` in the caller), so trees held to be equally
-    # parsimonious can differ once scored at one rooting.  Not silently averaged
-    # away: this is the open residue of T-374.
-    warning("Returned trees do not share a length at a common rooting (",
-            paste(signif(range(canonicalScores), 8), collapse = " to "),
-            "); reporting the smallest.  The x-transformation's score is ",
-            "rooting-dependent -- see ?MaximizeParsimony.", call. = FALSE)
-  }
-  min(canonicalScores)
+  min(canonicalScores[finite])
 }
 
 #' Launch tree search graphical user interface

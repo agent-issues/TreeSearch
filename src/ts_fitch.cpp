@@ -1603,6 +1603,60 @@ double fitch_score_ew(TreeState& tree, const DataSet& ds) {
   return compute_weighted_score(ds, char_steps);
 }
 
+// Sankoff score of `tree` with its root moved to the edge above the first tip.
+//
+// The step matrix of an x-transformation is asymmetric, so the score depends on
+// the root.  TreeLength() reports the score at this root.  By scoring here too,
+// wherever the search happens to have placed its root, every tree is judged by
+// the score that will be reported; and trees that differ only in their root,
+// as when TBR or fusing reroots, score the same.
+static double sankoff_score_at_first_tip(const TreeState& tree,
+                                         const SankoffData& sd) {
+  const int n_tip = tree.n_tip;
+  const int root = n_tip;
+  if (tree.parent[0] == root) {
+    return sankoff_score(tree.left.data(), tree.right.data(),
+                         tree.postorder.data(), tree.n_internal, n_tip, sd);
+  }
+
+  // Nodes between the first tip and the root, which are to be turned over
+  std::vector<int> path;
+  std::vector<char> on_path(tree.n_node, 0);
+  for (int node = tree.parent[0]; node != root; node = tree.parent[node]) {
+    path.push_back(node);
+    on_path[node] = 1;
+  }
+
+  std::vector<int> left(tree.left);
+  std::vector<int> right(tree.right);
+  // Whatever has not turned over keeps its place in the postorder, and comes
+  // before the path, which is now visited from the old root to the new.
+  std::vector<int> postorder;
+  postorder.reserve(tree.n_internal);
+  for (int node : tree.postorder) {
+    if (node != root && !on_path[node]) postorder.push_back(node);
+  }
+
+  int child = 0;                        // on the way to the first tip
+  for (size_t i = 0; i < path.size(); ++i) {
+    const int node = path[i];
+    const int above = tree.parent[node];
+    const int replacement = above != root ? above :
+        (tree.left[0] == node ? tree.right[0] : tree.left[0]);
+    int& slot = left[node - n_tip] == child ? left[node - n_tip]
+                                            : right[node - n_tip];
+    slot = replacement;
+    child = node;
+  }
+  postorder.insert(postorder.end(), path.rbegin(), path.rend());
+  postorder.push_back(root);
+  left[0] = 0;
+  right[0] = path[0];
+
+  return sankoff_score(left.data(), right.data(), postorder.data(),
+                       tree.n_internal, n_tip, sd);
+}
+
 double score_tree(TreeState& tree, const DataSet& ds) {
   if (ds.scoring_mode == ScoringMode::HSJ) {
     // HSJ: Fitch on non-hierarchy chars + HSJ DP on hierarchy blocks.
@@ -1611,13 +1665,10 @@ double score_tree(TreeState& tree, const DataSet& ds) {
   }
   if (ds.scoring_mode == ScoringMode::XFORM) {
     // Xform: Fitch on non-hierarchy chars + Sankoff on recoded hierarchy chars.
+    // The result does not depend on where `tree` is rooted.
     double fitch_part = fitch_score_ew(tree, ds);
     if (ds.sankoff_n_chars > 0) {
-      const SankoffData sd = sankoff_data(ds);
-      fitch_part += sankoff_score(
-          tree.left.data(), tree.right.data(),
-          tree.postorder.data(), tree.n_internal,
-          tree.n_tip, sd);
+      fitch_part += sankoff_score_at_first_tip(tree, sankoff_data(ds));
     }
     return fitch_part;
   }

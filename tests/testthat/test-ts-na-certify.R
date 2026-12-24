@@ -131,11 +131,8 @@ test_that("hierarchical scoring certifies only trees that need it", {
   dat <- MatrixToPhyDat(cbind(primary, secondary, mat))
   hierarchy <- CharacterHierarchy("1" = 2)
   for (method in c("hsj", "xform")) {
-    # "xform" warns where trees found at different roots differ in length
-    result <- suppressWarnings(
-      searchNa(dat, noCertify = FALSE, inapplicable = method,
-               hierarchy = hierarchy)
-    )
+    result <- searchNa(dat, noCertify = FALSE, inapplicable = method,
+                       hierarchy = hierarchy)
     expect_gt(attr(result, "naDiag")$n_evs_skipped, 0)
     # tabuSize = 0, so the trees that each replicate reports are certified
     expect_gt(attr(result, "naDiag")$n_evs, 0)

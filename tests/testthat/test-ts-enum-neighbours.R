@@ -167,9 +167,9 @@ test_that("Optimal trees are complete with hierarchical characters", {
 })
 
 test_that("Optimal trees are complete with x-transformation", {
-  # Two blocks with differing numbers of states.  In each of these matrices, the
-  # best score at any root is also the best at the root used to report scores;
-  # where it is not, neighbours of the trees returned may be missed.
+  # Two blocks with differing numbers of states.  For seeds 3 to 6, some
+  # tree scores better at another root than any tree does at the root used to
+  # report scores.  Optimal trees were once missed as a result.
   hierarchy <- CharacterHierarchy("1" = 2:4, "5" = 6)
   RandomBlock <- function(primary, nSecondary) {
     cbind(primary, replicate(nSecondary, ifelse(
@@ -179,13 +179,10 @@ test_that("Optimal trees are complete with x-transformation", {
   ExpectComplete <- function(...) {
     states <- cbind(...)
     dimnames(states) <- list(tips, NULL)
-    # Trees that owe their place to another rooting prompt a warning
-    expect_equal(suppressWarnings(
-      NMissing(MatrixToPhyDat(states), hierarchy = hierarchy,
-               inapplicable = "xform")
-    ), 0)
+    expect_equal(NMissing(MatrixToPhyDat(states), hierarchy = hierarchy,
+                          inapplicable = "xform"), 0)
   }
-  for (seed in c(1, 2, 9, 21, 35)) {
+  for (seed in c(3:6, 9, 21, 35)) {
     set.seed(seed)
     blocks <- cbind(
       RandomBlock(c("0", "0", "1", "1", "1", "1", "1"), 3),
@@ -194,7 +191,7 @@ test_that("Optimal trees are complete with x-transformation", {
     other <- replicate(4, sample(c("0", "1"), nTip, TRUE))
     gappy <- replicate(4, sample(c("0", "1", "-"), nTip, TRUE))
     ExpectComplete(blocks, other)
-    if (seed < 3) {
+    if (seed < 7) {
       ExpectComplete(blocks)
       ExpectComplete(blocks, gappy)
     }

@@ -127,10 +127,11 @@ static double full_rescore(TreeState& tree, const DataSet& ds) {
 // representation (which edges are clippable and where the root edge sits) — it
 // lets the search reach moves the current rooting hides.  It is NOT
 // root-invariant under XFORM: the x-transformation's step matrix is asymmetric
-// (gain = nSec + 1 against loss = 1), so a reroot can change the score by up to
+// (gain = nSec + 1 against loss = 1), so length at the root can change by up to
 // sum(nSec) over blocks (T-374; measured in
-// dev/plans/2026-07-29-t374b-xform-rooting-policy.md).  Callers under XFORM must
-// treat the score as rooting-relative.  HSJ used to belong in that list because
+// dev/plans/2026-07-29-t374b-xform-rooting-policy.md).  score_tree() therefore
+// scores XFORM at one root, on the first tip, whatever the root of the tree it is
+// given, so its result does not change on rerooting.  HSJ used to belong in that list because
 // its alpha.d/m term was read off a directional pick; the kernel (ts_hsj.cpp)
 // now returns the exact minimum over internal labellings, so HSJ scores are a
 // function of the unrooted topology.  Rebuilds postorder; does NOT refresh
@@ -1232,12 +1233,10 @@ SweepOutcome sweep_equal_neighbours(TreeState& tree, const DataSet& ds,
     if (blk.has_inapplicable) { has_na = true; break; }
   }
 
-  // The XFORM score depends on the position of the root.  Judge every tree at
-  // the rooting used to report scores, on the first tip.  The moves below all
-  // leave that tip attached to the root.  A tree that owes its place in the pool
-  // to a more favourable rooting is no guide to optimal neighbours, so skip it.
-  const bool root_matters = ds.scoring_mode == ScoringMode::XFORM;
-  if (root_matters) reroot_at_tip(tree, 0);
+  // score_tree() takes the XFORM score at a root on the first tip, whereas
+  // `scorer` takes it at the root it is given.  The moves below all leave that
+  // tip attached to the root.
+  if (ds.scoring_mode == ScoringMode::XFORM) reroot_at_tip(tree, 0);
 
   tree.build_postorder();
   double base_score, base_fitch;
@@ -1248,9 +1247,6 @@ SweepOutcome sweep_equal_neighbours(TreeState& tree, const DataSet& ds,
     base_score = base_fitch + scorer->score();
   } else {
     base_score = base_fitch = full_rescore(tree, ds);
-  }
-  if (root_matters && base_score > pool.best_score() + eps) {
-    return SweepOutcome::DONE;
   }
   // Without Fitch characters there are no states to update
   const bool has_fitch = tree.total_words > 0;
@@ -3549,10 +3545,7 @@ TBRResult tbr_search(TreeState& tree, const DataSet& ds,
   reroot_prev = best_score;
   reroot_at_tip(tree, reroot_tip);
   reroot_tip = (reroot_tip + 1) % tree.n_tip;
-  // Refreshes states.  Root-invariant for EW / IW / NA / profile and, since
-  // T-374, HSJ — under XFORM alone the score is rooting-relative, so there this
-  // value is the length at the rooting the tree currently carries, not an
-  // absolute.
+  // Refreshes states.  The score is unchanged: score_tree() is root-invariant.
   best_score = full_rescore(tree, ds);
   score_fresh = true;
   if (!collapsed.empty()) {

@@ -2477,11 +2477,9 @@ List ts_collapse_pool(
     // arrays for the flag computation.  This makes the CONTRACTION
     // rooting-invariant, and it is also what fixes the rooting the returned
     // trees are handed back at — which matters because XFORM lengths are NOT
-    // rooting-invariant (T-374).  MaximizeParsimony() rescores the XFORM pool
-    // at this same tip-0 rooting before reporting, so that the reported score
-    // is the score of the tree returned (T-385).  HSJ needs no such rescore:
-    // its length is an exact minimum over internal labellings of a sum of
-    // symmetric costs, so it does not depend on the rooting at all.
+    // rooting-invariant (T-374).  The search scores XFORM at this same rooting,
+    // as does TreeLength(), so the reported score is the score of the tree
+    // returned (T-385).
     ts::reroot_at_tip(tree, 0);
     tree.reset_states(ds);
     ts::score_tree(tree, ds);
