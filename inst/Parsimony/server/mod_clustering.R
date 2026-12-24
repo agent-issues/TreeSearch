@@ -7,6 +7,11 @@
 # Returns a list of reactives:
 #   distances, LogDistances, silThreshold, clusterings, LogClusterings
 
+# Largest trees that Quartet can compare. It counts resolved quartets in both
+# trees, i.e. up to 2 * choose(nLeaves, 4), as 32-bit integers; if there are more,
+# they overflow, giving distances that are NA or wrong.
+maxQuartetLeaves <- 402L
+
 clustering_ui <- function(id) {
   ns <- NS(id)
   sliderInput(ns("clThresh"), "Cluster threshold:", value = 0.5,
@@ -70,6 +75,17 @@ clustering_server <- function(id, r, distMeth, log_fns) {
       }
     }), distMeth(), r$treeHash)
 
+    # Why trees can't be compared using the selected distance; NULL if they can.
+    distanceProblem <- reactive({
+      nLeaves <- if (length(r$trees)) length(r$trees[[1]]$tip.label) else 0L
+      if (identical(distMeth(), "qd") && nLeaves > maxQuartetLeaves) {
+        paste0("Quartet distances are only available for\n",
+               "trees with up to ", maxQuartetLeaves, " leaves; these have ",
+               nLeaves, ".\n",
+               "Please select a different distance method.")
+      }
+    })
+
     LogDistances <- function() {
       LogCommentP("Compute tree distances")
       LogCodeP(switch(
@@ -94,7 +110,7 @@ clustering_server <- function(id, r, distMeth, log_fns) {
     # attains a perfect silhouette coefficient if every tree is repeated.
     maxCluster <- reactive({
       nTrees <- length(r$trees)
-      if (nTrees < 3L) {
+      if (nTrees < 3L || !is.null(distanceProblem())) {
         return(1L)
       }
       isSame <- as.matrix(distances()) < sqrt(.Machine$double.eps)
@@ -319,6 +335,7 @@ clustering_server <- function(id, r, distMeth, log_fns) {
 
     list(
       distances      = distances,
+      distanceProblem = distanceProblem,
       LogDistances   = LogDistances,
       silThreshold   = silThreshold,
       clusterings    = clusterings,

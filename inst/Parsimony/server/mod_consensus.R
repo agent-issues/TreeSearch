@@ -35,6 +35,8 @@
 #   plotSize         reactive integer (top-level input)
 #   distMeth         reactive character (top-level input)
 #   log_fns          named list of logging functions
+#   distanceProblem  reactive character: why trees can't be compared using
+#                    distMeth, or NULL if they can (clustering module)
 #
 # Returns:
 #   MainPlot, RCode, UpdateKeepNTipsRange,
@@ -127,7 +129,7 @@ consensus_server <- function(id, r,
                              dims, nProjDim, TreeCols, treePch,
                              ts_spaceCol, ts_mapLines, ts_spacePch, ts_relators,
                              plotFormat, plotSize, distMeth,
-                             log_fns) {
+                             log_fns, distanceProblem = reactive(NULL)) {
   moduleServer(id, function(input, output, session) {
     ns <- session$ns
 
@@ -627,7 +629,7 @@ consensus_server <- function(id, r,
         switch(
           plotFormat(),
           "cons" = ConsensusTree(),
-          "clus" = ClusterConsensus(),
+          "clus" = if (is.null(distanceProblem())) ClusterConsensus(),
           "ind"  = PlottedTree(),
           NULL
         )
@@ -958,6 +960,9 @@ consensus_server <- function(id, r,
       LogMsg("PlotClusterCons()")
       on.exit(LogMsg("/PlotClusterCons()"))
 
+      if (!is.null(distanceProblem())) {
+        return(ErrorPlot(distanceProblem()))
+      }
       cl <- clusterings()
 
       par(mar = c(0.2, 0, 0.2, 0), xpd = NA)
@@ -1000,6 +1005,10 @@ consensus_server <- function(id, r,
 
       BeginLogP()
 
+      if (!is.null(distanceProblem())) {
+        LogCommentP(strsplit(distanceProblem(), "\n")[[1]])
+        return(invisible())
+      }
       cl <- clusterings()
       LogClusterings()
 

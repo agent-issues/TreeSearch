@@ -730,3 +730,26 @@ test_that("Dropped tips are listed as soon as trees are loaded", {
     }
   )
 })
+
+test_that("Cluster view explains why trees can't be compared", {
+  shown <- NULL
+  ErrorPlot <- function(...) shown <<- paste0(...)
+  logged <- NULL
+  source(test_path("../../server/mod_consensus.R"), local = TRUE)
+  trees <- ape::rmtree(4, 9)
+  r <- make_cons_state(trees = trees, treeHash = "incomparable")
+  args <- stub_cons_args(r, AnyTrees = reactive(TRUE),
+                         tipLabels = reactive(trees[[1]]$tip.label))
+  args$plotFormat <- reactive("clus")
+  args$distanceProblem <- reactive("Too big.\nTry another.")
+  args$log_fns$LogCommentP <- function(...) logged <<- c(logged, ...)
+  testServer(consensus_server, args = args, {
+    session$setInputs(concordance = "none", consP = 1)
+    session$elapse(100)
+    PlotClusterCons()
+    expect_equal(shown, "Too big.\nTry another.")
+    expect_null(DisplayedTree())
+    LogPlotClusterCons()
+    expect_equal(logged, c("Too big.", "Try another."))
+  })
+})

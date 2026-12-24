@@ -309,3 +309,41 @@ test_that("Exported tree space scripts run", {
   # Two trees can't be mapped
   expect_null(run_treespace_script(trees[1:2], c(base, spaceDim = 1))$map)
 })
+
+test_that("Tree space view explains why trees can't be compared", {
+  shown <- NULL
+  logged <- NULL
+  oldErrorPlot <- ErrorPlot
+  modEnv <- environment(treespace_server)
+  assign("ErrorPlot", function(...) shown <<- paste0(...), envir = modEnv)
+  on.exit(assign("ErrorPlot", oldErrorPlot, envir = modEnv))
+  log_fns <- stub_log_fns
+  log_fns$LogCommentP <- function(...) logged <<- c(logged, ...)
+  shiny::testServer(
+    treespace_server,
+    args = list(
+      r            = reactiveValues(trees = ape::rmtree(5, 10),
+                                    treeHash = "incomparable"),
+      clusterings  = reactive(stub_clustering),
+      silThreshold = reactive(0.5),
+      scores       = reactive(NULL),
+      concavity    = reactive(Inf),
+      distMeth     = reactive("qd"),
+      plotFormat   = reactive("space"),
+      distances    = reactive(stop("Should not be calculated")),
+      mapLines     = reactive("mst"),
+      LogDistances = stub_LogDistances,
+      log_fns      = log_fns,
+      distanceProblem = reactive("Too big.\nTry another.")
+    ),
+    {
+      session$setInputs(spaceDim = 5, spaceCol = "clust", spacePch = "clust")
+      session$elapse(500)
+      expect_equal(nProjDim(), 0)
+      TreespacePlot()
+      expect_equal(shown, "Too big.\nTry another.")
+      LogTreespacePlot()
+      expect_equal(logged, c("Too big.", "Try another."))
+    }
+  )
+})
