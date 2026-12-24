@@ -496,8 +496,24 @@ consensus_server <- function(id, r,
     })
 
     LogConcordance <- function(plottedTree = "plottedTree") {
-      if (input$concordance != "none" &&
+      # LabelSplits() fails if a tree has no splits to label
+      displayed <- DisplayedTree()
+      if (inherits(displayed, "phylo")) {
+        displayed <- list(displayed)
+      }
+      hasSplits <- vapply(displayed, NSplits, integer(1)) > 0
+      if (input$concordance != "none" && any(hasSplits) &&
           is.null(ConcordanceProblem(PlottedTips()))) {
+        # Code for cluster consensus trees is run once per tree
+        if (!all(hasSplits)) {
+          LogCommentP("Unresolved trees have no splits to label")
+          LogCodeP(paste0("if (NSplits(", plottedTree, ") > 0) {"))
+          LogIndent(+2)
+          on.exit({
+            LogIndent(-2)
+            LogCodeP("}")
+          })
+        }
         LogCommentP("Calculate split concordance", 1)
         concCode <- switch(
           input$concordance,

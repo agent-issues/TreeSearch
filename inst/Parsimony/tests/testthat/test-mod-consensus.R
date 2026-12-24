@@ -535,7 +535,7 @@ test_that("Split support needs data for the plotted leaves only", {
       expect_match(notes[2], "Load character data")
 
       # Frequency among trees doesn't need data
-      session$setInputs(concordance = "p")
+      session$setInputs(concordance = "p", consP = 1)
       expect_true(all(concordance() == 1))
       expect_length(notes, 2L)
     }
@@ -788,4 +788,36 @@ test_that("Cluster view explains why trees can't be compared", {
     LogPlotClusterCons()
     expect_equal(logged, c("Too big.", "Try another."))
   })
+})
+
+test_that("Scripts run if split support is shown on unresolved trees", {
+  trees <- c(BalancedTree(6), StarTree(6))
+  Script <- function(displayed, treesInScript) {
+    code <- character(0)
+    r <- make_cons_state(trees = trees, treeHash = "unresolved", keepNTips = 6L)
+    args <- stub_cons_args(r, AnyTrees = reactive(TRUE),
+                           tipLabels = reactive(paste0("t", 1:6)))
+    args$log_fns$LogCodeP <- function(...) code <<- c(code, unlist(list(...)))
+    testServer(consensus_server, args = args, {
+      session$setInputs(concordance = "p", consP = 1)
+      # Replace the reactive within the module
+      assign("DisplayedTree", function() displayed,
+             envir = environment(LogConcordance))
+      LogConcordance("cons")
+    })
+    nLabelled <- 0
+    for (cons in treesInScript) {
+      eval(parse(text = code), list2env(list(
+        cons = cons, trees = trees,
+        LabelSplits = function(tree, labels, ...) {
+          expect_gt(length(labels), 0)
+          nLabelled <<- nLabelled + 1
+        }
+      )))
+    }
+    nLabelled
+  }
+  expect_equal(Script(trees[[2]], trees[2]), 0)
+  expect_equal(Script(trees[[1]], trees[1]), 1)
+  expect_equal(Script(trees, trees), 1)
 })

@@ -255,6 +255,9 @@
 
 - `EasyTrees()` shows the names of characters that were loaded from a spreadsheet.
 
+- Plot scripts exported from `EasyTrees()` run when split support is shown on a
+  tree that has no resolved splits.
+
 - `EasyTrees()` retains taxon names when loading data from an Excel
   spreadsheet, instead of naming taxa after the column header (`Taxon1`,
   `Taxon2`, ...); the R script that it logs now does the same.
