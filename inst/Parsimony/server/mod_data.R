@@ -496,7 +496,7 @@ data_server <- function(id, r, parent_session, callbacks, log_fns) {
 
         # Why the file could not be read, to tell the user
         readProblem <- NULL
-        isSheet <- length(grep("\\.xlsx?$", dataFile)) > 0
+        isSheet <- length(grep("\\.xlsx?$", dataFile, ignore.case = TRUE)) > 0
         if (isSheet) {
           if (!requireNamespace("readxl", quietly = TRUE)) {
             install.packages("readxl")

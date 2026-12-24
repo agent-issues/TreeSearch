@@ -237,6 +237,8 @@
   blank cells, which it treats as missing data (`?`), with a warning. If a file
   cannot be read, or a spreadsheet lists a taxon twice, the app explains why.
 
+- `EasyTrees()` recognizes spreadsheets whose file extension is in capitals.
+
 - `EasyTrees()` retains taxon names when loading data from an Excel
   spreadsheet, instead of naming taxa after the column header (`Taxon1`,
   `Taxon2`, ...); the R script that it logs now does the same.

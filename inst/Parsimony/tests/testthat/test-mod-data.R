@@ -605,6 +605,15 @@ test_that("Reasons that a file cannot be read are given", {
                "Could not read data from file: .+")
 })
 
+test_that("Spreadsheets are recognized if their extension is in capitals", {
+  skip_if_not_installed("readxl")
+  upperFile <- tempfile(fileext = ".XLSX")
+  on.exit(unlink(upperFile))
+  file.copy(test_path("testdata", "taxa.xlsx"), upperFile)
+  expect_equal(names(upload_excel("Headed", xlFile = upperFile)$dataset),
+               paste0("Sp_", 1:5))
+})
+
 # Load a Nexus matrix through the module; return the dataset and notifications
 upload_nexus <- function(rows, nTax = length(rows)) {
   nexFile <- tempfile(fileext = ".nex")
