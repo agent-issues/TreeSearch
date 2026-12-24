@@ -239,6 +239,10 @@
 
 - `EasyTrees()` recognizes spreadsheets whose file extension is in capitals.
 
+- `EasyTrees()` no longer silently applies "Exclude taxa" to the next dataset.
+  Exclusions are cleared, unless the new dataset contains exactly the same taxa;
+  either way, the app says so.
+
 - `EasyTrees()` retains taxon names when loading data from an Excel
   spreadsheet, instead of naming taxa after the column header (`Taxon1`,
   `Taxon2`, ...); the R script that it logs now does the same.
