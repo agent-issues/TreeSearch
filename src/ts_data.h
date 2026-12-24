@@ -66,6 +66,7 @@ struct HierarchyBlock {
   // tip's label must be translated via DataSet::token_states before it can be
   // compared to this field or to DataSet::inapp_state (T-375/T-376: the two
   // index spaces were previously compared directly via `==`).
+  // -1 if no state in the dataset denotes absence.
   int absent_state = -1;
   // Multiplier applied to the block's score.  On the same scale as the integer
   // pattern weights, so includes any scaling of fractional weights.

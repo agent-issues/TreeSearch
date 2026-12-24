@@ -405,3 +405,40 @@ test_that("Length does not depend on tip label order when taxa are dropped", {
   # Nor may the rooting of the tree
   expect_equal(Score(RootTree(relabelled[[2]], "t5")), expected)
 })
+
+
+test_that("Trees can leave out every taxon coded inapplicable", {
+  # Characters 2-3 depend on 1; t1 and t2 are the only taxa coded "-".
+  # The `present` taxa carry no "0", so no state denotes absence.
+  mat <- cbind(c(0, 0, 1, 1, 1, 1),
+               c("-", "-", 1, 2, 1, 2),
+               c("-", "-", 1, 1, 2, 2),
+               c(1, 1, 1, 2, 1, 2))
+  present <- paste0("t", 3:6)
+  rownames(mat) <- paste0("t", 1:6)
+  dataset <- XssDat(mat)
+  hierarchy <- CharacterHierarchy("1" = 2:3)
+  Score <- function(tree, inapplicable) {
+    TreeLength(tree, dataset, hierarchy = hierarchy, inapplicable = inapplicable)
+  }
+  tree <- ape::read.tree(text = "((t3,t5),(t4,t6));")
+
+  # The controlling character is constant, so characters 2 and 3 behave as
+  # ordinary characters, taking one step and two.  Each counts in full under
+  # "xform", and as half a step under "hsj".
+  expect_equal(Score(tree, "xform"), 3 + 1)
+  expect_equal(Score(list(tree, tree), "xform"), rep(3 + 1, 2))
+  expect_equal(Score(tree, "hsj"), 3 / 2 + 1)
+  expect_equal(Score(list(tree, tree), "hsj"), rep(3 / 2 + 1, 2))
+
+  expect_no_error(ValidateHierarchy(hierarchy, dataset[present]))
+  for (inapplicable in c("xform", "hsj")) {
+    # A dataset that never held the other taxa
+    result <- MaximizeParsimony(XssDat(mat[present, ]), hierarchy = hierarchy,
+                                inapplicable = inapplicable,
+                                maxReplicates = 2L, verbosity = 0L)
+    expect_equal(attr(result, "score"), Score(result[[1]], inapplicable))
+    expect_equal(attr(result, "score"), min(Score(as.phylo(0:2, 4, present),
+                                                  inapplicable)))
+  }
+})

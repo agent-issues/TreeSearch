@@ -4,6 +4,10 @@
   tip labels when the tree lacks some of the taxa in `dataset`.  Trees are now
   always rooted on the first taxon of `dataset` that they contain.
 
+- `TreeLength()`, `MaximizeParsimony()` and `TaxonInfluence()` with a `hierarchy`
+  no longer fail with "Dataset does not contain an inapplicable token" when every
+  taxon coded `-` is left out.  `ValidateHierarchy()` accepts such datasets.
+
 - Requires TreeDist >= 2.10.0, the first release to export a function that the
   concordance measures use. `WideSample()` now directs users to install
   'Coreset' from CRAN.

@@ -130,7 +130,7 @@ void validate_weight_total(const NumericMatrix& contrast,
 // Validate `tip_labels`/`absent_state` VALUES at the Rcpp boundary: the HSJ
 // kernel treats each tip_labels entry as a 0-based index into
 // `DataSet::token_states` (size n_tokens) and `absent_state` as a bit
-// position within an `n_levels`-bit state-space mask, with no further
+// position within an `n_levels`-bit state-space mask (-1 = none), with no further
 // checking (T-375/T-376: before that fix, a bad value was merely a wrong
 // scalar comparison; now it is an out-of-bounds read / undefined shift).
 // Public wrappers always derive both from a validated phyDat via
@@ -142,8 +142,8 @@ void validate_weight_total(const NumericMatrix& contrast,
 // `hsjTipLabels`/`hsjAbsentState` as independent, hand-settable arguments.
 void validate_hsj_tip_labels(const IntegerMatrix& tip_labels_r,
                               int absent_state, int n_tokens, int n_levels) {
-  if (absent_state < 0 || absent_state >= n_levels) {
-    Rcpp::stop("`absent_state` must be in [0, %d); found %d",
+  if (absent_state < -1 || absent_state >= n_levels) {
+    Rcpp::stop("`absent_state` must be -1 (none) or in [0, %d); found %d",
                n_levels, absent_state);
   }
   for (int v : tip_labels_r) {
