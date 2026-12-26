@@ -1,5 +1,17 @@
 # To integrate into 2.0.0 notes
 
+- While a search with several threads awaits its first tree, progress reports show
+  the best score as `?` instead of `1e+18`, and `progressCallback` receives `NA`.
+- The closing message of `MaximizeParsimony()` now gives the time that the search
+  took, rather than adding up the time used by each thread.
+
+- `ScoreSpectrum()` no longer counts replicates that narrowly missed the best
+  score (by about `tol`) in `best_score_reps`.
+
+- `MaddisonSlatkin()` returns `-Inf` for a negative number of `steps`, instead of
+  crashing R.  Its memory use no longer increases with values of `steps` that
+  exceed the number of leaves.
+
 - `TreeLength(inapplicable = "xform")` no longer depends on the order of a tree's
   tip labels when the tree lacks some of the taxa in `dataset`.  Trees are now
   always rooted on the first taxon of `dataset` that they contain.

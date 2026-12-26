@@ -1887,7 +1887,8 @@ static int unpack_runtime(List rt, ts::DrivenParams& params, int n_tips) {
       r_cb(Rcpp::List::create(
         Rcpp::Named("replicate") = pi.replicate,
         Rcpp::Named("max_replicates") = pi.max_replicates,
-        Rcpp::Named("best_score") = pi.best_score,
+        // An empty pool has no score, only a sentinel
+        Rcpp::Named("best_score") = pi.pool_size > 0 ? pi.best_score : NA_REAL,
         Rcpp::Named("hits_to_best") = pi.hits_to_best,
         Rcpp::Named("target_hits") = pi.target_hits,
         Rcpp::Named("pool_size") = pi.pool_size,
