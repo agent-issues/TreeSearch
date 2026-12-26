@@ -17,6 +17,8 @@
 - `inapplicable = "xform"` is many times faster when a hierarchy block has many
   possible combinations of secondary states: about 100 times as fast to score a
   tree on a block with 1024 combinations.  Scores are unchanged.
+- Searches with `inapplicable = "hsj"` or `"xform"` check `maxSeconds` more often,
+  so stop closer to the limit on large datasets.
 
 - Requires TreeDist >= 2.10.0, the first release to export a function that the
   concordance measures use. `WideSample()` now directs users to install

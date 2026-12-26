@@ -301,6 +301,14 @@ struct DataSet {
   bool topology_independent() const {
     return total_words == 0 && hierarchy_blocks.empty() && sankoff_n_chars == 0;
   }
+
+  // Is scoring a tree slow compared with reading the clock?  HSJ and XFORM
+  // rescore whole trees, which can take several milliseconds each, so a search
+  // that polls its time limit only once per many moves would overrun it.
+  bool slow_to_score() const {
+    return scoring_mode == ScoringMode::HSJ
+        || scoring_mode == ScoringMode::XFORM;
+  }
 };
 
 // Build a DataSet from R-side data.
