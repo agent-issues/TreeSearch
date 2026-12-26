@@ -133,6 +133,18 @@ weighting instructions specified in the attributes of the dataset.
 Searches for a tree that is optimal under the Successive Approximations
 criterion \insertCite{Farris1969}{TreeSearch}.
 }
+\details{
+Each iteration conducts a new search using the same engine as
+\code{\link[=MaximizeParsimony]{MaximizeParsimony()}}, including sectorial search (with 12 or more leaves)
+and tree fusing.
+However, search settings are fixed, except where an argument is provided
+below: they do not adapt to the size of the dataset, and cannot be modified
+using \code{effort} or \code{\link[=SearchControl]{SearchControl()}}.
+Each replicate starts from a single addition tree, does not employ tree
+drifting, and perturbs few characters in each ratchet cycle.
+With more than 30 leaves, \code{MaximizeParsimony()} searches more intensively by
+default, so may be more likely to find an optimal tree.
+}
 \references{
 \insertAllCited{}
 }

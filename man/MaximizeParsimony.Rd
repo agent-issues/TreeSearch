@@ -367,9 +367,20 @@ of individual fields.}
 returning, and de-duplicate the result on the resulting collapsed
 topologies, akin to TNT's "collapse zero-length branches".  A branch is
 treated as zero-length when it has minimum possible length 0 (there exists
-a most-parsimonious reconstruction with no change along it), evaluated
-under the same scoring method used for the search.  \code{n_topologies} then
-counts distinct collapsed topologies, which is comparable across programs.
+a most-parsimonious reconstruction with no change along it).
+\code{n_topologies} then counts distinct collapsed topologies, which is
+comparable across programs.
+
+There are two exceptions, in which unsupported branches may remain, so
+\code{n_topologies} may be higher and is not comparable:
+\itemize{
+\item If any character contains inapplicable tokens and \code{inapplicable = "bgs"}
+(the default), a stricter rule applies.  A branch is contracted only if it
+can be shown to have no effect on the score; some branches with minimum
+length 0 do not meet this test, so are retained.
+\item If \code{inapplicable} is \code{"hsj"} or \code{"xform"}, no branches are contracted.
+}
+
 This is the recommended behaviour: a fully-resolved tree containing a
 zero-length branch asserts a grouping the data do not support, and a single
 soft polytomy can otherwise inflate the apparent number of optimal trees by
@@ -519,6 +530,8 @@ inflate the apparent number of optimal trees by orders of magnitude without
 adding any biological information.  Set \code{collapse = FALSE} to return
 fully-resolved trees instead (one arbitrary resolution per distinct collapsed
 topology).
+Fewer branches are collapsed where inapplicable tokens are present, and none
+if \code{inapplicable} is \code{"hsj"} or \code{"xform"}: see the \code{collapse} argument.
 Functions that score trees, such as \code{\link[=TreeLength]{TreeLength()}}, \code{\link[=CharacterLength]{CharacterLength()}}
 and \code{\link[=Consistency]{Consistency()}}, require fully-resolved trees.
 The score of the trees returned is recorded in the \code{score} attribute of the
