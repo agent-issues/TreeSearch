@@ -153,6 +153,14 @@ ReadNewick <- function(filepath) {
   trees
 }
 
+# Do all trees have enough leaves to analyse?
+# TreeDist 2.15.0's ConsensusInfo(), called when looking for rogue taxa, ends the
+# R process, and thus every open session, if given trees with two leaves.
+EnoughLeaves <- function(trees) {
+  all(vapply(c(trees), function(tr) length(TipLabels(tr)), 1L) >= 3L)
+}
+tooFewLeaves <- "Trees not loaded: each tree must have three or more leaves"
+
 # Advice if a spreadsheet does not have the expected layout
 checkStart <- "Check the sheet, and the first character row and column."
 
@@ -762,6 +770,10 @@ data_server <- function(id, r, parent_session, callbacks, log_fns) {
         # when a NEXUS file has unequal counts of [ and ] comment brackets on
         # a line (upstream ape bug; does not affect parsing correctness).
         dataFileTrees <- suppressWarnings(read.nexus(dataFile))
+        if (!EnoughLeaves(dataFileTrees)) {
+          Notification(tooFewLeaves, type = "error")
+          stop(tooFewLeaves)
+        }
         LogComment("Read trees from dataset file")
         LogCode("newTrees <- read.nexus(dataFile)")
         UpdateAllTrees(dataFileTrees)
@@ -879,6 +891,8 @@ data_server <- function(id, r, parent_session, callbacks, log_fns) {
         } else {
           Notification("Trees not in a recognized format", type = "error")
         }
+      } else if (!EnoughLeaves(newTrees)) {
+        Notification(tooFewLeaves, type = "error")
       } else {
         LogComment("Load tree from file", 2)
         CacheInput("tree", tmpFile)
