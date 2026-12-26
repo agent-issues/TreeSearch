@@ -28,10 +28,18 @@
 - `TreeLength()`, `MaximizeParsimony()` and `TaxonInfluence()` with a `hierarchy`
   no longer fail with "Dataset does not contain an inapplicable token" when every
   taxon coded `-` is left out.  `ValidateHierarchy()` accepts such datasets.
+  With `inapplicable = "hsj"`, a controlling character coded `?` may still be
+  absent in a dataset that contains neither `0` nor `-`.
 
 - Scoring with a `hierarchy` no longer fails with "Characters in a hierarchy block
   must have equal weights" when leaving out taxa makes characters with different
   weights identical.
+
+- `inapplicable = "xform"` is many times faster when a hierarchy block has many
+  possible combinations of secondary states: about 100 times as fast to score a
+  tree on a block with 1024 combinations.  Scores are unchanged.
+- Searches with `inapplicable = "hsj"` or `"xform"` check `maxSeconds` more often,
+  so stop closer to the limit on large datasets.
 
 - Requires TreeDist >= 2.10.0, the first release to export a function that the
   concordance measures use. `WideSample()` now directs users to install

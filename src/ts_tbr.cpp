@@ -1970,10 +1970,8 @@ TBRResult tbr_search(TreeState& tree, const DataSet& ds,
   //
   // HSJ and XFORM always honour the flag.  exact_verify_sweep cannot score their
   // neighbours incrementally, so certifying each sector took most of the search.
-  const bool full_rescore_only = ds.scoring_mode == ScoringMode::HSJ
-      || ds.scoring_mode == ScoringMode::XFORM;
   const bool certify_na = params.certify_unrooted
-      || (!full_rescore_only && std::getenv("TS_NA_NOCERTIFY") == nullptr);
+      || (!ds.slow_to_score() && std::getenv("TS_NA_NOCERTIFY") == nullptr);
   // B2 ceiling probe (measurement only, env-gated => production byte-identical):
   // count SPR-regraft candidates that pass collapse Condition 1 (zero parent
   // cost) but are NOT conservatively collapsed (Condition 3 fails) — the set an
@@ -2161,7 +2159,8 @@ TBRResult tbr_search(TreeState& tree, const DataSet& ds,
   // Poll timeout every n_tip clips to avoid overhead on small trees, or sooner
   // once enough candidates have been scored: a clip's cost grows with the square
   // of the tree size, so a clip count alone lets the gap reach a second or more.
-  const int timeout_interval = std::max(tree.n_tip, 50);
+  const int timeout_interval = ds.slow_to_score() ? 1
+      : std::max(tree.n_tip, 50);
   const int timeout_evals = 16384;
   int clips_since_timeout_check = 0;
   int evals_at_timeout_check = 0;

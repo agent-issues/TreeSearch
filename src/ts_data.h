@@ -12,6 +12,7 @@
 
 #include <cmath>
 #include <cstdint>
+#include <memory>
 #include <vector>
 #include <unordered_set>
 #include <TreeTools/SplitList.h> /* for count_bits() */
@@ -21,6 +22,8 @@
 #endif
 
 namespace ts {
+
+struct SankoffData;  // ts_sankoff.h
 
 // Population count: POPCNT where the CPU has it, checked once at load time,
 // otherwise the portable builtin. Executing POPCNT unconditionally (as the
@@ -197,14 +200,9 @@ struct DataSet {
   // Each recoded hierarchy block becomes one Sankoff character.
   // Set by the Rcpp bridge after build_dataset().
   int sankoff_n_chars = 0;
-  int sankoff_max_states = 0;
-  std::vector<int> sankoff_n_states;           // [n_chars]
-  std::vector<double> sankoff_cost_matrices;   // [n_chars * max_states * max_states]
-  std::vector<int> sankoff_forced_root;        // [n_chars]
-  // Flat tip costs: tip_costs[tip * stride + ch * max_states + state]
-  // where stride = n_chars * max_states.
-  // 0.0 = state allowed, INF = state disallowed.
-  std::vector<double> sankoff_tip_costs;
+  // Shared, not copied, by copies of the DataSet: it may hold large matrices.
+  // Null unless sankoff_n_chars > 0.
+  std::shared_ptr<const SankoffData> sankoff;
 
   // Diagnostic counter: total TBR/SPR-class candidate rearrangements evaluated
   // (the analogue of TNT's "Total rearrangements examined"). Accumulated by
@@ -302,6 +300,14 @@ struct DataSet {
   // varies with topology.
   bool topology_independent() const {
     return total_words == 0 && hierarchy_blocks.empty() && sankoff_n_chars == 0;
+  }
+
+  // Is scoring a tree slow compared with reading the clock?  HSJ and XFORM
+  // rescore whole trees, which can take several milliseconds each, so a search
+  // that polls its time limit only once per many moves would overrun it.
+  bool slow_to_score() const {
+    return scoring_mode == ScoringMode::HSJ
+        || scoring_mode == ScoringMode::XFORM;
   }
 };
 
