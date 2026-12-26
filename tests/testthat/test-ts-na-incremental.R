@@ -227,9 +227,9 @@ test_that("More replicates improve NA search scores", {
 
 # --- Test 10: incremental exact_verify rescore == legacy full_rescore ---
 # exact_verify_sweep (native-NA unrooted-TBR completeness, ~95% of native-NA TBR
-# wall) scores each candidate via a 3-seed dirty rescore (nz, nx, clip_node) +
-# Pass3 instead of full_rescore -- the production default. It MUST be byte-
-# identical to the legacy path (kill-switch TS_NA_NOINCR). ts_tbr_search runs the
+# wall) tests each candidate with NaNeighbourScorer (a lower bound, then
+# incremental scoring) instead of full_rescore -- the production default. It MUST
+# be byte-identical to the legacy path (kill-switch TS_NA_NOINCR). ts_tbr_search runs the
 # unrooted reroot loop for plain search, so a direct climb exercises exact_verify.
 
 ts_tbr_climb <- function(tree, ds, concavity, min_steps) {
@@ -285,4 +285,51 @@ test_that("TS_NA_INCR_AUDIT cross-check runs clean (per-candidate incr == full)"
   res <- expect_no_error(ts_tbr_climb(as.phylo(1, n_tip), ds, 10, minSteps))
   Sys.unsetenv("TS_NA_INCR_AUDIT")
   validate_result(res, n_tip)
+})
+
+# --- Test 12: NaNeighbourScorer on awkward tokens and weights ---
+# Its lower bound rests on a proof (ts_na_neighbours.h) that the three-pass score
+# is the cost of some labelling of the tree.  Audit mode checks every bound and
+# every exact score against full_rescore.
+test_that("Neighbour scores are correct with ambiguous tokens and mixed weights", {
+  withr::defer(Sys.unsetenv(c("TS_NA_INCR_AUDIT", "TS_NA_NOINCR")))
+  tokens <- c("-", "0", "1", "2", "3", "?", "{01}", "{-0}", "{-12}", "{023}")
+  odds <- list(c(5, 5, 5, 1, 0, 1, 0, 0, 0, 0),
+               c(4, 3, 3, 2, 1, 2, 1, 1, 1, 1),
+               c(1, 1, 1, 1, 1, 1, 4, 4, 4, 1))
+
+  for (seed in 1:12) {
+    set.seed(seed)
+    # Blocks hold 64 characters: use fewer, more, and none without "-"
+    nTip <- 5L + seed
+    nChar <- c(8, 40, 150)[seed %% 3 + 1]
+    chars <- matrix(sample(tokens, nTip * nChar, TRUE, odds[[seed %% 3 + 1]]),
+                    nTip, dimnames = list(paste0("t", seq_len(nTip)), NULL))
+    if (seed %% 2) {
+      # Some characters without inapplicables; some repeated
+      chars <- cbind(chars, matrix(sample(c("0", "1", "2"), nTip * 20, TRUE), nTip),
+                     chars[, rep(1:4, 3)])
+    }
+    dataset <- TreeTools::MatrixToPhyDat(chars)
+    ds <- make_ts_data(dataset)
+    if (seed %% 4 == 0) ds$weight <- ds$weight * sample(1:3, length(ds$weight), TRUE)
+    minSteps <- as.integer(MinimumLength(dataset, compress = TRUE))
+    tree <- TreeTools::RandomTree(dataset, root = TRUE)
+
+    for (concavity in c(-1, 3)) {
+      climb <- function() {
+        set.seed(seed)
+        ts_tbr_climb(tree, ds, concavity, minSteps)[c("edge", "score")]
+      }
+      result <- climb()
+      Sys.setenv(TS_NA_INCR_AUDIT = "1")
+      audited <- expect_no_error(climb())
+      Sys.unsetenv("TS_NA_INCR_AUDIT")
+      Sys.setenv(TS_NA_NOINCR = "1")
+      legacy <- climb()
+      Sys.unsetenv("TS_NA_NOINCR")
+      expect_identical(audited, result)
+      expect_identical(legacy, result)
+    }
+  }
 })
