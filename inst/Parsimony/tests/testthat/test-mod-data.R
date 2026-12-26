@@ -590,6 +590,18 @@ test_that("Blank cells and rows in spreadsheets are tolerated", {
   expect_match(gaps$notes[names(gaps$notes) == "warning"],
                "missing data (?) in: Sp 2, Sp 6.", fixed = TRUE)
 
+  # Non-breaking spaces: blank cells of "Sp 2" and "Sp 4", a blank row, and
+  # around the name and first coding of "Sp 5"
+  spaces <- upload_excel("Spaces", xlFile = gapFile)
+  expect_equal(names(spaces$dataset), paste0("Sp_", 1:5))
+  mat <- PhyDatToMatrix(spaces$dataset)
+  expect_equal(mat["Sp_2", ], c("0", "1", "?", "1"), ignore_attr = TRUE)
+  expect_equal(mat["Sp_4", ], c("?", "?", "1", "1"), ignore_attr = TRUE)
+  expect_equal(mat["Sp_5", ], c("1", "1", "0", "0"), ignore_attr = TRUE)
+  expect_equal(PhyDatToMatrix(spaces$logged), mat)
+  expect_match(spaces$notes[names(spaces$notes) == "warning"],
+               "missing data (?) in: Sp 2, Sp 4.", fixed = TRUE)
+
   # No such warning, or extra code, without gaps
   expect_false("warning" %in% names(upload_excel("Headed")$notes))
 })

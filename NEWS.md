@@ -328,6 +328,9 @@
   blank cells, which it treats as missing data (`?`), with a warning. If a file
   cannot be read, or a spreadsheet lists a taxon twice, the app explains why.
 
+- `EasyTrees()` treats spreadsheet cells that contain only a non-breaking space as
+  blank, rather than as a character state.
+
 - `EasyTrees()` recognizes spreadsheets whose file extension is in capitals.
 
 - `EasyTrees()` no longer silently applies "Exclude taxa" to the next dataset.
