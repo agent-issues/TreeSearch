@@ -39,6 +39,34 @@ WideSampleCode <- function(treesVar, range, nTree,
     ", ", nTree, ")")
 }
 
+# Do trees contain nodes with a single child, such as arise from the redundant
+# outer bracket in "(((a, b), (c, d)));"?
+HasSingles <- function(trees) {
+  vapply(trees, function(tr) any(tabulate(tr[["edge"]][, 1]) == 1L),
+         logical(1), USE.NAMES = FALSE)
+}
+
+# Remove nodes with a single child, retaining the distances between leaves.
+# Such nodes overflow the C stack, ending the R process and thus every open
+# session, when TreeTools <= 2.5.0 (or packages built against it) calculates a
+# consensus.
+# This function is copied into session logs, so must only call exported
+# functions of packages that the log loads.
+RemoveSingles <- function(tree) {
+  tree <- Preorder(tree)
+  root <- NTip(tree) + 1L
+  # CollapseNode() can't remove the root, so absorb its only child instead.
+  # In preorder, this child is numbered root + 1.
+  while (tree$Nnode > 1L && sum(tree$edge[, 1] == root) == 1L) {
+    if (!is.null(tree$edge.length)) {
+      tree$edge.length[tree$edge[, 2] == root + 1L] <- 0
+    }
+    tree <- CollapseNode(tree, root + 1L)
+  }
+  singles <- which(tabulate(tree$edge[, 1]) == 1L)
+  CollapseNode(tree, setdiff(singles, root))
+}
+
 data_ui <- function(id) {
   ns <- NS(id)
   list(
@@ -373,6 +401,10 @@ data_server <- function(id, r, parent_session, callbacks, log_fns) {
       if (length(newTrees) > 1L) {
         newTrees <- RenumberTips(newTrees, newTrees[[1]]$tip.label)
       }
+      singles <- which(HasSingles(newTrees))
+      for (i in singles) {
+        newTrees[[i]] <- RemoveSingles(newTrees[[i]])
+      }
       if (identical(newTrees, r$newTrees)) {
         LogMsg("   <Trees unchanged; returning>")
         return()
@@ -384,6 +416,16 @@ data_server <- function(id, r, parent_session, callbacks, log_fns) {
       if (!identical(r$allTrees, newTrees)) {
         # c() gives a list of trees even if newTrees is a single tree
         LogCode("allTrees <- c(newTrees)")
+        if (length(singles)) {
+          LogComment("Remove nodes with a single child")
+          LogCode(c(
+            "RemoveSingles <-",
+            deparse(RemoveSingles),
+            "for (i in seq_along(allTrees)) {",
+            "  allTrees[[i]] <- RemoveSingles(allTrees[[i]])",
+            "}"
+          ))
+        }
         r$allTrees <- newTrees
       }
       nTrees <- length(newTrees)
