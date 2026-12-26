@@ -860,3 +860,27 @@ test_that("Trees with fewer than three leaves are refused", {
   }
   expect_length(upload_trees(c("(a,b,c);", "((a,b),c);"))$allTrees, 2)
 })
+
+test_that("Leaf names from tree files are marked as UTF-8", {
+  skip_if_not(l10n_info()$`UTF-8`)
+  taxa <- c("caf\u00e9", "Zo\u00eb", "\u00fcber", "plain")
+  input <- c("((caf\u00e9,Zo\u00eb),(\u00fcber,plain));",
+             "((caf\u00e9,plain),(\u00fcber,Zo\u00eb));")
+  out <- upload_trees(input)
+  expect_length(out$allTrees, 2)
+  for (tree in out$allTrees) {
+    expect_equal(as.character(tree$tip.label), taxa)
+    # fmatch() distinguishes encodings; dataset names are marked
+    # paste0(): fmatch() attaches a hash table to its second argument
+    expect_equal(fastmatch::fmatch(tree$tip.label, paste0(taxa)), 1:4)
+  }
+  expect_match(out$code, "enc2utf8", all = FALSE)
+  logEnv <- new.env(parent = globalenv())
+  logEnv$treeFile <- tempfile()
+  on.exit(unlink(logEnv$treeFile))
+  writeLines(input, logEnv$treeFile)
+  eval(parse(text = sub("^treeFile <- .*$", "", out$code)), logEnv)
+  expect_equal(Encoding(logEnv$allTrees[[2]]$tip.label),
+               Encoding(out$allTrees[[2]]$tip.label)[
+                 match(logEnv$allTrees[[2]]$tip.label, taxa)])
+})

@@ -153,6 +153,22 @@ ReadNewick <- function(filepath) {
   trees
 }
 
+# Do any names contain non-ASCII characters not marked as UTF-8?
+NeedsRecoding <- function(labels) {
+  any(Encoding(labels) != Encoding(enc2utf8(labels)))
+}
+
+# R code to mark leaf labels as UTF-8, as they are in datasets
+RecodeCode <- function(treesVar) {
+  c(
+    "# Use the same encoding for names of leaves as for taxa in the dataset",
+    paste0(treesVar, "[] <- lapply(", treesVar, ", function(tree) {"),
+    "  tree$tip.label <- enc2utf8(tree$tip.label)",
+    "  tree",
+    "})"
+  )
+}
+
 # Do all trees have enough leaves to analyse?
 # TreeDist 2.15.0's ConsensusInfo(), called when looking for rogue taxa, ends the
 # R process, and thus every open session, if given trees with two leaves.
@@ -421,6 +437,14 @@ data_server <- function(id, r, parent_session, callbacks, log_fns) {
       if (length(newTrees) > 1L) {
         newTrees <- RenumberTips(newTrees, newTrees[[1]]$tip.label)
       }
+      # 'fastmatch' distinguishes identical names with different encodings
+      recode <- length(newTrees) && NeedsRecoding(newTrees[[1]]$tip.label)
+      if (recode) {
+        newTrees[] <- lapply(newTrees, function(tree) {
+          tree$tip.label <- enc2utf8(tree$tip.label)
+          tree
+        })
+      }
       singles <- which(HasSingles(newTrees))
       for (i in singles) {
         newTrees[[i]] <- RemoveSingles(newTrees[[i]])
@@ -436,6 +460,9 @@ data_server <- function(id, r, parent_session, callbacks, log_fns) {
       if (!identical(r$allTrees, newTrees)) {
         # c() gives a list of trees even if newTrees is a single tree
         LogCode("allTrees <- c(newTrees)")
+        if (recode) {
+          LogCode(RecodeCode("allTrees"))
+        }
         if (length(singles)) {
           LogComment("Remove nodes with a single child")
           LogCode(c(
