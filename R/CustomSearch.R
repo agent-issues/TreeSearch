@@ -25,11 +25,14 @@
   tree
 }
 
-# Replace the edges of `tree` with an `edgeList`, as numbered by RenumberEdges().
+# Replace the edges of `tree` with an `edgeList`.
+# A custom `EdgeSwapper` may return edges in any order, so number them afresh.
 .SetEdgeList <- function(tree, edgeList) {
   tree[["edge"]] <- cbind(edgeList[[1]], edgeList[[2]])
-  attr(tree, "order") <- "preorder"
-  tree
+  # Preorder() does nothing if it finds this attribute, which describes the edges
+  # that have just been replaced
+  attr(tree, "order") <- NULL
+  Preorder(tree)
 }
 
 # Shared deprecation notice for the `InitializeData`/`CleanUpData` hooks.
@@ -84,6 +87,8 @@ EdgeListSearch <- function (edgeList, dataset,
     edgeList[3:4] <- c(bestScore, 0L)
     return(edgeList)
   }
+  # Swappers may require preorder, which the last swapper may not have retained
+  edgeList[1:2] <- RenumberEdges(edgeList[[1]], edgeList[[2]])
   hits <- 0L
   unimprovedSince <- 0L
 
@@ -233,7 +238,7 @@ EdgeListSearch <- function (edgeList, dataset,
 #' }
 #' @template MRS
 #' @family custom search functions
-#' @importFrom TreeTools RenumberTips
+#' @importFrom TreeTools Preorder RenumberEdges RenumberTips
 #' @export
 TreeSearch <- function (tree, dataset,
                         InitializeData = NULL,

@@ -41,6 +41,10 @@
 - `TreeSearch(stopAtScore = )` no longer fails if the starting tree already meets
   the target score.
 
+- `TreeSearch()`, `Ratchet()` and `Jackknife()` now return correctly numbered trees
+  if a custom `EdgeSwapper` returns edges in a different order.  Other functions
+  could misread these trees, or crash R.
+
 - `TreeSearch()`, `Ratchet()` and `Jackknife()` now remove edge lengths and node
   labels, as documented.  Those of the starting tree were attached to the wrong
   edges and nodes of the result.
