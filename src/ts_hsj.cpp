@@ -136,7 +136,10 @@ HsjTerm::Message HsjTerm::tip(int t) {
   const std::vector<uint32_t>& token_states = *token_states_;
   const uint32_t primary = token_states[labels[block_.primary_char]];
   Message out = {{0, 0}, {0, 0}, false, false, 0, 0};
-  out.can_absent = (primary & absent_bits_) != 0;
+  // If no state in the dataset denotes absence, then a primary with several
+  // possible states is "?", which may still be absent; "1" may not.
+  out.can_absent = absent_bits_ ? (primary & absent_bits_) != 0
+                                : (primary & (primary - 1)) != 0;
   // A secondary constrains nothing where its primary cannot be present.
   // It does count where the primary is "?": observing it is evidence that
   // the structure exists (T-374).

@@ -1354,3 +1354,43 @@ test_that("HSJ score is the exact minimum over internal labellings", {
     expect_equal(Score(mat[sample(nTip), ]), score, info = info)
   }
 })
+
+
+# =========================================================================
+# With neither "0" nor "-" in the dataset, no state denotes absence, but a
+# primary coded "?" may still be absent.
+# =========================================================================
+test_that("Unknown primaries may be absent when no taxon is coded absent", {
+  mat <- rbind(t1 = c("?", 2, 2), t2 = c("?", 2, 1), t3 = c(1, 1, 2),
+               t4 = c("?", 1, 1), t5 = c(1, 2, 2))
+  tree <- ape::read.tree(text = "(t1,(t2,((t3,t5),t4)));")
+  hierarchy <- CharacterHierarchy("1" = 2:3)
+  Score <- function(tree, mat) {
+    TreeLength(tree, TreeTools::MatrixToPhyDat(mat), hierarchy = hierarchy,
+               inapplicable = "hsj")
+  }
+
+  # t3 and t5 differ in character 2.  Taking t1, t2 and t4 to be absent adds one
+  # change; if they were all present, characters 2 and 3 would need four steps.
+  expect_equal(Score(tree, mat), 1 + 1 / 2)
+  expect_equal(Score(list(tree, tree), mat), rep(1 + 1 / 2, 2))
+  # A constant character supplies "0" without affecting the score
+  expect_equal(Score(tree, cbind(mat, "0")), 1 + 1 / 2)
+  # So does a taxon that the tree lacks
+  expect_equal(Score(tree, rbind(mat, t6 = c("0", "-", "-"))), 1 + 1 / 2)
+
+  # "1" is never read as absent: the same characters now need all four steps
+  mat[, 1] <- "1"
+  expect_equal(Score(tree, mat), Score(tree, cbind(mat, "0")))
+  expect_equal(Score(tree, mat), 4 / 2)
+
+  mat[c("t1", "t2", "t4"), 1] <- "?"
+  Search <- function(mat) {
+    attr(MaximizeParsimony(TreeTools::MatrixToPhyDat(mat),
+                           hierarchy = hierarchy, inapplicable = "hsj",
+                           maxReplicates = 3L, verbosity = 0L), "score")
+  }
+  best <- min(Score(ape::as.phylo(0:14, 5, rownames(mat)), mat))
+  expect_equal(Search(mat), best)
+  expect_equal(Search(cbind(mat, "0")), best)
+})

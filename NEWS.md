@@ -7,6 +7,8 @@
 - `TreeLength()`, `MaximizeParsimony()` and `TaxonInfluence()` with a `hierarchy`
   no longer fail with "Dataset does not contain an inapplicable token" when every
   taxon coded `-` is left out.  `ValidateHierarchy()` accepts such datasets.
+  With `inapplicable = "hsj"`, a controlling character coded `?` may still be
+  absent in a dataset that contains neither `0` nor `-`.
 
 - Scoring with a `hierarchy` no longer fails with "Characters in a hierarchy block
   must have equal weights" when leaving out taxa makes characters with different
