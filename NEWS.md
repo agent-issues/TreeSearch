@@ -1,5 +1,8 @@
 # To integrate into 2.0.0 notes
 
+- `ScoreSpectrum()` no longer counts replicates that narrowly missed the best
+  score (by about `tol`) in `best_score_reps`.
+
 - `MaddisonSlatkin()` returns `-Inf` for a negative number of `steps`, instead of
   crashing R.  Its memory use no longer increases with values of `steps` that
   exceed the number of leaves.
