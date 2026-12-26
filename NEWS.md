@@ -375,6 +375,10 @@
   matched the best score of an earlier search.
   The app no longer shows the results of earlier searches beside loaded trees.
 
+- If trees are loaded into `EasyTrees()` during a search, they are kept, and the
+  app says that the search results have been discarded.  Previously, the results
+  silently replaced the trees, and the session log did not reproduce them.
+
 - Labels that contain braces are now shown literally in messages.
 
 - R scripts exported from `EasyTrees()` run if taxon names contain quotation
