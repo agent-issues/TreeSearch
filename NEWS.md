@@ -376,6 +376,10 @@
 - `EasyTrees()` does not load trees with fewer than three leaves, which could
   crash R.  "Never drop" can be used with nearly every leaf selected.
 
+- `PlotCharacter()` and `EasyTrees()` recognize names that contain non-English
+  letters as the same in trees and data, even if files declare their encoding
+  differently.
+
 - After trees are loaded from a file, the next search in `EasyTrees()` replaces
   them.  Previously, they could be added to the results of the search if it
   matched the best score of an earlier search.
