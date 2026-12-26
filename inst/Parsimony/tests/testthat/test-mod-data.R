@@ -823,3 +823,13 @@ test_that("Search results aren't added to trees loaded from a file", {
   out <- upload_trees("Not a tree", bestSearchScore = 12)
   expect_equal(shiny::isolate(out$r$bestSearchScore), 12)
 })
+
+test_that("Redundant brackets do not affect whether trees count as resolved", {
+  # NSplits() counts an extra split in "(((a,b),(c,d)));" (TreeTools 2.5.0).
+  # mod_consensus.R compares it with that of a resolved tree.
+  loaded <- upload_trees(c("(((a,b),(c,(d,e))));", "(((a,b),(c,d,e)));"))
+  expect_equal(NSplits(loaded$allTrees), c(2, 1), ignore_attr = TRUE)
+  consEnv <- new.env(parent = globalenv())
+  sys.source("../../server/mod_consensus.R", consEnv)
+  expect_equal(consEnv$IsResolved(loaded$allTrees), c(TRUE, FALSE))
+})
