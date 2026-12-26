@@ -158,8 +158,8 @@ RecodeHierarchy <- function(dataset, hierarchy) {
     secNLevels <- pmax(secNStates, 1L)
 
     nPresent <- prod(secNLevels)
-    # Memory grows with the square of the state count, as does the time to score
-    # each node; above this limit a search far overruns `maxSeconds`.
+    # The cost matrix grows with the square of the state count: at 4096
+    # combinations it takes 128 MB, and building it several times that.
     if (nPresent > .maxXformCombinations) {
       stop("The hierarchy block controlled by character ", ctrl,
            " is too large for the x-transformation: its ", length(deps),
