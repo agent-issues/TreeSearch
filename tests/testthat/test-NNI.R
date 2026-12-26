@@ -122,9 +122,10 @@ test_that("NNI functions check their input (#144, #156)", {
   expect_false(.NNIKey(NNI(tree, 1)) == .NNIKey(tree))
   expect_false(.NNIKey(NNI(tree, which(parent == 9)[[2]])) == .NNIKey(tree))
   comb <- TreeTools::Preorder(TreeTools::PectinateTree(5))
-  expect_error(NNI(comb, which(comb[["edge"]][, 1] == 6 &
-                                 comb[["edge"]][, 2] > 6)),
-               "must be an internal edge")
+  # ... in which case, all that can move is the root
+  moved <- NNI(comb, which(comb[["edge"]][, 1] == 6 & comb[["edge"]][, 2] > 6))
+  expect_equal(.NNIKey(moved), .NNIKey(comb))
+  expect_false(setequal(.RootSplit(moved), .RootSplit(comb)))
   
   expect_error(RootedNNI(TreeTools::BalancedTree(4)),
                "No NNI rearrangement possible with this root position")

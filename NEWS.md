@@ -24,8 +24,9 @@
   labels, as documented.  Those of the starting tree were attached to the wrong
   edges and nodes of the result.
 
-- `NNI()` and `NNISwap()` no longer return the starting topology (previously, a
-  third of rearrangements of an eight-leaf balanced tree), and can reach every
+- `NNI()` and `NNISwap()` no longer return the starting topology when choosing
+  an edge at random (previously, a third of rearrangements of an eight-leaf
+  balanced tree did so), and can reach every
   tree one NNI move away.  `NNI(edgeToBreak = -1)` returns each of these trees
   once.  Results of `Ratchet()`, which uses `NNISwap()` by default, will differ
   for a given random seed.

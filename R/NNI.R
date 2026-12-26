@@ -24,8 +24,9 @@
 #' @param edgeToBreak In (`Rooted`/`Double`)`NNI()`, an optional integer
 #' specifying the index of an edge to rearrange, generated randomly if not
 #' specified.
-#' This must be an internal edge; in `NNI()`, an edge that connects the root to
-#' an internal node counts as internal unless the root's other child is a leaf.
+#' This must be an internal edge.
+#' If the root has a leaf as a child, specifying its other edge in `NNI()` will
+#' only move the root; this edge is never selected at random.
 #' If \code{-1}, `NNI()` and `RootedNNI()` return a complete list of all trees one
 #' step from the input tree.
 #' In `cNNI()`, an integer from zero to `nEdge(tree) - nTip(tree) - 2`,
@@ -116,8 +117,12 @@ NNI <- function (tree, edgeToBreak = NULL) {
   sister <- sister[sister != edgeToBreak]
   if (!any(child == parent[[edgeToBreak]])) {
     # The root lies within the broken edge, whose other end is thus the sister
-    # node.  Exchanging the sister node itself would only move the root.
-    sister <- which(parent == child[[sister]])[[1]]
+    # node.  Exchanging the sister node itself would only move the root; if it is
+    # a leaf, then there is no alternative.
+    beyondRoot <- which(parent == child[[sister]])
+    if (length(beyondRoot)) {
+      sister <- beyondRoot[[1]]
+    }
   }
   c(sister, which(parent == child[[edgeToBreak]]))
 }
@@ -159,17 +164,11 @@ NNISwap <- function (parent, child, nTips = (length(parent) / 2L) + 1L,
     # As with TBRSwap() and SPRSwap(), there is no other tree to return
     return(list(parent, child))
   }
-  rootNode <- nTips + 1L
-  breakable <- .NNIEdges(parent, child, rootNode)
   if (is.null(edgeToBreak)) {
-    edgeToBreak <- SampleOne(which(breakable))
+    edgeToBreak <- SampleOne(which(.NNIEdges(parent, child, nTips + 1L)))
   } else {
     .CheckNNIEdge(edgeToBreak, length(parent), "NNI")
-    if (parent[[edgeToBreak]] == rootNode) {
-      # Either edge at the root represents the same edge of the unrooted tree
-      breakable[parent == rootNode] <- any(breakable[parent == rootNode])
-    }
-    if (!breakable[[edgeToBreak]]) {
+    if (child[[edgeToBreak]] <= nTips) {
       stop("edgeToBreak must be an internal edge")
     }
   }
