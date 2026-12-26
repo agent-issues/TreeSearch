@@ -261,6 +261,9 @@
   dataset, and can display clusters and tree space when the loaded trees include
   few distinct topologies, as posterior and bootstrap samples often do.
 
+- `PlotCharacter()` no longer fails with "subscript out of bounds" when the strict
+  consensus of multiple trees is wholly unresolved.
+
 - `PlotCharacter()` accepts a named `tokenCol`, matching colours to tokens by
   name, instead of failing with an error.
 - `WideSample()` no longer calculates every pairwise distance, which could take
