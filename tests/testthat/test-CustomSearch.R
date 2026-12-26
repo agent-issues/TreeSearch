@@ -203,3 +203,20 @@ test_that("Searches discard edge lengths and node labels (#131)", {
     expect_equal(edge, do.call(cbind, RenumberEdges(edge[, 1], edge[, 2])))
   }
 })
+
+test_that("TreeSearch() can leave trees that contain the root split (#138)", {
+  best <- ape::read.tree(text = "(a,(d,(b,(e,(c,(f,(g,h)))))));")
+  start <- ape::read.tree(text = "(((a,b),(c,d)),((e,f),(g,h)));")
+  splits <- t(as.logical(as.Splits(best, TipLabels(best))))
+  splits[] <- as.integer(splits)
+  rownames(splits) <- TipLabels(best)
+  dataset <- PrepareData(MatrixToPhyDat(splits))
+  
+  set.seed(1)
+  # One step per split.  The starting tree's root split is not in `best`.
+  expect_equal(attr(TreeSearch(start, dataset, maxIter = 1000, maxHits = 1000,
+                               verbosity = 0), "score"), 5)
+  expect_gt(attr(TreeSearch(start, dataset, EdgeSwapper = RootedTBRSwap,
+                            maxIter = 1000, maxHits = 1000, verbosity = 0),
+                 "score"), 5)
+})

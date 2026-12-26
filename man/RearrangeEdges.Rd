@@ -36,7 +36,12 @@ The default, \code{\link[=EdgeListScore]{EdgeListScore()}}, requires \code{datas
 weights or profile parsimony, according to how it was prepared).}
 
 \item{EdgeSwapper}{a function that rearranges a parent and child vector,
-and returns a list with modified vectors; for example \code{\link[=SPRSwap]{SPRSwap()}}.}
+and returns a list with modified vectors; for example \code{\link[=SPRSwap]{SPRSwap()}}.
+\code{TreeSearch()} uses \code{\link[=TBRSwap]{TBRSwap()}} by default, which treats trees as unrooted.
+Use \code{\link[=RootedTBRSwap]{RootedTBRSwap()}} to consider only trees with the same two groups of
+leaves either side of the root as the starting tree.
+If the score of a tree depends on the position of its root, \code{\link[=SPRSwap]{SPRSwap()}} and
+\code{\link[=NNISwap]{NNISwap()}} are better able to move the root.}
 
 \item{scoreToBeat}{Double giving score of input tree.}
 

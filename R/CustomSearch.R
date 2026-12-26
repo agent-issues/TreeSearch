@@ -59,7 +59,7 @@
 #' @export
 EdgeListSearch <- function (edgeList, dataset,
                             TreeScorer = EdgeListScore,
-                            EdgeSwapper = RootedTBRSwap,
+                            EdgeSwapper = TBRSwap,
                             maxIter = 100, maxHits = 20, 
                             bestScore = NULL, stopAtScore = NULL, 
                             stopAtPeak = FALSE, stopAtPlateau = 0L,
@@ -164,6 +164,11 @@ EdgeListSearch <- function (edgeList, dataset,
 #' @inheritParams MaximizeParsimony
 #' @param EdgeSwapper a function that rearranges a parent and child vector,
 #' and returns a list with modified vectors; for example [`SPRSwap()`].
+#' `TreeSearch()` uses [`TBRSwap()`] by default, which treats trees as unrooted.
+#' Use [`RootedTBRSwap()`] to consider only trees with the same two groups of
+#' leaves either side of the root as the starting tree.
+#' If the score of a tree depends on the position of its root, [`SPRSwap()`] and
+#' [`NNISwap()`] are better able to move the root.
 #' @param maxIter Numeric specifying maximum number of iterations to perform
 #' before abandoning the search.
 #' @param maxHits Numeric specifying maximum times to hit the best score
@@ -232,7 +237,7 @@ TreeSearch <- function (tree, dataset,
                         InitializeData = NULL,
                         CleanUpData    = NULL,
                         TreeScorer     = EdgeListScore,
-                        EdgeSwapper    = RootedTBRSwap,
+                        EdgeSwapper    = TBRSwap,
                         maxIter = 100L, maxHits = 20L,
                         stopAtPeak = FALSE, stopAtPlateau = 0L,
                         verbosity = 1L, ...) {

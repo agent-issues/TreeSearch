@@ -13,7 +13,7 @@ EdgeListSearch(
   edgeList,
   dataset,
   TreeScorer = EdgeListScore,
-  EdgeSwapper = RootedTBRSwap,
+  EdgeSwapper = TBRSwap,
   maxIter = 100,
   maxHits = 20,
   bestScore = NULL,
@@ -30,7 +30,7 @@ TreeSearch(
   InitializeData = NULL,
   CleanUpData = NULL,
   TreeScorer = EdgeListScore,
-  EdgeSwapper = RootedTBRSwap,
+  EdgeSwapper = TBRSwap,
   maxIter = 100L,
   maxHits = 20L,
   stopAtPeak = FALSE,
@@ -65,7 +65,12 @@ The default, \code{\link[=EdgeListScore]{EdgeListScore()}}, requires \code{datas
 weights or profile parsimony, according to how it was prepared).}
 
 \item{EdgeSwapper}{a function that rearranges a parent and child vector,
-and returns a list with modified vectors; for example \code{\link[=SPRSwap]{SPRSwap()}}.}
+and returns a list with modified vectors; for example \code{\link[=SPRSwap]{SPRSwap()}}.
+\code{TreeSearch()} uses \code{\link[=TBRSwap]{TBRSwap()}} by default, which treats trees as unrooted.
+Use \code{\link[=RootedTBRSwap]{RootedTBRSwap()}} to consider only trees with the same two groups of
+leaves either side of the root as the starting tree.
+If the score of a tree depends on the position of its root, \code{\link[=SPRSwap]{SPRSwap()}} and
+\code{\link[=NNISwap]{NNISwap()}} are better able to move the root.}
 
 \item{maxIter}{Numeric specifying maximum number of iterations to perform
 before abandoning the search.}

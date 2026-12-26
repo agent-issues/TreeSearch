@@ -1,5 +1,10 @@
 # To integrate into 2.0.0 notes
 
+- `TreeSearch()` now uses `TBRSwap()` by default.  The former default,
+  `RootedTBRSwap()`, could only find trees that contain the groups on either side
+  of the root of the starting tree, so often missed the best tree.
+  Set `EdgeSwapper = RootedTBRSwap` to restore the previous behaviour.
+
 - `Ratchet()` now sends `TreeScorer` to the `Bootstrapper`, so that both phases
   of the search use the same optimality criterion.  Previously, `BootstrapTree()`
   always used the default `EdgeListScore()`.
