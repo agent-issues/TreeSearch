@@ -332,13 +332,21 @@ inapplicable tokens throughout, one TBR phase took 582 s and one ratchet
 549 s, together 96\% of a 1173 s replicate.  A \emph{heartbeat} therefore reports
 from inside the long phases -- overwriting one console line at a terminal,
 or emitting discrete lines to a batch log -- so a slow search is
-distinguishable from a hung one.  See the environment variables below.}
+distinguishable from a hung one.  See the environment variables below.
+
+Detail from within a replicate -- the phase reports at level \code{2}, and the
+heartbeat from inside a phase -- is available only when \code{nThreads = 1}.
+With several threads, a single line instead summarizes the search as a
+whole: how many replicates are complete, and the best score that they have
+reached (\verb{?} until the first is complete).  It is updated at each heartbeat
+and, at a terminal or if \code{verbosity} is \code{2} or above, as replicates finish.}
 
 \item{progressCallback}{Optional function called with a single list
 argument containing search progress information.
 The list includes elements: \code{replicate}, \code{max_replicates},
 \code{best_score}, \code{hits_to_best}, \code{target_hits}, \code{pool_size},
 \code{phase} (character), \code{elapsed} (seconds), and \code{phase_score}.
+\code{best_score} is \code{NA} if no tree has yet been retained.
 When \code{NULL} (default) and \code{verbosity >= 1} in an interactive session,
 a \code{cli} progress bar is created automatically.
 Supply a custom function (e.g. using \code{\link[shiny:setProgress]{shiny::setProgress()}})
@@ -367,9 +375,20 @@ of individual fields.}
 returning, and de-duplicate the result on the resulting collapsed
 topologies, akin to TNT's "collapse zero-length branches".  A branch is
 treated as zero-length when it has minimum possible length 0 (there exists
-a most-parsimonious reconstruction with no change along it), evaluated
-under the same scoring method used for the search.  \code{n_topologies} then
-counts distinct collapsed topologies, which is comparable across programs.
+a most-parsimonious reconstruction with no change along it).
+\code{n_topologies} then counts distinct collapsed topologies, which is
+comparable across programs.
+
+There are two exceptions, in which unsupported branches may remain, so
+\code{n_topologies} may be higher and is not comparable:
+\itemize{
+\item If any character contains inapplicable tokens and \code{inapplicable = "bgs"}
+(the default), a stricter rule applies.  A branch is contracted only if it
+can be shown to have no effect on the score; some branches with minimum
+length 0 do not meet this test, so are retained.
+\item If \code{inapplicable} is \code{"hsj"} or \code{"xform"}, no branches are contracted.
+}
+
 This is the recommended behaviour: a fully-resolved tree containing a
 zero-length branch asserts a grouping the data do not support, and a single
 soft polytomy can otherwise inflate the apparent number of optimal trees by
@@ -443,7 +462,9 @@ the two fired; in a serial search, comparing
 \code{drift_ms}, \code{final_tbr_ms}, \code{fuse_ms}, \code{nni_ms}, \code{nni_perturb_ms},
 \code{anneal_ms}, \code{prune_reinsert_ms}, \code{enum_ms}.
 \code{enum_ms} is the time spent collecting further equally optimal trees
-once the replicates are complete.}
+once the replicates are complete.
+With \code{nThreads > 1}, times are added up across threads, so their total
+can exceed the time that the search took.}
 \item{\code{replicate_scores}}{Numeric vector of the best parsimony score
 found by each completed replicate.  Passed to \code{\link[=ScoreSpectrum]{ScoreSpectrum()}} for
 Chao1-style landscape coverage estimation.}
@@ -519,6 +540,8 @@ inflate the apparent number of optimal trees by orders of magnitude without
 adding any biological information.  Set \code{collapse = FALSE} to return
 fully-resolved trees instead (one arbitrary resolution per distinct collapsed
 topology).
+Fewer branches are collapsed where inapplicable tokens are present, and none
+if \code{inapplicable} is \code{"hsj"} or \code{"xform"}: see the \code{collapse} argument.
 Functions that score trees, such as \code{\link[=TreeLength]{TreeLength()}}, \code{\link[=CharacterLength]{CharacterLength()}}
 and \code{\link[=Consistency]{Consistency()}}, require fully-resolved trees.
 The score of the trees returned is recorded in the \code{score} attribute of the
@@ -553,6 +576,10 @@ overwrites itself) and 120 to a batch log (where every heartbeat is a
 permanent line).  Set to \code{0} to disable.  An unparseable value falls back
 to the default rather than disabling.}
 }
+
+With \code{nThreads > 1}, each heartbeat gives the number of replicates completed
+and their best score; progress within a replicate is reported only when
+\code{nThreads = 1}.
 
 The heartbeat reports only from searches of the whole tree under the real
 character weights.  Sectorial searches score a subtree, and the ratchet's

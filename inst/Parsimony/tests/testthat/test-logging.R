@@ -114,3 +114,16 @@ test_that("Plot scripts restore names that tree files can't hold", {
     }
   }
 })
+
+test_that("Names are only replaced if necessary", {
+  trees <- as.phylo(0:3, 8)
+  # Matching with 'fastmatch' adds an attribute to the table that it searches
+  attr(trees[[1]][["tip.label"]], ".match.hash") <- "hash"
+  log <- start_log(allTrees = trees)
+  log$StashTrees(trees)
+  treeFile <- file.path(tempdir(), log$LastFile("tree"))
+  on.exit(unlink(c(treeFile, log$cmdLogFile)))
+  asRead <- ape::read.nexus(treeFile, force.multi = TRUE)
+  expect_setequal(asRead[[1]][["tip.label"]], TipLabels(8))
+  expect_false(any(grepl("Restore names", log$RenumberCode())))
+})

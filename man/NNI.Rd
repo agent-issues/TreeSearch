@@ -31,8 +31,11 @@ node is the lowest numbered internal node.}
 \item{edgeToBreak}{In (\code{Rooted}/\code{Double})\code{NNI()}, an optional integer
 specifying the index of an edge to rearrange, generated randomly if not
 specified.
-If \code{-1}, a complete list of all trees one step from the input tree
-will be returned.
+This must be an internal edge.
+If the root has a leaf as a child, specifying its other edge in \code{NNI()} will
+only move the root; this edge is never selected at random.
+If \code{-1}, \code{NNI()} and \code{RootedNNI()} return a complete list of all trees one
+step from the input tree.
 In \code{cNNI()}, an integer from zero to \code{nEdge(tree) - nTip(tree) - 2},
 specifying which internal edge to break; negative values are not supported.}
 
@@ -50,8 +53,8 @@ matrix of a tree of class \code{\link[ape]{phylo}}, i.e.
 \item{nTips}{(optional) Number of tips.}
 }
 \value{
-Returns a tree with class \code{phylo} (if \code{returnAll = FALSE}) or
-a set of trees, with class \code{multiPhylo} (if \code{returnAll = TRUE}).
+\code{NNI()} and \code{RootedNNI()} return a tree of class \code{phylo} or, if
+\code{edgeToBreak = -1}, a set of trees of class \code{multiPhylo}.
 
 \code{cNNI()} returns a tree of class \code{phylo}, rooted on the same leaf,
 on which the specified rearrangement has been conducted.
@@ -62,13 +65,20 @@ turn to the  rearranged parent and child parameters.
 a list containing two elements, corresponding in turn to the rearranged parent and child parameters
 }
 \description{
-\code{NNI()}performs a single iteration of the nearest-neighbour interchange
+\code{NNI()} performs a single iteration of the nearest-neighbour interchange
 algorithm; \code{RootedNNI()} retains the position of the root.
 These functions are based on equivalents in the \pkg{phangorn} package.
 \code{cNNI()} is an equivalent function coded in C, that runs much faster.
 }
 \details{
 Branch lengths are not supported.
+
+\code{NNI()} and \code{NNISwap()} treat trees as unrooted: the two edges that meet at
+the root represent a single edge, and every rearrangement produces a
+different unrooted topology.
+A rearrangement next to the root may also move the root.
+\code{RootedNNI()} and \code{RootedNNISwap()} do not rearrange the edges that meet at
+the root, so trees retain the same two groups on either side of the root.
 
 All nodes in a tree must be bifurcating; \code{\link[ape:collapse.singles]{ape::collapse.singles()}} and
 \code{\link[ape:multi2di]{ape::multi2di()}} may help.

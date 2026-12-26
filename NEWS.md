@@ -1,5 +1,67 @@
 # To integrate into 2.0.0 notes
 
+- While a search with several threads awaits its first tree, progress reports show
+  the best score as `?` instead of `1e+18`, and `progressCallback` receives `NA`.
+- The closing message of `MaximizeParsimony()` now gives the time that the search
+  took, rather than adding up the time used by each thread.
+
+- `ScoreSpectrum()` no longer counts replicates that narrowly missed the best
+  score (by about `tol`) in `best_score_reps`.
+
+- `MaddisonSlatkin()` returns `-Inf` for a negative number of `steps`, instead of
+  crashing R.  Its memory use no longer increases with values of `steps` that
+  exceed the number of leaves.
+
+- A controlling character in a `CharacterHierarchy()` may now be coded `{01}`,
+  which is scored exactly as `?`.  Previously, such datasets were rejected.
+
+- `HierarchyFromNames()` recognizes tags that contain underscores, so
+  `sub_long_tail_colour` now depends on `sup_long_tail`.  It warns if a name
+  matches several controlling characters, and gives an error if two controlling
+  characters share a tag.  Its help no longer states that nested hierarchies are
+  detected from character names.
+
+- `TreeSearch()` now uses `TBRSwap()` by default.  The former default,
+  `RootedTBRSwap()`, could only find trees that contain the groups on either side
+  of the root of the starting tree, so often missed the best tree.
+  Set `EdgeSwapper = RootedTBRSwap` to restore the previous behaviour.
+
+- `Ratchet()` now sends `TreeScorer` to the `Bootstrapper`, so that both phases
+  of the search use the same optimality criterion.  Previously, `BootstrapTree()`
+  always used the default `EdgeListScore()`.
+  A custom `Bootstrapper` receives `TreeScorer` only if it has an argument of
+  that name, or if `...` is its only argument.
+
+- `Ratchet(returnAll = TRUE)` now includes the starting tree if it is optimal, and
+  no longer fails with "No trees!?" if the search finds nothing as good.
+  With the default `TreeScorer`, it and `MultiRatchet()` report trees that differ
+  only in the position of the root once, instead of counting each as a separate
+  tree.
+
+- `TreeSearch(stopAtScore = )` no longer fails if the starting tree already meets
+  the target score.
+
+- `TreeSearch()`, `Ratchet()` and `Jackknife()` now remove edge lengths and node
+  labels, as documented.  Those of the starting tree were attached to the wrong
+  edges and nodes of the result.
+
+- `NNI()` and `NNISwap()` no longer return the starting topology when choosing
+  an edge at random (previously, a third of rearrangements of an eight-leaf
+  balanced tree did so), and can reach every
+  tree one NNI move away.  `NNI(edgeToBreak = -1)` returns each of these trees
+  once.  Results of `Ratchet()`, which uses `NNISwap()` by default, will differ
+  for a given random seed.
+
+- `RootedNNI(edgeToBreak = -1)` now works.  `SPR()`, `RootedSPR()`, `TBR()` and
+  `RootedTBR()` do not support this option, and now say so clearly; use
+  `SPRMoves()` or `TBRMoves()` to list all trees one move away.
+
+- NNI, SPR and TBR functions, including `NNISwap()` and its relatives, give clear
+  messages when asked to break or merge an edge that does not exist, and an error
+  if a tree is not bifurcating.
+
+- `TBR()` no longer fails at random when given a tree with four leaves.
+
 - `TreeLength(inapplicable = "xform")` no longer depends on the order of a tree's
   tip labels when the tree lacks some of the taxa in `dataset`.  Trees are now
   always rooted on the first taxon of `dataset` that they contain.
@@ -7,10 +69,18 @@
 - `TreeLength()`, `MaximizeParsimony()` and `TaxonInfluence()` with a `hierarchy`
   no longer fail with "Dataset does not contain an inapplicable token" when every
   taxon coded `-` is left out.  `ValidateHierarchy()` accepts such datasets.
+  With `inapplicable = "hsj"`, a controlling character coded `?` may still be
+  absent in a dataset that contains neither `0` nor `-`.
 
 - Scoring with a `hierarchy` no longer fails with "Characters in a hierarchy block
   must have equal weights" when leaving out taxa makes characters with different
   weights identical.
+
+- `inapplicable = "xform"` is many times faster when a hierarchy block has many
+  possible combinations of secondary states: about 100 times as fast to score a
+  tree on a block with 1024 combinations.  Scores are unchanged.
+- Searches with `inapplicable = "hsj"` or `"xform"` check `maxSeconds` more often,
+  so stop closer to the limit on large datasets.
 
 - Requires TreeDist >= 2.10.0, the first release to export a function that the
   concordance measures use. `WideSample()` now directs users to install
@@ -312,8 +382,16 @@
   dataset, and can display clusters and tree space when the loaded trees include
   few distinct topologies, as posterior and bootstrap samples often do.
 
+- `PlotCharacter()` no longer fails with "subscript out of bounds" when the strict
+  consensus of multiple trees is wholly unresolved.
+
 - `PlotCharacter()` accepts a named `tokenCol`, matching colours to tokens by
   name, instead of failing with an error.
+- `WideSample()` now warns if the exact solver (`effort = 4`, or the default
+  with up to 200 trees) runs out of time before proving that its selection is
+  optimal, and returns the `DropAdd()` selection if that is more diverse.
+  With `maxSeconds = Inf`, it now searches until it finds the optimum, instead
+  of returning its starting point.
 - `WideSample()` no longer calculates every pairwise distance, which could take
   hours, when this is expected to take longer than `maxSeconds`; unless `effort`
   is specified, it uses the faster `FarFirst()` approach instead.

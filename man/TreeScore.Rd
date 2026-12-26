@@ -44,6 +44,11 @@ with the native C++ Fitch engine, using a dataset prepared by
 by the custom-search functions; \code{TreeScore()} is a convenience wrapper that
 takes a \code{phylo} tree.  Most users want the higher-level \code{\link[=TreeLength]{TreeLength()}}.
 }
+\details{
+Under implied weights, neither function corrects for missing entries, whereas
+\code{TreeLength()} does by default.  To obtain matching scores, use
+\code{TreeLength(extended_iw = FALSE)}.
+}
 \section{Functions}{
 \itemize{
 \item \code{EdgeListScore()}: Low-level scorer taking parent and child vectors; the

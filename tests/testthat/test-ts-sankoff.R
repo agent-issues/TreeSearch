@@ -408,3 +408,61 @@ test_that("T-380: tip_states_r correct size passes", {
   )
   expect_equal(res$score, 1)
 })
+
+
+# ===== Step matrices of x-transformations =================================
+
+# Cost matrix for secondary characters with `nLevels` states apiece.
+# Matrices of this form have a fast method, which needs whole numbers: halving
+# the costs calls on the general method.
+xform_cost <- function(nLevels, weight = 1) {
+  combos <- as.matrix(expand.grid(lapply(nLevels, seq_len)))
+  changes <- Reduce(`+`, lapply(seq_along(nLevels), function(i) {
+    outer(combos[, i], combos[, i], `!=`)
+  }))
+  weight * rbind(c(0, rep(length(nLevels) + 1, nrow(combos))),
+                 cbind(1, changes, deparse.level = 0))
+}
+
+test_that("X-transformation costs are minimized exactly", {
+  expect_same <- function(tree, cost, root = -1L) {
+    nStates <- nrow(cost)
+    nTip <- length(tree$tip.label)
+    tips <- sample(c(-2:0, seq_len(nStates) - 1L), nTip, replace = TRUE)
+    fast <- sankoff_test(tree, nStates, list(cost), tips, root)
+    slow <- sankoff_test(tree, nStates, list(cost / 2), tips, root)
+    expect_identical(fast$score, 2 * slow$score)
+    expect_identical(fast$optimal_states, slow$optimal_states)
+  }
+
+  set.seed(4107)
+  levelSets <- list(1, 2, 5, c(2, 2), c(3, 2), c(2, 1, 3), c(4, 3, 2),
+                    rep(2, 5), c(3, 1, 4, 2))
+  for (nLevels in levelSets) {
+    for (nTip in c(2, 3, 9, 20)) {
+      tree <- TreeTools::RandomTree(nTip, root = TRUE)
+      cost <- xform_cost(nLevels, weight = sample(1:4, 1))
+      expect_same(tree, cost)
+      expect_same(tree, cost, root = sample(nrow(cost), 1) - 1L)
+      # A matrix that departs from the pattern must be used as it stands
+      cost[sample(length(cost), 1)] <- 7
+      expect_same(tree, cost)
+    }
+  }
+})
+
+test_that("Large x-transformations are scored quickly", {
+  set.seed(4109)
+  nTip <- 60
+  tree <- TreeTools::RandomTree(nTip, root = TRUE)
+  cost <- xform_cost(rep(2, 10))
+  tips <- sample(nrow(cost), nTip) - 1L
+  time <- function(cost) {
+    system.time(
+      sankoff_test(tree, nrow(cost), list(cost), tips)
+    )[["elapsed"]]
+  }
+  # Relative, so that it holds on a slow or busy machine: the general method
+  # should take several times as long
+  expect_lt(min(time(cost), time(cost)), time(cost / 2) / 2)
+})

@@ -165,3 +165,58 @@ test_that("Custom searches reject a tree that lacks some of the taxa in `dataset
                        verbosity = 0)
   expect_equal(attr(result, "score"), TreeLength(result, subData))
 })
+
+test_that("TreeSearch() stops if the starting tree meets stopAtScore (#131)", {
+  data("Lobo", package = "TreeTools")
+  dataset <- PrepareData(Lobo.phy)
+  start <- NJTree(Lobo.phy)
+  result <- TreeSearch(start, dataset, stopAtScore = 9999, verbosity = 0)
+  expect_equal(attr(result, "score"), TreeLength(start, Lobo.phy))
+  expect_equal(attr(result, "hits"), 0)
+  expect_equal(result[["edge"]], Preorder(start)[["edge"]])
+})
+
+test_that("Searches discard edge lengths and node labels (#131)", {
+  data("Lobo", package = "TreeTools")
+  dataset <- PrepareData(Lobo.phy)
+  start <- NJTree(Lobo.phy)
+  start[["edge.length"]] <- as.numeric(seq_len(nrow(start[["edge"]])))
+  start[["node.label"]] <- paste0("node", seq_len(start[["Nnode"]]))
+  start[["root.edge"]] <- 1
+  start <- Postorder(start)
+  
+  results <- list(
+    TreeSearch(start, dataset, maxIter = 5, verbosity = 0),
+    Ratchet(start, dataset, ratchIter = 1, searchIter = 5, verbosity = 0),
+    Ratchet(start, dataset, stopAtScore = 9999, verbosity = 0),
+    Ratchet(start, dataset, ratchIter = 1, searchIter = 5, verbosity = 0,
+            returnAll = TRUE)[[1]],
+    Jackknife(start, dataset, jackIter = 1, searchIter = 5, verbosity = 0)[[1]]
+  )
+  for (result in results) {
+    expect_null(result[["edge.length"]])
+    expect_null(result[["node.label"]])
+    expect_null(result[["root.edge"]])
+    # The "order" attribute must describe the new edges
+    expect_equal(attr(result, "order"), "preorder")
+    edge <- result[["edge"]]
+    expect_equal(edge, do.call(cbind, RenumberEdges(edge[, 1], edge[, 2])))
+  }
+})
+
+test_that("TreeSearch() can leave trees that contain the root split (#138)", {
+  best <- ape::read.tree(text = "(a,(d,(b,(e,(c,(f,(g,h)))))));")
+  start <- ape::read.tree(text = "(((a,b),(c,d)),((e,f),(g,h)));")
+  splits <- t(as.logical(as.Splits(best, TipLabels(best))))
+  splits[] <- as.integer(splits)
+  rownames(splits) <- TipLabels(best)
+  dataset <- PrepareData(MatrixToPhyDat(splits))
+  
+  set.seed(1)
+  # One step per split.  The starting tree's root split is not in `best`.
+  expect_equal(attr(TreeSearch(start, dataset, maxIter = 1000, maxHits = 1000,
+                               verbosity = 0), "score"), 5)
+  expect_gt(attr(TreeSearch(start, dataset, EdgeSwapper = RootedTBRSwap,
+                            maxIter = 1000, maxHits = 1000, verbosity = 0),
+                 "score"), 5)
+})

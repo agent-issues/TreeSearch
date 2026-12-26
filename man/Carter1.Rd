@@ -40,6 +40,8 @@ base \eqn{e}, respectively.
 \code{MaddisonSlatkin()} returns a numeric vector giving, for each requested
 \code{steps} count, the natural logarithm of the fraction of unrooted binary
 trees on which the character requires that number of steps.
+This is \code{-Inf} where no tree requires that number of steps, which includes
+all negative values of \code{steps}.
 }
 \description{
 Calculate the number of unrooted binary trees on which Fitch parsimony

@@ -332,10 +332,50 @@ test_that("forced effort 4 above the exact ceiling warns about cost", {
   skip_if_not_installed("highs")
   skip_on_cran()
   trees <- as.phylo(0:209, nTip = 8)  # > 200 trips the warning
-  expect_warning(
+  # The solver may also warn that it ran out of time
+  suppressWarnings(expect_warning(
     WideSample(trees, 3, effort = 4, maxSeconds = 0.05),
     "may be very slow"
+  ), classes = "warning")
+})
+
+test_that("exact tier warns, and uses the better set, if optimum not proven", {
+  skip_if_not_installed("TreeDist")
+  skip_if_not_installed("highs")
+  trees <- as.phylo(0:39, nTip = 10)
+  names(trees) <- paste0("t", seq_along(trees))
+  d <- TreeDist::ClusteringInfoDistance(trees)
+  n <- 6
+  dropAdd <- WideSample(trees, n, dist = d, effort = 2)
+  optimum <- WideSample(trees, n, dist = d, effort = 4, maxSeconds = Inf)
+  minGap <- function(treeSub) min(TreeDist::ClusteringInfoDistance(treeSub))
+  poor <- trees[seq_len(n)]
+  expect_lt(minGap(poor), minGap(dropAdd))
+  expect_no_warning(WideSample(trees, n, dist = d, effort = 4,
+                               maxSeconds = Inf))
+
+  # Simulate a solver that runs out of time with a given solution
+  found <- NULL
+  local_mocked_bindings(
+    ExactMaxMin = function(k, d, maxSeconds) {
+      structure(match(names(found), names(trees)), proven = FALSE)
+    },
+    .package = "Coreset"
   )
+  found <- poor
+  expect_warning(result <- WideSample(trees, n, dist = d, effort = 4),
+                 "Could not prove")
+  expect_identical(result, dropAdd)
+
+  found <- optimum
+  expect_warning(result <- WideSample(trees, n, dist = d, effort = 4),
+                 "Could not prove")
+  expect_gte(minGap(result), minGap(dropAdd))
+  expect_equal(minGap(result), minGap(optimum))
+
+  # The solver is also used by default for small sets
+  found <- poor
+  expect_warning(WideSample(trees, n, dist = d), "Could not prove")
 })
 
 # Tier-selection logic (no solving) ---------------------------------------

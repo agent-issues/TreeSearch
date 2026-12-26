@@ -1668,7 +1668,7 @@ double score_tree(TreeState& tree, const DataSet& ds) {
     // The result does not depend on where `tree` is rooted.
     double fitch_part = fitch_score_ew(tree, ds);
     if (ds.sankoff_n_chars > 0) {
-      fitch_part += sankoff_score_at_first_tip(tree, sankoff_data(ds));
+      fitch_part += sankoff_score_at_first_tip(tree, *ds.sankoff);
     }
     return fitch_part;
   }

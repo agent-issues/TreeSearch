@@ -1,6 +1,7 @@
 #' @inheritParams TreeSearch
 #' @inheritParams EdgeListSearch
-#' @param dataset A `ParsimonyData` object from [`PrepareData()`].
+#' @param dataset For `BootstrapTree()`, a `ParsimonyData` object from
+#' [`PrepareData()`].
 #' @param maxIter Numeric specifying maximum number of iterations to perform in
 #' tree search.
 #' @param maxHits Numeric specifying maximum number of hits to accomplish in
@@ -17,8 +18,13 @@
 #' @export
 BootstrapTree <- function (edgeList, dataset, EdgeSwapper = NNISwap,
                            maxIter, maxHits, verbosity = 1L,
-                           stopAtPeak = FALSE, stopAtPlateau = 0L, ...) {
+                           stopAtPeak = FALSE, stopAtPlateau = 0L,
+                           TreeScorer = EdgeListScore, ...) {
   startWeights <- dataset[["original_weight"]]
+  if (is.null(startWeights)) {
+    stop("`dataset` must be a `ParsimonyData` object; prepare it first with ",
+         "`PrepareData()`, or supply your own `Bootstrapper`.")
+  }
   if (sum(startWeights) == 0L) {
     stop("`dataset[[\"original_weight\"]]` sums to zero; no characters ",
          "to resample.")
@@ -37,7 +43,8 @@ BootstrapTree <- function (edgeList, dataset, EdgeSwapper = NNISwap,
   # R copy-on-modify: the caller's `dataset` is unchanged.
   dataset[["weight"]] <- .DrawnWeight(resampling, units, startWeights)
 
-  res <- EdgeListSearch(edgeList[1:2], dataset, EdgeSwapper = EdgeSwapper,
+  res <- EdgeListSearch(edgeList[1:2], dataset, TreeScorer = TreeScorer,
+                        EdgeSwapper = EdgeSwapper,
                         maxIter = maxIter, maxHits = maxHits,
                         stopAtPeak = stopAtPeak, stopAtPlateau = stopAtPlateau,
                         verbosity = verbosity - 1L, ...)

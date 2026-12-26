@@ -17,8 +17,19 @@
     stop("`tree` must contain every taxon in `dataset`.\n  Missing in `tree`: ",
          paste0(absent, collapse = ", "))
   }
+  tree <- RenumberTips(tree, dataLabels)
+  # These describe the edges and nodes of the starting tree, so would be wrong
+  # once `tree[["edge"]]` is replaced
+  tree[c("edge.length", "node.label", "root.edge")] <- NULL
   # Return:
-  RenumberTips(tree, dataLabels)
+  tree
+}
+
+# Replace the edges of `tree` with an `edgeList`, as numbered by RenumberEdges().
+.SetEdgeList <- function(tree, edgeList) {
+  tree[["edge"]] <- cbind(edgeList[[1]], edgeList[[2]])
+  attr(tree, "order") <- "preorder"
+  tree
 }
 
 # Shared deprecation notice for the `InitializeData`/`CleanUpData` hooks.
@@ -48,7 +59,7 @@
 #' @export
 EdgeListSearch <- function (edgeList, dataset,
                             TreeScorer = EdgeListScore,
-                            EdgeSwapper = RootedTBRSwap,
+                            EdgeSwapper = TBRSwap,
                             maxIter = 100, maxHits = 20, 
                             bestScore = NULL, stopAtScore = NULL, 
                             stopAtPeak = FALSE, stopAtPlateau = 0L,
@@ -70,7 +81,7 @@ EdgeListSearch <- function (edgeList, dataset,
       message("  - Aborting tree search as tree score ", bestScore, 
               " already below target of ", stopAtScore)
     } #nocov end
-    edgeList[[3]] <- bestScore
+    edgeList[3:4] <- c(bestScore, 0L)
     return(edgeList)
   }
   hits <- 0L
@@ -149,22 +160,28 @@ EdgeListSearch <- function (edgeList, dataset,
 #' @param tree A fully-resolved starting tree in \code{\link[ape]{phylo}} format, 
 #' with the desired outgroup.
 #' Must contain every taxon in `dataset`.
-#' Edge lengths are not supported and will be removed.
+#' Edge lengths and node labels are not supported and will be removed.
 #' @inheritParams MaximizeParsimony
 #' @param EdgeSwapper a function that rearranges a parent and child vector,
 #' and returns a list with modified vectors; for example [`SPRSwap()`].
+#' `TreeSearch()` uses [`TBRSwap()`] by default, which treats trees as unrooted.
+#' Use [`RootedTBRSwap()`] to consider only trees with the same two groups of
+#' leaves either side of the root as the starting tree.
+#' If the score of a tree depends on the position of its root, [`SPRSwap()`] and
+#' [`NNISwap()`] are better able to move the root.
 #' @param maxIter Numeric specifying maximum number of iterations to perform
 #' before abandoning the search.
-#' @param maxHits Numeric specifying maximum times to hit the best pscore
+#' @param maxHits Numeric specifying maximum times to hit the best score
 #' before abandoning the search.
 #' @param stopAtPeak Logical specifying whether to terminate search once a 
 #' subsequent iteration recovers a sub-optimal score.
-#' Will be overridden if a passed function has an attribute `stopAtPeak` set by 
-#' `attr(FunctionName, "stopAtPeak") <- TRUE`.
+#' `Ratchet()` overrides this value for any member of `swappers` with an
+#' attribute `stopAtPeak`, set by `attr(FunctionName, "stopAtPeak") <- TRUE`.
 #' @param stopAtPlateau Integer. If > 0, tree search will terminate if the score
 #' has not improved after `stopAtPlateau` iterations.
-#' Will be overridden if a passed function has an attribute `stopAtPlateau` set
-#' by `attr(FunctionName, "stopAtPlateau") <- TRUE`.
+#' `Ratchet()` overrides this value for any member of `swappers` with an
+#' attribute `stopAtPlateau`, set by
+#' `attr(FunctionName, "stopAtPlateau") <- 10L`.
 #'
 #' @param InitializeData,CleanUpData Deprecated and will be removed in a
 #'        future release.  Prepare `dataset` yourself (e.g. with
@@ -178,18 +195,19 @@ EdgeListSearch <- function (edgeList, dataset,
 #'        The default, [`EdgeListScore()`], requires `dataset` to be a
 #'        [`ParsimonyData`][PrepareData] object (equal weights, implied
 #'        weights or profile parsimony, according to how it was prepared).
+#'        Under implied weights, its scores match those of
+#'        `TreeLength(extended_iw = FALSE)`, not the default `TreeLength()`.
 #'
 #' @param verbosity Numeric specifying level of detail to display in console:
 #' larger numbers provide more verbose feedback to the user.
-#' @param \dots further arguments to pass to `TreeScorer()`.
+#' @param \dots further arguments to pass to `TreeScorer()`, or to
+#' `EdgeListSearch()`: for example, `stopAtScore`, a score at which to end the
+#' search.
 #'
 #' @return
-#' `TreeSearch()` returns a tree, with an attribute `pscore` conveying its
-#' parsimony score.
-#' #" Note that the parsimony score will be inherited from the tree"s
-#' attributes, which is only valid if it was generated using the same
-#' `data` that is passed here.
-#'
+#' `TreeSearch()` returns a tree, with attributes `score`, giving its score
+#' according to `TreeScorer()`, and `hits`, giving the number of times that the
+#' search found this score.
 #'
 #' @seealso
 #' \itemize{
@@ -221,7 +239,7 @@ TreeSearch <- function (tree, dataset,
                         InitializeData = NULL,
                         CleanUpData    = NULL,
                         TreeScorer     = EdgeListScore,
-                        EdgeSwapper    = RootedTBRSwap,
+                        EdgeSwapper    = TBRSwap,
                         maxIter = 100L, maxHits = 20L,
                         stopAtPeak = FALSE, stopAtPlateau = 0L,
                         verbosity = 1L, ...) {
@@ -244,14 +262,13 @@ TreeSearch <- function (tree, dataset,
     initializedData <- dataset
   }
 
-  bestScore <- attr(tree, "score")
   edgeList <- EdgeListSearch(edgeList, initializedData, TreeScorer = TreeScorer, 
                              EdgeSwapper = EdgeSwapper, maxIter = maxIter, 
                              maxHits = maxHits, stopAtPeak = stopAtPeak,
                              stopAtPlateau = stopAtPlateau,
                              verbosity = verbosity, ...)
   
-  tree[["edge"]] <- cbind(edgeList[[1]], edgeList[[2]])
+  tree <- .SetEdgeList(tree, edgeList)
   attr(tree, "score") <- edgeList[[3]]
   attr(tree, "hits") <- edgeList[[4]]
   

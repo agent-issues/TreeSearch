@@ -229,3 +229,30 @@ test_that("An oversized exact recursion falls back rather than running away", {
   expect_true(length(si) >= 1L && all(is.finite(si)))
   expect_match(paste(warningsSeen, collapse = "\n"), "exceeded")
 })
+
+test_that("MaddisonSlatkin() handles impossible step counts", {
+  threeState <- c(2, 2, 0, 2, 0, 0, 0)
+  expect_equal(MaddisonSlatkin(-1, threeState), -Inf) # Previously crashed R
+  expect_equal(MaddisonSlatkin(c(-1, NA, -2), threeState), c(-Inf, NA, -Inf))
+  expect_equal(MaddisonSlatkin(-1, c(3, 3)), -Inf)
+  expect_equal(MaddisonSlatkin(-1, c(2, 2, 1)), -Inf)
+  expect_equal(MaddisonSlatkin(-1, c(2, 2, 0, 1, 0, 0, 0, 1)), -Inf)
+  expect_equal(MaddisonSlatkin(-1, c(1, 1, 0, 1, 0, 0, 0, 1,
+                                     0, 0, 0, 0, 0, 0, 0, 1)), -Inf)
+
+  # Impossible values don't affect their neighbours
+  possible <- MaddisonSlatkin(0:5, threeState)
+  expect_equal(sum(exp(possible)), 1)
+  expect_equal(MaddisonSlatkin(c(-3, 0:5, 6, 1000), threeState),
+               c(-Inf, possible, -Inf, -Inf))
+})
+
+test_that("MaddisonSlatkin() does no work for steps beyond the maximum", {
+  # Memory use once grew with `steps`; the largest integer would overflow
+  huge <- .Machine[["integer.max"]]
+  expect_equal(MaddisonSlatkin(c(2, huge), c(6, 6, 0, 6)),
+               c(MaddisonSlatkin(2, c(6, 6, 0, 6)), -Inf))
+  expect_equal(MaddisonSlatkin(c(2, 5, huge), c(4, 9)),
+               c(MaddisonSlatkin(2, c(4, 9)), -Inf, -Inf))
+  expect_equal(MaddisonSlatkin(huge, c(2, 2, 1)), -Inf)
+})

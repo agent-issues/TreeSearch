@@ -76,10 +76,11 @@ Perform one \acronym{SPR} rearrangement on a tree
 }
 \details{
 Equivalent to \code{kSPR()} in the \pkg{phangorn} package, but faster.
-Note that rearrangements that only change the position of the root WILL be returned by
-\code{SPR}.  If the position of the root is irrelevant (as in Fitch parsimony, for example)
-then this function will occasionally return a functionally equivalent topology.
-\code{RootIrrelevantSPR} will search tree space more efficiently in these cases.
+\code{SPR()} and \code{SPRSwap()} may move the root; occasionally, this is the only
+change that they make, giving a tree that is equivalent if the position of the
+root is irrelevant (as in Fitch parsimony, for example).
+Use \code{RootedSPR()} or \code{RootedSPRSwap()} to retain the position of the root.
+To list all distinct unrooted trees one move away, use \code{SPRMoves()}.
 Branch lengths are not (yet) supported.
 
 All nodes in a tree must be bifurcating; \link[TreeTools:MakeTreeBinary]{TreeTools::MakeTreeBinary} may help.

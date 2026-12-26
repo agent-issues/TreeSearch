@@ -128,6 +128,7 @@ RecodeHierarchy <- function(dataset, hierarchy) {
   # is the role "?" played under the old string test, and an ambiguity spanning
   # the whole state space says exactly as much.
   tokenGeneric <- lengths(tokenLevels) == length(applicable)
+  presence <- .TokenPresence(dataset)
 
   .RecodeBlock <- function(node) {
     ctrl <- node$controlling
@@ -158,8 +159,8 @@ RecodeHierarchy <- function(dataset, hierarchy) {
     secNLevels <- pmax(secNStates, 1L)
 
     nPresent <- prod(secNLevels)
-    # Memory grows with the square of the state count, as does the time to score
-    # each node; above this limit a search far overruns `maxSeconds`.
+    # The cost matrix grows with the square of the state count: at 4096
+    # combinations it takes 128 MB, and building it several times that.
     if (nPresent > .maxXformCombinations) {
       stop("The hierarchy block controlled by character ", ctrl,
            " is too large for the x-transformation: its ", length(deps),
@@ -214,13 +215,13 @@ RecodeHierarchy <- function(dataset, hierarchy) {
     tipStates <- integer(nTip)
     tipSecKnown <- matrix(0L, nrow = nTip, ncol = nSec)
     for (t in seq_len(nTip)) {
-      pri <- allLevels[tokenMat[t, ctrl]]
+      primary <- presence[[tokenMat[t, ctrl]]]
 
-      if (pri == "?") {
+      if (primary == "unknown") {
         tipStates[t] <- -1L  # fully ambiguous
         next
       }
-      if (pri == "0" || pri == "-") {
+      if (primary == "absent") {
         tipStates[t] <- 0L   # absent
         next
       }

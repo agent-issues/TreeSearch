@@ -65,7 +65,14 @@ inapplicable tokens throughout, one TBR phase took 582 s and one ratchet
 549 s, together 96\% of a 1173 s replicate.  A \emph{heartbeat} therefore reports
 from inside the long phases -- overwriting one console line at a terminal,
 or emitting discrete lines to a batch log -- so a slow search is
-distinguishable from a hung one.  See the environment variables below.}
+distinguishable from a hung one.  See the environment variables below.
+
+Detail from within a replicate -- the phase reports at level \code{2}, and the
+heartbeat from inside a phase -- is available only when \code{nThreads = 1}.
+With several threads, a single line instead summarizes the search as a
+whole: how many replicates are complete, and the best score that they have
+reached (\verb{?} until the first is complete).  It is updated at each heartbeat
+and, at a terminal or if \code{verbosity} is \code{2} or above, as replicates finish.}
 
 \item{suboptimal}{Has no effect, and produces a warning if set.
 Suboptimal trees are no longer retained.}
@@ -132,6 +139,18 @@ weighting instructions specified in the attributes of the dataset.
 \description{
 Searches for a tree that is optimal under the Successive Approximations
 criterion \insertCite{Farris1969}{TreeSearch}.
+}
+\details{
+Each iteration conducts a new search using the same engine as
+\code{\link[=MaximizeParsimony]{MaximizeParsimony()}}, including sectorial search (with 12 or more leaves)
+and tree fusing.
+However, search settings are fixed, except where an argument is provided
+below: they do not adapt to the size of the dataset, and cannot be modified
+using \code{effort} or \code{\link[=SearchControl]{SearchControl()}}.
+Each replicate starts from a single addition tree, does not employ tree
+drifting, and perturbs few characters in each ratchet cycle.
+With more than 30 leaves, \code{MaximizeParsimony()} searches more intensively by
+default, so may be more likely to find an optimal tree.
 }
 \references{
 \insertAllCited{}
