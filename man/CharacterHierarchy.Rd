@@ -30,6 +30,12 @@ This hierarchy is required by the HSJ
 characters, and is passed to \code{\link[=MaximizeParsimony]{MaximizeParsimony()}} via the \code{hierarchy}
 argument.
 }
+\section{Coding controlling characters}{
+
+A controlling character is coded \code{0} where a structure is absent and \code{1} where
+it is present.  Where this is not known, \verb{\{01\}} and \verb{?} are equivalent.
+}
+
 \section{Character weights}{
 
 A controlling character and all the characters that depend on it (directly or
