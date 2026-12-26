@@ -287,6 +287,10 @@
   A file of trees with a redundant outer bracket, such as `(((a, b), (c, d)));`,
   could crash R, ending every open session.
 
+- After trees are loaded from a file, the next search in `EasyTrees()` replaces
+  them.  Previously, they could be added to the results of the search if it
+  matched the best score of an earlier search.
+
 - `EasyTrees()` retains taxon names when loading data from an Excel
   spreadsheet, instead of naming taxa after the column header (`Taxon1`,
   `Taxon2`, ...); the R script that it logs now does the same.

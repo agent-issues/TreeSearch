@@ -1243,6 +1243,7 @@ search_server <- function(id, r, AnyTrees, HaveData, UpdateAllTrees, log_fns) {
           combined
         } else {
           LogComment("New score or taxa: replacing trees")
+          prevCount <- 0L # Report every tree as new
           r$bestSearchScore  <- newScore
           r$searchTotalHits  <- newHits
           r$searchTotalReps  <- newReps
