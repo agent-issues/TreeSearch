@@ -873,6 +873,17 @@ data_server <- function(id, r, parent_session, callbacks, log_fns) {
         })
 
         if (loaded) {
+          # These trees are not search results: old run counts and best score no
+          # longer apply, and the next search must replace the trees, not add to
+          # them.
+          r$searchTotalHits <- 0L
+          r$searchTotalReps <- 0L
+          r$searchReplicateScores <- numeric(0)
+          r$bestSearchScore <- NULL
+          r$searchLastImprovedRep <- NULL
+          r$searchConsensusStable <- FALSE
+          r$searchTimedOut <- FALSE
+
           removeModal()
           Notification(paste("Loaded", length(r$allTrees), "trees",
                              if (length(r$trees) < length(r$allTrees)) {

@@ -312,7 +312,7 @@ test_that("PrethinIndex() and WideSampleCode() agree", {
 # logged code.  Large tree sets froze EasyTrees() for minutes with no message:
 # WideSample() built a 10 000 x 10 000 distance matrix (2026-11 report).
 # `trees` may be a character vector: the lines of a tree file.
-upload_trees <- function(trees, maxTrees = 512L, wideSample = NULL) {
+upload_trees <- function(trees, maxTrees = 512L, wideSample = NULL, ...) {
   modEnv <- environment(data_server)
   oldMax <- get("fastSampleAbove", modEnv)
   oldNotification <- get("Notification", modEnv)
@@ -345,6 +345,11 @@ upload_trees <- function(trees, maxTrees = 512L, wideSample = NULL) {
   }
 
   r <- make_data_state(readTreeFile = NULL, thinningSeed = NULL)
+  state <- list(...)
+  for (name in names(state)) {
+    r[[name]] <- state[[name]]
+  }
+  rec$r <- r
   shiny::testServer(
     data_server,
     args = list(r = r, parent_session = shiny::MockShinySession$new(),
@@ -800,4 +805,21 @@ test_that("Trees with single-child nodes are tidied when loaded", {
   # Usual case: no extra code
   usual <- upload_trees(c("((a,b),(c,d));", "((a,c),(b,d));"))
   expect_false(any(grepl("RemoveSingles", usual$code)))
+})
+
+test_that("Search results aren't added to trees loaded from a file", {
+  # If bestSearchScore is retained, a search that equals it keeps loaded trees
+  out <- upload_trees(c("((a,b),(c,d));", "(a,b,c,d);"),
+                      bestSearchScore = 12, searchTotalHits = 3L,
+                      searchTotalReps = 5L)
+  shiny::isolate({
+    expect_length(out$r$allTrees, 2)
+    expect_null(out$r$bestSearchScore)
+    expect_equal(out$r$searchTotalHits, 0L)
+    expect_equal(out$r$searchTotalReps, 0L)
+  })
+
+  # A file that can't be read leaves the search results as they were
+  out <- upload_trees("Not a tree", bestSearchScore = 12)
+  expect_equal(shiny::isolate(out$r$bestSearchScore), 12)
 })
