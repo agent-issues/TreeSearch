@@ -156,6 +156,18 @@ ReadNewick <- function(filepath) {
 # Advice if a spreadsheet does not have the expected layout
 checkStart <- "Check the sheet, and the first character row and column."
 
+# Remove all types of space from around the text in each cell of a spreadsheet.
+# readxl::read_excel() leaves non-breaking spaces, which would otherwise be
+# treated as a character state. Cells that contain only spaces are blank (NA).
+# Keep the code logged by UpdateData() in step with this function.
+TrimSheet <- function(sheet) {
+  sheet[] <- lapply(sheet, function(cells) {
+    cells <- trimws(cells, whitespace = "[\\h\\v]")
+    replace(cells, cells %in% "", NA)
+  })
+  sheet
+}
+
 # Coding matrix from a spreadsheet, as read by readxl::read_excel() with
 # `col_types = "text"`: taxon names are in column `nameCol`, with characters in
 # the columns to its right.
@@ -568,6 +580,9 @@ data_server <- function(id, r, parent_session, callbacks, log_fns) {
             if (ncol(tibble) <= firstCol) {
               stop("no characters found. ", checkStart)
             }
+            trimmed <- TrimSheet(tibble)
+            spaces <- !identical(trimmed, tibble)
+            tibble <- trimmed
             chars <- colnames(tibble)[-seq_len(firstCol)]
             taxNames <- gsub(" ", "_", trimws(tibble[[firstCol]]))
             ShowFirst <- function(x) {
@@ -606,6 +621,13 @@ data_server <- function(id, r, parent_session, callbacks, log_fns) {
               "  .name_repair = \"minimal\",",
               "  col_types = \"text\"",
               ")",
+              if (spaces) c(
+                "# Remove non-breaking spaces from around the text in each cell",
+                "excelSheet[] <- lapply(excelSheet, function(cells) {",
+                "  cells <- trimws(cells, whitespace = \"[\\\\h\\\\v]\")",
+                "  replace(cells, cells %in% \"\", NA)",
+                "})"
+              ),
               if (blankRows) c(
                 "# Ignore blank rows",
                 paste0("excelSheet <- excelSheet[!is.na(excelSheet[[",
