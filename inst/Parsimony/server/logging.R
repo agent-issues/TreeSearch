@@ -100,14 +100,43 @@
     ))
   }
   
+  # Are leaf labels unchanged by writing them to, and reading from, a NEXUS file?
+  # 'ape' drops quotation marks, for example.
+  LabelsStorable <- function(labels) {
+    nexFile <- tempfile(fileext = ".nex")
+    on.exit(unlink(nexFile))
+    asRead <- tryCatch({
+      write.nexus(StarTree(labels), file = nexFile)
+      suppressWarnings(read.nexus(nexFile))[["tip.label"]]
+    }, error = function(e) NULL)
+    identical(asRead, labels)
+  }
+
   # read.nexus() numbers leaves in the order in which they occur in the first
   # tree. If the app's trees are numbered otherwise, as are those from TNT files
   # and searches, then plots will differ in the rotation of nodes, unless they
   # are sorted; plots that mark an excluded tip never are.
   # Returns code that restores the numbering, or NULL if there is no need.
+  # The code also restores any labels that StashTrees() replaced.
   RenumberCode <- function() {
     first <- r$allTrees[[1]]
     labels <- first[["tip.label"]]
+    if (!LabelsStorable(labels)) {
+      return(c(
+        "# Restore names that contain characters not supported in tree files",
+        paste0("leaves <- ",
+               if (HaveData() && identical(names(r$dataset), labels)) {
+                 "names(dataset)"
+               } else {
+                 EnC(labels)
+               }),
+        "trees <- RenumberTips(trees, paste0(\"t\", seq_along(leaves)))",
+        "trees[] <- lapply(trees, function(tree) {",
+        "  tree$tip.label <- leaves",
+        "  tree",
+        "})"
+      ))
+    }
     first[["tip.label"]] <- seq_along(labels)
     asRead <- read.tree(text = write.tree(first))[["tip.label"]]
     if (!identical(as.integer(asRead), seq_along(labels))) {
@@ -205,7 +234,8 @@
     if (returns > 0) {
       WriteFn(rep("", returns), cmdLogFile)
     }
-    for (exp in exps) {
+    # Text after a line break, perhaps in a taxon name, would be run as code
+    for (exp in gsub("[\r\n]+", " ", exps)) {
       WriteFn(paste("#", exp), cmdLogFile)
     }
   }
@@ -259,6 +289,13 @@
   StashTrees <- function(trees) {
     key <- paste0("treeFiles")
     r[[key]] <- r[[key]] + 1
+    if (length(trees) && !LabelsStorable(trees[[1]][["tip.label"]])) {
+      # RenumberCode() restores the original labels
+      trees[] <- lapply(trees, function(tree) {
+        tree[["tip.label"]] <- paste0("t", seq_along(tree[["tip.label"]]))
+        tree
+      })
+    }
     write.nexus(trees, file = paste0(tempdir(), "/", LastFile("tree")))
   }
   

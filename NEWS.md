@@ -296,6 +296,10 @@
   that includes them.  Data and tree files from an untrusted source could
   thus run code when used.
 
+- R scripts exported from `EasyTrees()` run if taxon names contain quotation
+  marks, backslashes or other punctuation.  Text in a name can no longer run as
+  code in an exported script.
+
 - `EasyTrees()` retains taxon names when loading data from an Excel
   spreadsheet, instead of naming taxa after the column header (`Taxon1`,
   `Taxon2`, ...); the R script that it logs now does the same.
