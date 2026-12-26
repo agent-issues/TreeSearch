@@ -58,10 +58,11 @@ SPRWarning <- function (parent, child, error) {
 #' Perform one \acronym{SPR} rearrangement on a tree
 #' 
 #' Equivalent to `kSPR()` in the \pkg{phangorn} package, but faster.
-#' Note that rearrangements that only change the position of the root WILL be returned by 
-#' \code{SPR}.  If the position of the root is irrelevant (as in Fitch parsimony, for example)
-#' then this function will occasionally return a functionally equivalent topology.  
-#' \code{RootIrrelevantSPR} will search tree space more efficiently in these cases.
+#' `SPR()` and `SPRSwap()` may move the root; occasionally, this is the only
+#' change that they make, giving a tree that is equivalent if the position of the
+#' root is irrelevant (as in Fitch parsimony, for example).
+#' Use `RootedSPR()` or `RootedSPRSwap()` to retain the position of the root.
+#' To list all distinct unrooted trees one move away, use `SPRMoves()`.
 #' Branch lengths are not (yet) supported.
 #'
 #' All nodes in a tree must be bifurcating; [TreeTools::MakeTreeBinary] may help.
@@ -94,24 +95,11 @@ SPR <- function(tree, edgeToBreak = NULL, mergeEdge = NULL) {
   }
   edge <- tree[["edge"]]
   parent <- edge[, 1]
-  StopUnlessBifurcating(parent)
-  if (!is.null(edgeToBreak) && edgeToBreak == -1) {
-    child <- edge[, 2]
-    nEdge <- length(parent)
-    stop("Negative edgeToBreak not yet supported; please request on GitHub")
-    notDuplicateRoot <- .NonDuplicateRoot(parent, child, nEdge)
-    # Return:
-    unique(unlist(lapply(which(notDuplicateRoot), AllSPR,
-      parent = parent, child = child, nEdge = nEdge, 
-      notDuplicateRoot = notDuplicateRoot),
-      recursive = FALSE))
-  } else {
-    newEdge <- SPRSwap(parent, edge[, 2], edgeToBreak = edgeToBreak,
-                       mergeEdge = mergeEdge)
-    tree[["edge"]] <- cbind(newEdge[[1]], newEdge[[2]])
-    # Return:
-    tree
-  }
+  newEdge <- SPRSwap(parent, edge[, 2], edgeToBreak = edgeToBreak,
+                     mergeEdge = mergeEdge)
+  tree[["edge"]] <- cbind(newEdge[[1]], newEdge[[2]])
+  # Return:
+  tree
 }
 
 #' @rdname SPR
@@ -182,6 +170,8 @@ SPRMoves.matrix <- function (tree, edgeToBreak = integer(0)) {
 SPRSwap <- function (parent, child, nEdge = length(parent), nNode = nEdge / 2L,
                      edgeToBreak = NULL, mergeEdge = NULL) {
   
+  StopUnlessBifurcating(parent)
+  .CheckEdgeToBreak(edgeToBreak, "SPRMoves")
   if (nEdge < 5) {
     return(list(parent, child))
   }
@@ -212,14 +202,14 @@ SPRSwap <- function (parent, child, nEdge = length(parent), nNode = nEdge / 2L,
   breakingRootEdge <- !any(brokenEdgeParent)
   
   if (!is.null(mergeEdge)) { # Quick sanity checks
-    if (mergeEdge > nEdge) {
+    if (length(mergeEdge) != 1 || is.na(mergeEdge) || mergeEdge < 1) {
+      return(SPRWarning(
+        parent, child, 
+        paste0("mergeEdge value ", paste(mergeEdge, collapse = "|"),
+               " invalid; must be NULL or the index of a single edge\n")
+      ))
+    } else if (mergeEdge > nEdge) {
       return(SPRWarning(parent, child, "mergeEdge value > number of edges"))
-    } else if (length(mergeEdge) !=  1) {
-        return(SPRWarning(
-          parent, child, 
-          paste0("mergeEdge value ", paste(mergeEdge, collapse="|"),
-                 " invalid; must be NULL or a vector of length 1\n")
-        ))
     } else if (nearBrokenEdge[mergeEdge]) {
       return(SPRWarning(parent, child,
                         "Selected mergeEdge will not change tree topology."))
@@ -299,70 +289,6 @@ cSPR <- function (tree, whichMove = NULL) {
 }
 
 
-#' All SPR trees
-#'
-#' @inheritParams TBR
-#' @param nEdge integer specifying the number of edges of a tree of class \code{\link[ape]{phylo}}, i.e. \code{dim(tree$edge)[1]}
-#' @param notDuplicateRoot logical vector of length `nEdge`, specifying for each
-#' edge whether it is the second edge leading to the root (in which case
-#' its breaking will be equivalent to breaking the other root edge... 
-#' except insofar as it moves the position of the root.)
-#' 
-#' @return `AllSPR()` returns a list of edge matrices for all trees one SPR 
-#' rearrangement from the starting tree
-#'
-#' @author Martin R. Smith
-#' 
-AllSPR <- function (parent, child, nEdge, notDuplicateRoot, edgeToBreak) {
-
-  brokenEdge <- seq_along(parent) == edgeToBreak
-  brokenEdge.parentNode <- parent[edgeToBreak]
-  brokenEdge.childNode  <-  child[edgeToBreak]
-    
-  edgesCutAdrift <- DescendantEdges(edge = edgeToBreak, parent = parent,
-                                    child = child, nEdge = nEdge)
-  edgesOnAdriftSegment <- edgesCutAdrift | brokenEdge
-  
-  brokenEdgeParent <- child == brokenEdge.parentNode
-  brokenEdgeSister <- parent == brokenEdge.parentNode & !brokenEdge
-  brokenEdgeDaughters <- parent == brokenEdge.childNode
-  nearBrokenEdge <- brokenEdge | brokenEdgeSister | brokenEdgeParent |
-    brokenEdgeDaughters
-  if (breakingRootEdge <- !any(brokenEdgeParent)) { 
-    # Edge to break is the Root Node.
-    brokenRootDaughters <- parent == child[brokenEdgeSister]
-    nearBrokenEdge <- nearBrokenEdge | brokenRootDaughters
-  }
-  
-  mergeEdges <- which(!nearBrokenEdge & !edgesOnAdriftSegment & 
-                        notDuplicateRoot)
-  nCandidates <- length(mergeEdges)
-  
-  if (breakingRootEdge) {
-    newEdges <- lapply(mergeEdges, function (mergeEdge) {
-      newParent <- parent
-      newChild <- child
-      newParent[brokenRootDaughters] <- brokenEdge.parentNode
-      newChild [brokenEdgeSister] <- child[mergeEdge]
-      newParent[brokenEdge | brokenEdgeSister] <- child[brokenEdgeSister]
-      newChild[mergeEdge] <- child[brokenEdgeSister]
-      # Return:
-      RenumberTree(newParent, newChild)
-    }) # lapply faster than vapply
-  } else {
-    newEdges <- lapply(mergeEdges, function (mergeEdge) {
-      newParent <- parent
-      newParent[brokenEdgeSister] <- parent[brokenEdgeParent]
-      newParent[brokenEdgeParent] <- newParent[mergeEdge]
-      newParent[mergeEdge] <- brokenEdge.parentNode
-      # Return:
-      RenumberTree(newParent, child)
-    }) # lapply faster than vapply
-  }
-  # Return:
-  lapply(newEdges, function (newEdge) {tree[["edge"]] <- newEdge; tree})
-}
-
 #' Rooted SPR 
 #' @describeIn SPR Perform \acronym{SPR} rearrangement, retaining position of root
 #' @importFrom TreeTools Preorder
@@ -384,19 +310,13 @@ RootedSPR <- function(tree, edgeToBreak = NULL, mergeEdge = NULL) {
 RootedSPRSwap <- function (parent, child, nEdge = length(parent), nNode = nEdge / 2L,
                      edgeToBreak=NULL, mergeEdge=NULL) {
   
+  StopUnlessBifurcating(parent)
+  .CheckEdgeToBreak(edgeToBreak)
   if (nEdge < 5) return (SPRWarning(parent, child, "Too few tips to rearrange."))
   
   rootNode <- parent[1]
   rootEdges <- parent == rootNode
   breakable <- !logical(nEdge) & !rootEdges
-  
-  
-  if (!is.null(edgeToBreak) && edgeToBreak == -1) {
-    notDuplicateRoot <- .NonDuplicateRoot(parent, child, nEdge)
-    return(unique(unlist(lapply(which(breakable), AllSPR,
-      parent=parent, child=child, nEdge=nEdge, notDuplicateRoot=notDuplicateRoot),
-      recursive=FALSE)))
-  }
   
   rightSide <- DescendantEdges(edge = 1, parent, child, nEdge = nEdge)
   leftSide  <- !rightSide
@@ -438,14 +358,14 @@ RootedSPRSwap <- function (parent, child, nEdge = length(parent), nNode = nEdge 
     # Pick an edge at random
     edgeToBreak <- SampleOne(which(breakable))
   } else {
-    if (!breakable[edgeToBreak]) {
-      return(SPRWarning(
-        parent, child,
-        paste("Nowhere to regraft if pruning on edge", edgeToBreak)))
-    } else if (edgeToBreak > nEdge) {
+    if (edgeToBreak > nEdge) {
       return(SPRWarning(parent, child, "edgeToBreak > nEdge"))
     } else if (edgeToBreak < 1) {
       return(SPRWarning(parent, child, "edgeToBreak < 1"))
+    } else if (!breakable[[edgeToBreak]]) {
+      return(SPRWarning(
+        parent, child,
+        paste("Nowhere to regraft if pruning on edge", edgeToBreak)))
     }
   }
   brokenEdge <- seq_along(parent) == edgeToBreak
@@ -465,14 +385,14 @@ RootedSPRSwap <- function (parent, child, nEdge = length(parent), nNode = nEdge 
     brokenEdgeDaughters
     
   if (!is.null(mergeEdge)) { # Quick sanity checks
-    if (mergeEdge > nEdge) {
+    if (length(mergeEdge) != 1 || is.na(mergeEdge) || mergeEdge < 1) {
+      return(SPRWarning(
+        parent, child, 
+        paste0("mergeEdge value ", paste(mergeEdge, collapse = "|"),
+               " invalid; must be NULL or the index of a single edge\n")
+      ))
+    } else if (mergeEdge > nEdge) {
       return(SPRWarning(parent, child, "mergeEdge value > number of edges"))
-    } else if (length(mergeEdge) !=  1) {
-        return(SPRWarning(
-          parent, child, 
-          paste0("mergeEdge value ", paste(mergeEdge, collapse="|"),
-                 " invalid; must be NULL or a vector of length 1\n")
-        ))
     } else if (nearBrokenEdge[[mergeEdge]]) {
       return(SPRWarning(parent, child,
                         "Selected mergeEdge will not change tree topology."))

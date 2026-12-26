@@ -228,6 +228,66 @@ test_that("SPR is special case of TBR", {
   expect_equal(SPR(tree11, 13, 16), TBR(tree11, 13, c(16, 12)))
 })
 
+test_that("SPR and TBR functions check their input (#125, #144, #156)", {
+  parent <- tree8[["edge"]][, 1]
+  child <- tree8[["edge"]][, 2]
+  Unchanged <- function(expr, warning) {
+    expect_warning(result <- expr, warning)
+    expect_equal(result[1:2], list(parent, child))
+  }
+  
+  expect_error(SPR(tree8, edgeToBreak = -1), "use `SPRMoves\\(\\)`")
+  expect_error(TBR(tree8, edgeToBreak = -1), "use `TBRMoves\\(\\)`")
+  expect_error(RootedSPR(tree8, edgeToBreak = -1), "not supported")
+  expect_error(RootedTBR(tree8, edgeToBreak = -1), "not supported")
+  expect_error(TBR(Postorder(tree8), edgeToBreak = -1), "not supported")
+  
+  for (Swap in list(SPRSwap, RootedSPRSwap, TBRSwap, RootedTBRSwap)) {
+    expect_error(Swap(parent, child, edgeToBreak = 3:4), "single edge")
+    expect_error(Swap(parent, child, edgeToBreak = NA), "single edge")
+    Unchanged(Swap(parent, child, edgeToBreak = 99), "edgeToBreak > nEdge")
+    Unchanged(Swap(parent, child, edgeToBreak = 0), "edgeToBreak < 1")
+  }
+  for (Swap in list(SPRSwap, RootedSPRSwap)) {
+    Unchanged(Swap(parent, child, edgeToBreak = 3, mergeEdge = 8:9), "invalid")
+    Unchanged(Swap(parent, child, edgeToBreak = 3, mergeEdge = 0), "invalid")
+    Unchanged(Swap(parent, child, edgeToBreak = 3, mergeEdge = NA), "invalid")
+    Unchanged(Swap(parent, child, edgeToBreak = 3, mergeEdge = 99),
+              "number of edges")
+  }
+  for (Swap in list(TBRSwap, RootedTBRSwap)) {
+    Unchanged(Swap(parent, child, edgeToBreak = 3, mergeEdges = 0), "indices")
+    Unchanged(Swap(parent, child, edgeToBreak = 3, mergeEdges = NA), "indices")
+    Unchanged(Swap(parent, child, edgeToBreak = 3, mergeEdges = 99),
+              "number of edges")
+  }
+})
+
+test_that("SPR and TBR functions refuse trees that aren't bifurcating (#144)", {
+  trifurcatingRoot <- Preorder(UnrootTree(tree8))
+  polytomy <- Preorder(CollapseNode(tree8, 11))
+  for (tree in list(trifurcatingRoot, polytomy)) {
+    for (Rearrange in list(SPR, RootedSPR, TBR, RootedTBR)) {
+      expect_error(Rearrange(tree), "bifurcating")
+    }
+    for (Swap in list(SPRSwap, RootedSPRSwap, TBRSwap, RootedTBRSwap)) {
+      expect_error(Swap(tree[["edge"]][, 1], tree[["edge"]][, 2],
+                        edgeToBreak = 1), "bifurcating")
+    }
+  }
+})
+
+test_that("TBR() handles four-leaf trees", {
+  tree <- Preorder(PectinateTree(4))
+  internal <- which(tree[["edge"]][, 1] == 6 & tree[["edge"]][, 2] > 4)
+  # Breaking the internal edge allows no rearrangement...
+  expect_warning(result <- TBR(tree, internal), "No rearrangement possible")
+  expect_equal(result, tree)
+  # ... so it is never chosen at random
+  set.seed(1)
+  expect_silent(replicate(40, TBR(tree)))
+})
+
 #' @template MRS
 CheckTreeSanity <- function (tree) {
   nTip <- length(tree[["tip.label"]])

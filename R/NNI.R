@@ -1,13 +1,18 @@
 #' Nearest neighbour interchange (NNI)
 #' 
-#' `NNI()`performs a single iteration of the nearest-neighbour interchange
+#' `NNI()` performs a single iteration of the nearest-neighbour interchange
 #' algorithm; `RootedNNI()` retains the position of the root.
 #' These functions are based on equivalents in the \pkg{phangorn} package.
 #' `cNNI()` is an equivalent function coded in C, that runs much faster.
 #' 
 #' Branch lengths are not supported.
 #' 
-#' 
+#' `NNI()` and `NNISwap()` treat trees as unrooted: the two edges that meet at
+#' the root represent a single edge, and every rearrangement produces a
+#' different unrooted topology.
+#' A rearrangement next to the root may also move the root.
+#' `RootedNNI()` and `RootedNNISwap()` do not rearrange the edges that meet at
+#' the root, so trees retain the same two groups on either side of the root.
 #' 
 #' All nodes in a tree must be bifurcating; [ape::collapse.singles()] and
 #' [ape::multi2di()] may help.
@@ -19,13 +24,16 @@
 #' @param edgeToBreak In (`Rooted`/`Double`)`NNI()`, an optional integer
 #' specifying the index of an edge to rearrange, generated randomly if not
 #' specified.
-#' If \code{-1}, a complete list of all trees one step from the input tree
-#' will be returned.
+#' This must be an internal edge.
+#' If the root has a leaf as a child, specifying its other edge in `NNI()` will
+#' only move the root; this edge is never selected at random.
+#' If \code{-1}, `NNI()` and `RootedNNI()` return a complete list of all trees one
+#' step from the input tree.
 #' In `cNNI()`, an integer from zero to `nEdge(tree) - nTip(tree) - 2`,
 #' specifying which internal edge to break; negative values are not supported.
 #' 
-#' @return Returns a tree with class \code{phylo} (if \code{returnAll = FALSE}) or 
-#'         a set of trees, with class \code{multiPhylo} (if \code{returnAll = TRUE}).
+#' @return `NNI()` and `RootedNNI()` return a tree of class \code{phylo} or, if
+#' `edgeToBreak = -1`, a set of trees of class \code{multiPhylo}.
 #'
 #' @references \insertCite{Felsenstein2004}{TreeSearch}
 #' \insertAllCited{}
@@ -59,27 +67,64 @@
 #' @family tree rearrangement functions
 #' @export
 NNI <- function (tree, edgeToBreak = NULL) {
+  .TreeNNI(tree, edgeToBreak, NNISwap, .NNIEdges)
+}
+
+.TreeNNI <- function(tree, edgeToBreak, Swap, Breakable) {
   edge <- tree[["edge"]]
   parent <- edge[, 1]
-  StopUnlessBifurcating(parent)
-  if (!is.null(edgeToBreak) && edgeToBreak == -1) {
-    child <- edge[, 2]
-    nTips <- (length(parent) / 2L) + 1L
-    samplable <- child > nTips
-    # newEdges <- vapply(which(samplable), DoubleNNI, parent=parent, child=child, list(matrix(0L, nEdge, 2), matrix(0L, nEdge, 2)))
-    newEdges <- unlist(lapply(which(samplable), DoubleNNI,
-                              parent = parent, child = child), recursive = FALSE) # Quicker than vapply, surprisingly
-    newTrees <- structure(lapply(newEdges, function (edges) {tree[["edge"]] <- edges; tree}), # Quicker than vapply, surprisingly
-                          class = "multiPhylo")
+  child <- edge[, 2]
+  if (identical(as.numeric(edgeToBreak), -1)) {
+    StopUnlessBifurcating(parent)
+    breakable <- which(Breakable(parent, child, length(parent) / 2L + 2L))
+    newEdges <- unlist(lapply(breakable, DoubleNNI,
+                              parent = parent, child = child),
+                       recursive = FALSE)
     # Return:
-    newTrees
+    structure(lapply(newEdges, function(edges) {
+      tree[["edge"]] <- edges
+      tree
+    }), class = "multiPhylo")
   } else {
-    newEdge <- NNISwap(parent, edge[, 2], edgeToBreak = edgeToBreak)
+    newEdge <- Swap(parent, child, edgeToBreak = edgeToBreak)
     tree[["edge"]] <- cbind(newEdge[[1]], newEdge[[2]])
     
     # Return:
     tree
   }
+}
+
+# Which edges can be broken by NNI?
+# The edges from the root to its two children correspond to a single edge of the
+# unrooted tree, which is internal only if neither child is a leaf.
+.NNIEdges <- function(parent, child, rootNode) {
+  breakable <- .RootedNNIEdges(parent, child, rootNode)
+  rootEdges <- which(parent == rootNode)
+  if (all(child[rootEdges] > rootNode)) {
+    breakable[[rootEdges[[1]]]] <- TRUE
+  }
+  breakable
+}
+
+.RootedNNIEdges <- function(parent, child, rootNode) {
+  parent != rootNode & child > rootNode
+}
+
+# Edges whose `child` entries are exchanged when performing NNI on `edgeToBreak`:
+# exchange the first with either of the others.
+.NNIEnds <- function(parent, child, edgeToBreak) {
+  sister <- which(parent == parent[[edgeToBreak]])
+  sister <- sister[sister != edgeToBreak]
+  if (!any(child == parent[[edgeToBreak]])) {
+    # The root lies within the broken edge, whose other end is thus the sister
+    # node.  Exchanging the sister node itself would only move the root; if it is
+    # a leaf, then there is no alternative.
+    beyondRoot <- which(parent == child[[sister]])
+    if (length(beyondRoot)) {
+      sister <- beyondRoot[[1]]
+    }
+  }
+  c(sister, which(parent == child[[edgeToBreak]]))
 }
 
 
@@ -114,28 +159,48 @@ cNNI <- function (tree, edgeToBreak = NULL, whichSwitch = NULL) {
 #' @export
 NNISwap <- function (parent, child, nTips = (length(parent) / 2L) + 1L,
                      edgeToBreak = NULL) {
-  rootNode  <- nTips + 1L
-  samplable <- child > nTips
-  if (!any(samplable)) stop("Not enough edges to allow NNI rearrangement")
-  
-  if (is.null(edgeToBreak)) { 
-    edgeToBreak <- SampleOne(which(samplable))
-  } else if (!samplable[edgeToBreak]) {
-    stop("edgeToBreak must be an internal edge")
+  StopUnlessBifurcating(parent)
+  if (is.null(edgeToBreak) && nTips < 4) {
+    # As with TBRSwap() and SPRSwap(), there is no other tree to return
+    return(list(parent, child))
   }
+  if (is.null(edgeToBreak)) {
+    edgeToBreak <- SampleOne(which(.NNIEdges(parent, child, nTips + 1L)))
+  } else {
+    .CheckNNIEdge(edgeToBreak, length(parent), "NNI")
+    if (child[[edgeToBreak]] <= nTips) {
+      stop("edgeToBreak must be an internal edge")
+    }
+  }
+  .DoNNI(parent, child, edgeToBreak, moveRoot = TRUE)
+}
 
-  if (is.na(edgeToBreak)) stop("Cannot find a valid rearrangement")
-  
-  end1   <- parent[edgeToBreak]
-  end2   <- child[edgeToBreak]
-  ind1   <- which(parent == end1)
-  ind1   <- ind1[ind1 != edgeToBreak][1]
-  ind2   <- which(parent == end2)[sample.int(2L, 1L, useHash = FALSE)]
+.CheckNNIEdge <- function(edgeToBreak, nEdge, enumerator) {
+  .CheckEdgeToBreak(edgeToBreak, enumerator)
+  if (edgeToBreak < 1 || edgeToBreak > nEdge) {
+    stop("`edgeToBreak` must be between 1 and ", nEdge, ", the number of edges",
+         call. = FALSE)
+  }
+}
 
-  newInd <- c(ind2, ind1)
-  oldInd <- c(ind1, ind2)
-  childSwap <- child[newInd]
-  child[oldInd] <- childSwap
+.DoNNI <- function(parent, child, edgeToBreak, moveRoot = FALSE) {
+  ends <- .NNIEnds(parent, child, edgeToBreak)
+  if (moveRoot) {
+    # The parent node of the broken edge has two neighbours besides its child:
+    # its other child, and its own parent.  Where the root lies on the edge to
+    # its parent, exchanging what lies beyond the root produces the same unrooted
+    # trees as exchanging the other child, but with a different root.
+    # Choose between these at random, so that a search can move the root.
+    above <- which(child == parent[[edgeToBreak]])
+    if (length(above)) {
+      aunt <- which(parent == parent[[above]])
+      if (!any(child == parent[[above]]) && sample.int(2L, 1L) == 2L) {
+        ends[[1]] <- aunt[aunt != above]
+      }
+    }
+  }
+  swap <- ends[c(1L, 1L + sample.int(2L, 1L, useHash = FALSE))]
+  child[swap] <- child[rev(swap)]
   RenumberEdges(parent, child)
 }
 
@@ -152,58 +217,20 @@ NNISwap <- function (parent, child, nTips = (length(parent) / 2L) + 1L,
 #' @author Martin R. Smith
 #' 
 DoubleNNI <- function (parent, child, edgeToBreak) {
-  end1   <- parent[edgeToBreak]
-  end2   <- child[edgeToBreak]
-  ind1   <- which(parent == end1)
-  ind1   <- ind1[ind1 != edgeToBreak][1]
-  ind2.3 <- which(parent == end2)
-  ind2   <- ind2.3[1]
-  ind3   <- ind2.3[2]
-
-  newInd <- c(ind2, ind1)
-  oldInd <- c(ind1, ind2)
-  child2 <- child
-  childSwap <- child[newInd]
-  child2[oldInd] <- childSwap
-  
-  newInd <- c(ind3, ind1)
-  oldInd <- c(ind1, ind3)
-  childSwap <- child[newInd]
-  child[oldInd] <- childSwap
-  
-  nEdge <- length(parent)
-  
+  ends <- .NNIEnds(parent, child, edgeToBreak)
   # Return:
-  list(RenumberTree(parent, child), RenumberTree(parent, child2))
+  lapply(ends[3:2], function(end2) {
+    swap <- c(ends[[1]], end2)
+    child[swap] <- child[rev(swap)]
+    RenumberTree(parent, child)
+  })
 }
 
 #' Rooted NNI 
 #' @describeIn NNI Perform \acronym{NNI} rearrangement, retaining position of root
 #' @export
 RootedNNI <- function (tree, edgeToBreak = NULL) {
-  edge <- tree[["edge"]]
-  if (!is.null(edgeToBreak) && edgeToBreak == -1) {
-    parent <- edge[, 1]
-    child  <- edge[, 2]
-    nTips <- (length(parent) / 2L) + 1L
-    rootNode <- nTips + 1L
-    samplable <- parent != rootNode & child > nTips
-    # Quicker than vapply, surprisingly:
-    newEdges <- unlist(lapply(which(samplable), DoubleNNI, 
-                              parent = parent, child = child), 
-                       recursive = FALSE)
-    # Quicker than vapply, surprisingly:
-    newTrees <- lapply(newEdges, function (edges) `[[<-`, tree, "edge", edge)
-    
-    # Return:
-    newTrees
-  } else {
-    newEdge <- RootedNNISwap(edge[, 1], edge[, 2], edgeToBreak = edgeToBreak)
-    tree[["edge"]] <- cbind(newEdge[[1]], newEdge[[2]])
-    
-    # Return:
-    tree
-  }
+  .TreeNNI(tree, edgeToBreak, RootedNNISwap, .RootedNNIEdges)
 }
 
 #' @describeIn NNI faster version that takes and returns parent and child parameters
@@ -211,28 +238,18 @@ RootedNNI <- function (tree, edgeToBreak = NULL) {
 #' @export
 RootedNNISwap <- function (parent, child, nTips = (length(parent) / 2L) + 1L,
                            edgeToBreak = NULL) {
-  rootNode <- nTips + 1L
-  
-  samplable <- parent != rootNode & child > nTips
-
-  if (is.null(edgeToBreak)) { 
-    edgeToBreak <- SampleOne(which(samplable))
-  } else if (!samplable[edgeToBreak]) {
-    stop("edgeToBreak cannot include a tip or the root node")
+  StopUnlessBifurcating(parent)
+  breakable <- .RootedNNIEdges(parent, child, nTips + 1L)
+  if (is.null(edgeToBreak)) {
+    if (!any(breakable)) {
+      stop("No NNI rearrangement possible with this root position")
+    }
+    edgeToBreak <- SampleOne(which(breakable))
+  } else {
+    .CheckNNIEdge(edgeToBreak, length(parent), "RootedNNI")
+    if (!breakable[[edgeToBreak]]) {
+      stop("edgeToBreak cannot include a tip or the root node")
+    }
   }
-  
-  if (is.na(edgeToBreak)) stop("Cannot find a valid rearrangement")
-  
-  end1   <- parent[edgeToBreak]
-  end2   <- child[edgeToBreak]
-  ind1   <- which(parent == end1)
-  ind1   <- ind1[ind1 != edgeToBreak][1]
-  ind2   <- which(parent == end2)[sample.int(2L, 1L, useHash=FALSE)]
-  
-  newInd <- c(ind2, ind1)
-  oldInd <- c(ind1, ind2)
-  
-  child_swap <- child[newInd]
-  child[oldInd] <- child_swap
-  RenumberEdges(parent, child)
+  .DoNNI(parent, child, edgeToBreak)
 }

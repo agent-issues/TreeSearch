@@ -18,7 +18,7 @@
 #'   \item `RandomMorphyTree()` -> [`RandomPostorderTree()`]
 #' }
 #'
-#' @param phy,char,morphyObj,tree,parent,child,edgeList,nTip,gap,weight,inPostorder,nTaxa,\dots
+#' @param phy,char,morphyObj,tree,parent,child,edgeList,nTip,gap,weight,inPostorder,nTaxa,TreeScorer,\dots
 #'  Passed to the replacement function.
 #' @return The value of the corresponding replacement function.
 #' @name TreeSearch-deprecated
@@ -85,9 +85,10 @@ MorphyTreeLength <- function(tree, morphyObj) {
 
 #' @rdname TreeSearch-deprecated
 #' @export
-MorphyBootstrap <- function(edgeList, morphyObj, ...) {
+MorphyBootstrap <- function(edgeList, morphyObj, ...,
+                            TreeScorer = EdgeListScore) {
   .Deprecated("BootstrapTree")
-  BootstrapTree(edgeList, morphyObj, ...)
+  BootstrapTree(edgeList, morphyObj, ..., TreeScorer = TreeScorer)
 }
 
 #' @rdname TreeSearch-deprecated

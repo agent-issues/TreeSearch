@@ -21,6 +21,47 @@
   characters share a tag.  Its help no longer states that nested hierarchies are
   detected from character names.
 
+- `TreeSearch()` now uses `TBRSwap()` by default.  The former default,
+  `RootedTBRSwap()`, could only find trees that contain the groups on either side
+  of the root of the starting tree, so often missed the best tree.
+  Set `EdgeSwapper = RootedTBRSwap` to restore the previous behaviour.
+
+- `Ratchet()` now sends `TreeScorer` to the `Bootstrapper`, so that both phases
+  of the search use the same optimality criterion.  Previously, `BootstrapTree()`
+  always used the default `EdgeListScore()`.
+  A custom `Bootstrapper` receives `TreeScorer` only if it has an argument of
+  that name, or if `...` is its only argument.
+
+- `Ratchet(returnAll = TRUE)` now includes the starting tree if it is optimal, and
+  no longer fails with "No trees!?" if the search finds nothing as good.
+  With the default `TreeScorer`, it and `MultiRatchet()` report trees that differ
+  only in the position of the root once, instead of counting each as a separate
+  tree.
+
+- `TreeSearch(stopAtScore = )` no longer fails if the starting tree already meets
+  the target score.
+
+- `TreeSearch()`, `Ratchet()` and `Jackknife()` now remove edge lengths and node
+  labels, as documented.  Those of the starting tree were attached to the wrong
+  edges and nodes of the result.
+
+- `NNI()` and `NNISwap()` no longer return the starting topology when choosing
+  an edge at random (previously, a third of rearrangements of an eight-leaf
+  balanced tree did so), and can reach every
+  tree one NNI move away.  `NNI(edgeToBreak = -1)` returns each of these trees
+  once.  Results of `Ratchet()`, which uses `NNISwap()` by default, will differ
+  for a given random seed.
+
+- `RootedNNI(edgeToBreak = -1)` now works.  `SPR()`, `RootedSPR()`, `TBR()` and
+  `RootedTBR()` do not support this option, and now say so clearly; use
+  `SPRMoves()` or `TBRMoves()` to list all trees one move away.
+
+- NNI, SPR and TBR functions, including `NNISwap()` and its relatives, give clear
+  messages when asked to break or merge an edge that does not exist, and an error
+  if a tree is not bifurcating.
+
+- `TBR()` no longer fails at random when given a tree with four leaves.
+
 - `TreeLength(inapplicable = "xform")` no longer depends on the order of a tree's
   tip labels when the tree lacks some of the taxa in `dataset`.  Trees are now
   always rooted on the first taxon of `dataset` that they contain.

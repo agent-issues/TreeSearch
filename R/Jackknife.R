@@ -86,9 +86,7 @@ Jackknife <- function(tree, dataset,
   }, edgeList)
 
   jackTrees <- structure(apply(jackEdges, 2, function(edgeList) {
-    ret <- tree
-    ret[["edge"]] <- cbind(edgeList[[1]], edgeList[[2]])
-    ret
+    .SetEdgeList(tree, edgeList)
   }), class = "multiPhylo")
 }
 

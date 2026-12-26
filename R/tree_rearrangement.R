@@ -19,6 +19,7 @@
 ##     will be discarded;
 ## @param returnSingle returns all trees if `FALSE` or a randomly selected tree if `TRUE`.
 #' @param iter iteration number of calling function, for reporting to user only.
+#' @param \dots further arguments to pass to `TreeScorer()`.
 #'
 #' @template MRS
 #'
@@ -104,5 +105,28 @@ RearrangeEdges <- function (parent, child, dataset, TreeScorer = EdgeListScore,
 #' @keywords internal
 #' @export
 StopUnlessBifurcating <- function (parent) {
-  if (!all(table(parent) == 2L)) stop ("Tree must be bifurcating; try collapse.singles or multi2di.")
+  # Called for every rearrangement, so use tabulate(), as table() is slow
+  nChildren <- tabulate(parent)
+  if (!all(nChildren == 2L | nChildren == 0L)) {
+    stop("Tree must be bifurcating; try collapse.singles or multi2di.")
+  }
+}
+
+# Check the format of the `edgeToBreak` argument of a rearrangement function.
+# `enumerator` names a function that lists all rearrangements, if one exists.
+.CheckEdgeToBreak <- function(edgeToBreak, enumerator = NULL) {
+  if (is.null(edgeToBreak)) {
+    return(invisible())
+  }
+  if (!is.numeric(edgeToBreak) || length(edgeToBreak) != 1L ||
+      is.na(edgeToBreak)) {
+    stop("`edgeToBreak` must be NULL, or the index of a single edge",
+         call. = FALSE)
+  }
+  if (edgeToBreak == -1) {
+    stop("`edgeToBreak = -1` is not supported by this function",
+         if (!is.null(enumerator)) {
+           paste0("; to list all trees one move away, use `", enumerator, "()`")
+         }, call. = FALSE)
+  }
 }
