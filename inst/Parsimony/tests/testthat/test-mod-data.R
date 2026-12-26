@@ -311,7 +311,8 @@ test_that("PrethinIndex() and WideSampleCode() agree", {
 # Upload a tree file through input$treeFile, recording notifications and
 # logged code.  Large tree sets froze EasyTrees() for minutes with no message:
 # WideSample() built a 10 000 x 10 000 distance matrix (2026-11 report).
-upload_trees <- function(trees, maxTrees, wideSample = NULL) {
+# `trees` may be a character vector: the lines of a tree file.
+upload_trees <- function(trees, maxTrees = 512L, wideSample = NULL) {
   modEnv <- environment(data_server)
   oldMax <- get("fastSampleAbove", modEnv)
   oldNotification <- get("Notification", modEnv)
@@ -337,7 +338,11 @@ upload_trees <- function(trees, maxTrees, wideSample = NULL) {
 
   treeFile <- tempfile(fileext = ".nex")
   on.exit(unlink(treeFile), add = TRUE)
-  ape::write.nexus(trees, file = treeFile)
+  if (is.character(trees)) {
+    writeLines(trees, treeFile)
+  } else {
+    ape::write.nexus(trees, file = treeFile)
+  }
 
   r <- make_data_state(readTreeFile = NULL, thinningSeed = NULL)
   shiny::testServer(
@@ -728,4 +733,71 @@ test_that("Data loaded through the tree box are logged and exported", {
   plotEnv <- list2env(list(dataFile = out$file))
   eval(parse(text = out$code), plotEnv)
   expect_equal(plotEnv$dataset, out$dataset)
+})
+
+test_that("RemoveSingles() retains the relationships and distances of leaves", {
+  Check <- function(text, expected) {
+    tree <- ape::read.tree(text = text)
+    tidy <- RemoveSingles(tree)
+    expect_false(HasSingles(list(tidy)))
+    expect_true(all.equal(tidy, ape::read.tree(text = expected)))
+    expect_equal(ape::write.tree(tidy), expected)
+    # Edges are still in order
+    expect_equal(Preorder(tidy)$edge, tidy$edge)
+    expect_equal(tidy$Nnode, length(unique(tidy$edge[, 1])))
+    if (!is.null(tree$edge.length)) {
+      tips <- tree$tip.label
+      expect_equal(ape::cophenetic.phylo(tidy)[tips, tips],
+                   ape::cophenetic.phylo(tree)[tips, tips])
+    }
+  }
+  # Redundant outer brackets
+  Check("(((a,b),(c,d)));", "((a,b),(c,d));")
+  Check("((((a,b),c,d)));", "((a,b),c,d);")
+  Check("(((a:1,b:2):3,(c:4,d:5):6):7);", "((a:1,b:2):3,(c:4,d:5):6);")
+  # Within a tree; above a leaf; and all at once
+  Check("((((a,b))),(c,((d))));", "((a,b),(c,d));")
+  Check("((a:1,b:2):3,(((c:4):5,d:6):7):8);", "((a:1,b:2):3,(c:9,d:6):15);")
+  Check("((((a:1):1,b:2):3,((c:4,d:5):6):1):2);",
+        "((a:2,b:2):3,(c:4,d:5):7);")
+  # Nothing to remove
+  Check("((a,b),(c,d));", "((a,b),(c,d));")
+  # A single leaf
+  expect_equal(RemoveSingles(ape::read.tree(text = "((a));"))$tip.label, "a")
+})
+
+test_that("Trees with single-child nodes are tidied when loaded", {
+  newick <- c("(((a,b),(c,(d,e))));", "(((a,b),(c,(d,e))));",
+              "((a,b),(d,(c,e)));")
+  nexus <- c("#NEXUS", "BEGIN TREES;", "TRANSLATE", "1 a,", "2 b,", "3 c,",
+             "4 d,", "5 e;", "TREE one = [&R] (((1,2),(3,(4,5))));",
+             "TREE two = [&R] (((1,2),(3,(4,5))));",
+             "TREE three = [&R] ((1,2),(4,(3,5)));", "END;")
+  for (input in list(newick, nexus, newick[[1]])) {
+    out <- upload_trees(input)
+    nTree <- if (length(input) == 1) 1 else 3
+    expect_length(out$allTrees, nTree)
+    expect_false(any(HasSingles(out$allTrees)))
+    # Without tidying, this crashes R if TreeTools <= 2.5.0
+    expect_equal(NSplits(Consensus(out$allTrees)), if (nTree == 1) 2 else 1)
+    expect_false("error" %in% vapply(out$notes, `[[`, "", "type"))
+
+    # The logged code does the same
+    logEnv <- new.env(parent = globalenv())
+    treeFile <- tempfile()
+    writeLines(input, treeFile)
+    code <- sub("^treeFile <- .*$", "", out$code)
+    logEnv$treeFile <- treeFile
+    eval(parse(text = code), logEnv)
+    expect_false(any(HasSingles(logEnv$allTrees)))
+    expect_length(logEnv$allTrees, nTree)
+    for (i in seq_len(nTree)) {
+      expect_true(all.equal(logEnv$allTrees[[i]], out$allTrees[[i]]))
+    }
+    unlink(treeFile)
+  }
+
+  # Usual case: no extra code
+  usual <- upload_trees(c("((a,b),(c,d));", "((a,c),(b,d));"))
+  expect_false(any(grepl("RemoveSingles", usual$code)))
 })

@@ -351,7 +351,11 @@
 
 - `EasyTrees()` maps characters when some trees are not fully resolved, using the
   trees that are.  If none can be used, it says so, instead of requesting a
-  different dataset.  Trees with single-child nodes can also be used.
+  different dataset.
+
+- `EasyTrees()` removes nodes with a single child from trees when loading them.
+  A file of trees with a redundant outer bracket, such as `(((a, b), (c, d)));`,
+  could crash R, ending every open session.
 
 - `EasyTrees()` retains taxon names when loading data from an Excel
   spreadsheet, instead of naming taxa after the column header (`Taxon1`,

@@ -129,12 +129,6 @@ IsResolved <- function(trees) {
   }, logical(1), USE.NAMES = FALSE)
 }
 
-# Do trees contain nodes with a single child, as those from TNT files may?
-HasSingles <- function(trees) {
-  vapply(trees, function(tr) any(tabulate(tr[["edge"]][, 1]) == 1L),
-         logical(1), USE.NAMES = FALSE)
-}
-
 # ---------------------------------------------------------------------------
 # Server
 # ---------------------------------------------------------------------------
@@ -565,39 +559,17 @@ consensus_server <- function(id, r,
     # Reconstructing states at a polytomy would require an arbitrary resolution.
     mappable <- reactive(IsResolved(r$trees))
 
-    # The mappable trees, without any single-child nodes
-    MappedTrees <- reactive({
-      trees <- r$trees[mappable()]
-      if (any(HasSingles(trees))) {
-        trees <- structure(lapply(trees, function(tr) {
-          ape::collapse.singles(Preorder(tr))
-        }), class = "multiPhylo")
-      }
-      trees
-    })
+    MappedTrees <- reactive(r$trees[mappable()])
 
     # Log code to create `mappedTrees`, if necessary.
     # Returns the name of the variable that contains the mapped trees.
     LogMappedTrees <- function() {
-      singles <- any(HasSingles(r$trees[mappable()]))
-      if (all(mappable()) && !singles) {
+      if (all(mappable())) {
         return("trees")
       }
       LogCommentP("Characters can only be mapped onto fully resolved trees")
-      LogCodeP(if (all(mappable())) {
-        "mappedTrees <- trees"
-      } else {
-        c("resolved <- vapply(trees, NSplits, 1) == NTip(trees) - 3",
-          "mappedTrees <- trees[resolved]")
-      })
-      if (singles) {
-        LogCommentP("Remove nodes with a single child", 0)
-        LogCodeP(
-          "mappedTrees[] <- lapply(mappedTrees, function(tr) {",
-          "  ape::collapse.singles(Preorder(tr))",
-          "})"
-        )
-      }
+      LogCodeP("resolved <- vapply(trees, NSplits, 1) == NTip(trees) - 3",
+               "mappedTrees <- trees[resolved]")
       "mappedTrees"
     }
 
