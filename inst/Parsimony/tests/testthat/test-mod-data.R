@@ -312,7 +312,8 @@ test_that("PrethinIndex() and WideSampleCode() agree", {
 # logged code.  Large tree sets froze EasyTrees() for minutes with no message:
 # WideSample() built a 10 000 x 10 000 distance matrix (2026-11 report).
 # `trees` may be a character vector: the lines of a tree file.
-upload_trees <- function(trees, maxTrees = 512L, wideSample = NULL, ...) {
+upload_trees <- function(trees, maxTrees = 512L, wideSample = NULL,
+                         callbacks = stub_callbacks, ...) {
   modEnv <- environment(data_server)
   oldMax <- get("fastSampleAbove", modEnv)
   oldNotification <- get("Notification", modEnv)
@@ -353,7 +354,7 @@ upload_trees <- function(trees, maxTrees = 512L, wideSample = NULL, ...) {
   shiny::testServer(
     data_server,
     args = list(r = r, parent_session = shiny::MockShinySession$new(),
-                callbacks = stub_callbacks, log_fns = log_fns),
+                callbacks = callbacks, log_fns = log_fns),
     {
       session$setInputs(nTree = 48L)
       session$setInputs(treeFile = data.frame(name = "trees.nex",
@@ -822,15 +823,24 @@ test_that("Trees with single-child nodes are tidied when loaded", {
 })
 
 test_that("Search results aren't added to trees loaded from a file", {
+  shown <- integer(0)
+  RecordHits <- function() {
+    shown <<- c(shown, get("r", parent.frame())$searchTotalHits)
+  }
   # If bestSearchScore is retained, a search that equals it keeps loaded trees
   out <- upload_trees(c("((a,b),(c,d));", "(a,b,c,d);"),
                       bestSearchScore = 12, searchTotalHits = 3L,
-                      searchTotalReps = 5L)
+                      searchTotalReps = 5L, searchCount = 2L,
+                      callbacks = replace(stub_callbacks, "DisplayTreeScores",
+                                          list(RecordHits)))
+  # The counts are displayed after they are reset
+  expect_equal(shown[length(shown)], 0L)
   shiny::isolate({
     expect_length(out$r$allTrees, 2)
     expect_null(out$r$bestSearchScore)
     expect_equal(out$r$searchTotalHits, 0L)
     expect_equal(out$r$searchTotalReps, 0L)
+    expect_equal(out$r$searchCount, 0L)
   })
 
   # A file that can't be read leaves the search results as they were

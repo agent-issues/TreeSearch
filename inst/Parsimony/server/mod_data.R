@@ -953,6 +953,8 @@ data_server <- function(id, r, parent_session, callbacks, log_fns) {
           r$searchLastImprovedRep <- NULL
           r$searchConsensusStable <- FALSE
           r$searchTimedOut <- FALSE
+          r$searchCount <- 0L
+          DisplayTreeScores() # Last drawn before the counts were reset
 
           removeModal()
           Notification(paste("Loaded", length(r$allTrees), "trees",

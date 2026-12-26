@@ -373,6 +373,7 @@
 - After trees are loaded from a file, the next search in `EasyTrees()` replaces
   them.  Previously, they could be added to the results of the search if it
   matched the best score of an earlier search.
+  The app no longer shows the results of earlier searches beside loaded trees.
 
 - Labels that contain braces are now shown literally in messages.
 
