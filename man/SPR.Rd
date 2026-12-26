@@ -81,7 +81,7 @@ change that they make, giving a tree that is equivalent if the position of the
 root is irrelevant (as in Fitch parsimony, for example).
 Use \code{RootedSPR()} or \code{RootedSPRSwap()} to retain the position of the root.
 To list all distinct unrooted trees one move away, use \code{SPRMoves()}.
-Branch lengths are not (yet) supported.
+Branch lengths and node labels are not supported, and will be removed.
 
 All nodes in a tree must be bifurcating; \link[TreeTools:MakeTreeBinary]{TreeTools::MakeTreeBinary} may help.
 }

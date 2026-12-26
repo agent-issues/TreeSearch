@@ -41,6 +41,10 @@
 - `TreeSearch(stopAtScore = )` no longer fails if the starting tree already meets
   the target score.
 
+- `TreeSearch()`, `Ratchet()` and `Jackknife()` now return correctly numbered trees
+  if a custom `EdgeSwapper` returns edges in a different order.  Other functions
+  could misread these trees, or crash R.
+
 - `TreeSearch()`, `Ratchet()` and `Jackknife()` now remove edge lengths and node
   labels, as documented.  Those of the starting tree were attached to the wrong
   edges and nodes of the result.
@@ -61,6 +65,12 @@
   if a tree is not bifurcating.
 
 - `TBR()` no longer fails at random when given a tree with four leaves.
+
+- NNI, SPR and TBR functions, including `cNNI()` and `cSPR()`, now report the order
+  of edges in the trees that they return correctly.  Trees derived from a tree
+  labelled as in postorder could be misread by other functions, with splits lost.
+  These functions, `SPRMoves()` and `TBRMoves()` also remove edge lengths and node
+  labels, which were attached to the wrong edges and nodes.
 
 - `TreeLength(inapplicable = "xform")` no longer depends on the order of a tree's
   tip labels when the tree lacks some of the taxa in `dataset`.  Trees are now

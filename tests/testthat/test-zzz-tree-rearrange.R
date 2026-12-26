@@ -288,6 +288,53 @@ test_that("TBR() handles four-leaf trees", {
   expect_silent(replicate(40, TBR(tree)))
 })
 
+test_that("Rearranged trees have valid edges, and nothing out of date", {
+  # Split memberships, read directly from the edges, whatever their order
+  Clades <- function(tree) {
+    edge <- tree[["edge"]]
+    Leaves <- function(node) {
+      if (node <= NTip(tree)) node else {
+        unlist(lapply(edge[edge[, 1] == node, 2], Leaves))
+      }
+    }
+    lapply(unique(edge[, 1]), function(node) sort(Leaves(node)))
+  }
+  CheckEdges <- function(tree) {
+    expect_equal(attr(tree, "order"), "preorder")
+    edge <- tree[["edge"]]
+    expect_equal(edge, unname(RenumberTree(edge[, 1], edge[, 2])))
+    expect_null(tree[["edge.length"]])
+    expect_null(tree[["node.label"]])
+    expect_null(tree[["root.edge"]])
+    # The tree must be read identically without its attributes
+    bare <- structure(tree[c("edge", "Nnode", "tip.label")], class = "phylo")
+    expect_equal(NSplits(tree), 6)
+    expect_true(all(as.Splits(tree) %in% as.Splits(bare)))
+    expect_setequal(Clades(tree), Clades(Preorder(bare)))
+  }
+  
+  tree <- RootTree(BalancedTree(9), 1) # cNNI() and cSPR() need a root on a leaf
+  tree[["edge.length"]] <- as.numeric(seq_len(16))
+  tree[["node.label"]] <- paste0("n", 1:8)
+  tree[["root.edge"]] <- 1
+  unlabelled <- Postorder(tree)
+  attr(unlabelled, "order") <- NULL
+  
+  set.seed(1)
+  for (start in list(Preorder(tree), Postorder(tree), unlabelled)) {
+    for (Rearrange in list(NNI, RootedNNI, SPR, RootedSPR, TBR, RootedTBR,
+                           cNNI)) {
+      for (i in 1:5) CheckEdges(Rearrange(start))
+    }
+    for (List in list(function(x) NNI(x, -1), function(x) RootedNNI(x, -1),
+                      SPRMoves, TBRMoves)) {
+      moves <- List(start)
+      for (move in moves[seq_len(min(5, length(moves)))]) CheckEdges(move)
+    }
+  }
+  for (i in 1:20) CheckEdges(cSPR(Preorder(tree)))
+})
+
 #' @template MRS
 CheckTreeSanity <- function (tree) {
   nTip <- length(tree[["tip.label"]])
