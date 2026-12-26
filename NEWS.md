@@ -361,6 +361,8 @@
   them.  Previously, they could be added to the results of the search if it
   matched the best score of an earlier search.
 
+- Labels that contain braces are now shown literally in messages.
+
 - `EasyTrees()` retains taxon names when loading data from an Excel
   spreadsheet, instead of naming taxa after the column header (`Taxon1`,
   `Taxon2`, ...); the R script that it logs now does the same.

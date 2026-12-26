@@ -1404,3 +1404,31 @@ test_that("Starting tree is built from prepared profiles", {
     })
   }
 })
+
+test_that("Labels that contain braces are shown literally", {
+  label <- "{pi}"
+  notes <- character(0)
+  modEnv <- environment(search_server)
+  oldNotification <- get("Notification", modEnv)
+  on.exit(assign("Notification", oldNotification, envir = modEnv))
+  assign("Notification", function(ui, ...) notes <<- c(notes, ui),
+         envir = modEnv)
+
+  r <- make_search_state()
+  r$dataset <- search_data
+  r$trees <- c(TreeTools::BalancedTree(names(search_data)))
+  shiny::testServer(
+    search_server,
+    args = list(r = r, AnyTrees = reactive(TRUE), HaveData = reactive(TRUE),
+                UpdateAllTrees = function(x) NULL, log_fns = stub_log_fns),
+    {
+      session$setInputs(implied.weights = "off")
+      env <- environment(ScoreTrees)
+      assign("ScoreTrees", function(...) stop("No codings for ", label),
+             envir = env)
+      r$trees <- c(TreeTools::PectinateTree(names(search_data)))
+      expect_message(expect_null(scores()), label, fixed = TRUE)
+      expect_match(notes, label, fixed = TRUE, all = FALSE)
+    }
+  )
+})

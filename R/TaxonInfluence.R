@@ -161,7 +161,7 @@ TaxonInfluence <- function(
     
     result <- if (useCache && file.exists(leafFile)) {
       if (verbosity > 1) {
-        cli_alert_info(paste("Seeking cache: ", leafFile))
+        cli_alert_info("Seeking cache:  {leafFile}")
       }
       tryCatch(c(read.nexus(leafFile)),
                error = function(e) NULL)
@@ -171,7 +171,8 @@ TaxonInfluence <- function(
     
     if (is.null(result)) {
       if (verbosity > 0) {
-        cli_h1(paste("Taxon influence search:", leaf))
+        # Pass `leaf` as a value: cli interprets {braces} in its message text
+        cli_h1("Taxon influence search: {leaf}")
       }
       result <- unique(MaximizeParsimony(
         dataset = .KeepTaxa(dataset, setdiff(names(dataset), leaf),

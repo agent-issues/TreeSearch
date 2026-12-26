@@ -570,12 +570,15 @@ data_server <- function(id, r, parent_session, callbacks, log_fns) {
             }
             chars <- colnames(tibble)[-seq_len(firstCol)]
             taxNames <- gsub(" ", "_", trimws(tibble[[firstCol]]))
+            ShowFirst <- function(x) {
+              htmltools::htmlEscape(paste(head(x, 3), collapse = ", "))
+            }
             output$readxl_taxa <- renderUI(HTML(paste(
               "<em>Taxon names</em>:",
-              paste(head(taxNames[!is.na(taxNames)], 3), collapse = ", "), "...\n")))
+              ShowFirst(taxNames[!is.na(taxNames)]), "...\n")))
             output$readxl_chars <- renderUI(HTML(paste(
               "<em>Character names</em>:",
-              paste(head(chars, 3), collapse = ", "), "...")))
+              ShowFirst(chars), "...")))
             r$chars <- chars
 
             codings <- SheetToMatrix(tibble, firstCol)
