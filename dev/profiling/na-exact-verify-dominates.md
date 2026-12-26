@@ -7,8 +7,9 @@
 > programming; the proof is in the header.  Alone it prunes little on matrices
 > with much inapplicable data, but its slack sits in a few patterns (56 of 418 on
 > `mbank_X30754`), so those are scored exactly and the rest bounded.  One default
-> replicate of `mbank_X30754` (180 taxa) fell from about 9 minutes to 63 s; the
-> sweep is no longer most of the time there.  The timings below predate this.
+> replicate of `mbank_X30754` (180 taxa) fell from 979 s to 85 s (seed 1) and from
+> 1167 s to 120 s (seed 2), with identical trees; the sweep is no longer most of
+> the time there.  The timings below predate this.
 
 **Question (2026-07-28).** The same matrix costs 74–151× more per ratchet re-opt cycle
 with inapplicables kept than recoded `-`→`?`, on **identical pattern and character
