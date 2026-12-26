@@ -379,6 +379,10 @@
   app says that the search results have been discarded.  Previously, the results
   silently replaced the trees, and the session log did not reproduce them.
 
+- When a TNT tree file refers to taxa by number, `EasyTrees()` takes their names
+  from the tree file itself or the loaded dataset, and says if a dataset is
+  needed.
+
 - Labels that contain braces are now shown literally in messages.
 
 - R scripts exported from `EasyTrees()` run if taxon names contain quotation
