@@ -17,19 +17,31 @@
     stop("`tree` must contain every taxon in `dataset`.\n  Missing in `tree`: ",
          paste0(absent, collapse = ", "))
   }
-  tree <- RenumberTips(tree, dataLabels)
-  # These describe the edges and nodes of the starting tree, so would be wrong
-  # once `tree[["edge"]]` is replaced
-  tree[c("edge.length", "node.label", "root.edge")] <- NULL
   # Return:
+  .TopologyOnly(RenumberTips(tree, dataLabels))
+}
+
+# Remove elements of `tree` that describe its edges and nodes, which will be
+# wrong once `tree[["edge"]]` is replaced.
+.TopologyOnly <- function(tree) {
+  tree[c("edge.length", "node.label", "root.edge")] <- NULL
   tree
 }
 
-# Replace the edges of `tree` with an `edgeList`, as numbered by RenumberEdges().
+# Replace the edges of `tree` with a matrix `edge`, in any order.
+.SetEdges <- function(tree, edge) {
+  tree <- .TopologyOnly(tree)
+  tree[["edge"]] <- edge
+  # Preorder() does nothing if it finds this attribute, which describes the edges
+  # that have just been replaced
+  attr(tree, "order") <- NULL
+  Preorder(tree)
+}
+
+# As .SetEdges(), with edges as a list of `parent` and `child` vectors.
+# A custom `EdgeSwapper` may return edges in any order.
 .SetEdgeList <- function(tree, edgeList) {
-  tree[["edge"]] <- cbind(edgeList[[1]], edgeList[[2]])
-  attr(tree, "order") <- "preorder"
-  tree
+  .SetEdges(tree, cbind(edgeList[[1]], edgeList[[2]]))
 }
 
 # Shared deprecation notice for the `InitializeData`/`CleanUpData` hooks.
@@ -84,6 +96,8 @@ EdgeListSearch <- function (edgeList, dataset,
     edgeList[3:4] <- c(bestScore, 0L)
     return(edgeList)
   }
+  # Swappers may require preorder, which the last swapper may not have retained
+  edgeList[1:2] <- RenumberEdges(edgeList[[1]], edgeList[[2]])
   hits <- 0L
   unimprovedSince <- 0L
 
@@ -233,7 +247,7 @@ EdgeListSearch <- function (edgeList, dataset,
 #' }
 #' @template MRS
 #' @family custom search functions
-#' @importFrom TreeTools RenumberTips
+#' @importFrom TreeTools Preorder RenumberEdges RenumberTips
 #' @export
 TreeSearch <- function (tree, dataset,
                         InitializeData = NULL,

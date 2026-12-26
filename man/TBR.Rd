@@ -74,7 +74,7 @@ to the rearranged \code{parent} and \code{child} parameters.
 \code{TBR} performs a single random \acronym{TBR} iteration.
 }
 \details{
-Branch lengths are not (yet) supported.
+Branch lengths and node labels are not supported, and will be removed.
 
 All nodes in a tree must be bifurcating; \link[TreeTools:MakeTreeBinary]{TreeTools::MakeTreeBinary} may help.
 }

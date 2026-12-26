@@ -585,6 +585,17 @@ test_that("Emptied and cleared boxes are heeded", {
       session$elapse(200)
       expect_false(is.na(r$keepNTips))
 
+      # Never drop (almost) any: all are kept
+      for (i in 7:10) {
+        session$setInputs(neverDrop = tips[seq_len(i)])
+        session$elapse(200)
+        r$keepNTips <- nNonRogues()
+        expect_gte(length(KeptTips()), i)
+        if (i > 7) {
+          expect_setequal(KeptTips(), tips)
+        }
+      }
+
       # Never drop: emptying the box restores the original selection
       session$setInputs(neverDrop = NULL)
       session$elapse(200)

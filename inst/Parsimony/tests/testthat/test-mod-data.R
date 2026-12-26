@@ -106,6 +106,7 @@ make_data_state <- function(...) {
     excelFiles  = 0,
     searchTotalHits = 0L,
     searchTotalReps = 0L,
+    treeLoads   = 0L,
     searchWithout = character(0),
     visibleConfigs = character(0),
     outgroup    = NULL,
@@ -312,7 +313,8 @@ test_that("PrethinIndex() and WideSampleCode() agree", {
 # logged code.  Large tree sets froze EasyTrees() for minutes with no message:
 # WideSample() built a 10 000 x 10 000 distance matrix (2026-11 report).
 # `trees` may be a character vector: the lines of a tree file.
-upload_trees <- function(trees, maxTrees = 512L, wideSample = NULL, ...) {
+upload_trees <- function(trees, maxTrees = 512L, wideSample = NULL,
+                         callbacks = stub_callbacks, ...) {
   modEnv <- environment(data_server)
   oldMax <- get("fastSampleAbove", modEnv)
   oldNotification <- get("Notification", modEnv)
@@ -353,7 +355,7 @@ upload_trees <- function(trees, maxTrees = 512L, wideSample = NULL, ...) {
   shiny::testServer(
     data_server,
     args = list(r = r, parent_session = shiny::MockShinySession$new(),
-                callbacks = stub_callbacks, log_fns = log_fns),
+                callbacks = callbacks, log_fns = log_fns),
     {
       session$setInputs(nTree = 48L)
       session$setInputs(treeFile = data.frame(name = "trees.nex",
@@ -822,15 +824,25 @@ test_that("Trees with single-child nodes are tidied when loaded", {
 })
 
 test_that("Search results aren't added to trees loaded from a file", {
+  shown <- integer(0)
+  RecordHits <- function() {
+    shown <<- c(shown, get("r", parent.frame())$searchTotalHits)
+  }
   # If bestSearchScore is retained, a search that equals it keeps loaded trees
   out <- upload_trees(c("((a,b),(c,d));", "(a,b,c,d);"),
                       bestSearchScore = 12, searchTotalHits = 3L,
-                      searchTotalReps = 5L)
+                      searchTotalReps = 5L, searchCount = 2L,
+                      callbacks = replace(stub_callbacks, "DisplayTreeScores",
+                                          list(RecordHits)))
+  # The counts are displayed after they are reset
+  expect_equal(shown[length(shown)], 0L)
   shiny::isolate({
     expect_length(out$r$allTrees, 2)
     expect_null(out$r$bestSearchScore)
     expect_equal(out$r$searchTotalHits, 0L)
     expect_equal(out$r$searchTotalReps, 0L)
+    expect_equal(out$r$searchCount, 0L)
+    expect_equal(out$r$treeLoads, 1L)
   })
 
   # A file that can't be read leaves the search results as they were
@@ -846,4 +858,85 @@ test_that("Redundant brackets do not affect whether trees count as resolved", {
   consEnv <- new.env(parent = globalenv())
   sys.source("../../server/mod_consensus.R", consEnv)
   expect_equal(consEnv$IsResolved(loaded$allTrees), c(TRUE, FALSE))
+})
+
+test_that("Trees with fewer than three leaves are refused", {
+  nexus <- c("#NEXUS", "BEGIN TREES;", "TREE a = [&R] (a,b);",
+             "TREE b = [&R] (a,b);", "END;")
+  for (input in list(c("(a,b);", "(a,b);"), "((a,b));", nexus,
+                     c("(a,b,c);", "(a,b);"))) {
+    out <- upload_trees(input)
+    expect_null(out$allTrees)
+    expect_match(vapply(out$notes, `[[`, "", "text"), "three or more leaves")
+    expect_length(out$code, 0)
+  }
+  expect_length(upload_trees(c("(a,b,c);", "((a,b),c);"))$allTrees, 2)
+})
+
+test_that("Leaf names from tree files are marked as UTF-8", {
+  skip_if_not(l10n_info()$`UTF-8`)
+  taxa <- c("caf\u00e9", "Zo\u00eb", "\u00fcber", "plain")
+  input <- c("((caf\u00e9,Zo\u00eb),(\u00fcber,plain));",
+             "((caf\u00e9,plain),(\u00fcber,Zo\u00eb));")
+  out <- upload_trees(input)
+  expect_length(out$allTrees, 2)
+  for (tree in out$allTrees) {
+    expect_equal(as.character(tree$tip.label), taxa)
+    # fmatch() distinguishes encodings; dataset names are marked
+    # paste0(): fmatch() attaches a hash table to its second argument
+    expect_equal(fastmatch::fmatch(tree$tip.label, paste0(taxa)), 1:4)
+  }
+  expect_match(out$code, "enc2utf8", all = FALSE)
+  logEnv <- new.env(parent = globalenv())
+  logEnv$treeFile <- tempfile()
+  on.exit(unlink(logEnv$treeFile))
+  writeLines(input, logEnv$treeFile)
+  eval(parse(text = sub("^treeFile <- .*$", "", out$code)), logEnv)
+  expect_equal(Encoding(logEnv$allTrees[[2]]$tip.label),
+               Encoding(out$allTrees[[2]]$tip.label)[
+                 match(logEnv$allTrees[[2]]$tip.label, taxa)])
+})
+
+test_that("Trees from TNT files are matched to taxa", {
+  matrixFile <- tempfile(fileext = ".tnt")
+  on.exit(unlink(matrixFile))
+  writeLines(c("xread", "3 4", "one 001", "two 011", "three 110", "four 100",
+               ";", "proc-;"), matrixFile)
+  Tread <- function(comment = "tree(s) from TNT") {
+    c(paste0("tread '", comment, "'"), "(0 (1 (2 3 )))*", "(0 (2 (1 3 )));",
+      "proc-;")
+  }
+  dataset <- MatrixToPhyDat(matrix(
+    c(0, 0, 1, 1), 4, dimnames = list(c("w", "x", "y", "z"), NULL)))
+  linked <- Tread(paste("tree(s) from TNT, for data in", matrixFile))
+  Texts <- function(out) vapply(out$notes, `[[`, "", "text")
+
+  # Names come from the dataset, whether or not the file names its source
+  for (input in list(linked, Tread())) {
+    out <- upload_trees(input, dataset = dataset)
+    expect_length(out$allTrees, 2)
+    expect_setequal(out$allTrees[[1]]$tip.label, names(dataset))
+    expect_match(out$readTreeFile, "TipLabels(dataset)", fixed = TRUE)
+    expect_match(Texts(out), "Inferring tip labels", all = FALSE)
+
+    # Dataset needed
+    out <- upload_trees(input)
+    expect_null(out$allTrees)
+    expect_match(Texts(out), "first load the corresponding dataset")
+  }
+
+  # Names in the same file take precedence
+  out <- upload_trees(c(readLines(matrixFile)[1:7], linked), dataset = dataset)
+  expect_setequal(out$allTrees[[1]]$tip.label, c("one", "two", "three", "four"))
+  expect_equal(out$readTreeFile, "ReadTntTree(treeFile)")
+
+  # Named leaves
+  out <- upload_trees(c("tread", "(a (b (c d )))*", "(a (c (b d )));", "proc-;"),
+                      dataset = dataset)
+  expect_setequal(out$allTrees[[1]]$tip.label, letters[1:4])
+  expect_equal(out$readTreeFile, "ReadTntTree(treeFile)")
+
+  # Neither
+  expect_equal(Texts(upload_trees("Not a tree")),
+               "Trees not in a recognized format")
 })

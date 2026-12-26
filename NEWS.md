@@ -41,6 +41,10 @@
 - `TreeSearch(stopAtScore = )` no longer fails if the starting tree already meets
   the target score.
 
+- `TreeSearch()`, `Ratchet()` and `Jackknife()` now return correctly numbered trees
+  if a custom `EdgeSwapper` returns edges in a different order.  Other functions
+  could misread these trees, or crash R.
+
 - `TreeSearch()`, `Ratchet()` and `Jackknife()` now remove edge lengths and node
   labels, as documented.  Those of the starting tree were attached to the wrong
   edges and nodes of the result.
@@ -66,6 +70,11 @@
   implied weights, particularly with many taxa.  Checking whether any neighbouring
   tree is better now rules out most neighbours without scoring them in full.
   Results are unchanged unless `maxSeconds` ends the search.
+- NNI, SPR and TBR functions, including `cNNI()` and `cSPR()`, now report the order
+  of edges in the trees that they return correctly.  Trees derived from a tree
+  labelled as in postorder could be misread by other functions, with splits lost.
+  These functions, `SPRMoves()` and `TBRMoves()` also remove edge lengths and node
+  labels, which were attached to the wrong edges and nodes.
 
 - `TreeLength(inapplicable = "xform")` no longer depends on the order of a tree's
   tip labels when the tree lacks some of the taxa in `dataset`.  Trees are now
@@ -368,9 +377,25 @@
   A file of trees with a redundant outer bracket, such as `(((a, b), (c, d)));`,
   could crash R, ending every open session.
 
+- `EasyTrees()` does not load trees with fewer than three leaves, which could
+  crash R.  "Never drop" can be used with nearly every leaf selected.
+
+- `PlotCharacter()` and `EasyTrees()` recognize names that contain non-English
+  letters as the same in trees and data, even if files declare their encoding
+  differently.
+
 - After trees are loaded from a file, the next search in `EasyTrees()` replaces
   them.  Previously, they could be added to the results of the search if it
   matched the best score of an earlier search.
+  The app no longer shows the results of earlier searches beside loaded trees.
+
+- If trees are loaded into `EasyTrees()` during a search, they are kept, and the
+  app says that the search results have been discarded.  Previously, the results
+  silently replaced the trees, and the session log did not reproduce them.
+
+- When a TNT tree file refers to taxa by number, `EasyTrees()` takes their names
+  from the tree file itself or the loaded dataset, and says if a dataset is
+  needed.
 
 - Labels that contain braces are now shown literally in messages.
 

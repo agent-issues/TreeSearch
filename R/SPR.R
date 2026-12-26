@@ -63,7 +63,7 @@ SPRWarning <- function (parent, child, error) {
 #' root is irrelevant (as in Fitch parsimony, for example).
 #' Use `RootedSPR()` or `RootedSPRSwap()` to retain the position of the root.
 #' To list all distinct unrooted trees one move away, use `SPRMoves()`.
-#' Branch lengths are not (yet) supported.
+#' Branch lengths and node labels are not supported, and will be removed.
 #'
 #' All nodes in a tree must be bifurcating; [TreeTools::MakeTreeBinary] may help.
 #'
@@ -97,9 +97,8 @@ SPR <- function(tree, edgeToBreak = NULL, mergeEdge = NULL) {
   parent <- edge[, 1]
   newEdge <- SPRSwap(parent, edge[, 2], edgeToBreak = edgeToBreak,
                      mergeEdge = mergeEdge)
-  tree[["edge"]] <- cbind(newEdge[[1]], newEdge[[2]])
   # Return:
-  tree
+  .SetEdgeList(tree, newEdge)
 }
 
 #' @rdname SPR
@@ -113,7 +112,7 @@ SPRMoves <- function (tree, edgeToBreak = integer(0)) UseMethod("SPRMoves")
 #' @export
 SPRMoves.phylo <- function (tree, edgeToBreak = integer(0)) {
   .CheckStartTree(tree, NA)
-  tree <- Preorder(RootTree(tree, tree[["tip.label"]][1]))
+  tree <- Preorder(RootTree(.TopologyOnly(tree), tree[["tip.label"]][1]))
   edges <- unique(.all_spr(tree[["edge"]], edgeToBreak))
   structure(lapply(edges, function (edg) {
     tree[["edge"]] <- edg
@@ -282,10 +281,9 @@ SPRSwap <- function (parent, child, nEdge = length(parent), nNode = nEdge / 2L,
 cSPR <- function (tree, whichMove = NULL) {
   edge <- tree[["edge"]]
   if (is.null(whichMove)) whichMove <- sample.int(2147483647L, 1L)
-  tree[["edge"]] <- spr(edge, whichMove)
   
   # Return:
-  tree
+  .SetEdges(tree, spr(edge, whichMove))
 }
 
 
@@ -300,8 +298,7 @@ RootedSPR <- function(tree, edgeToBreak = NULL, mergeEdge = NULL) {
   edge <- tree[["edge"]]
   newEdge <- RootedSPRSwap(edge[, 1], edge[, 2], edgeToBreak = edgeToBreak,
                            mergeEdge = mergeEdge)
-  tree[["edge"]] <- cbind(newEdge[[1]], newEdge[[2]])
-  return (tree)
+  .SetEdgeList(tree, newEdge)
 }
 
 #' @describeIn SPR faster version that takes and returns parent and child parameters

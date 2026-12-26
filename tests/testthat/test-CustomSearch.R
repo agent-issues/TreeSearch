@@ -220,3 +220,43 @@ test_that("TreeSearch() can leave trees that contain the root split (#138)", {
                             maxIter = 1000, maxHits = 1000, verbosity = 0),
                  "score"), 5)
 })
+
+test_that("Searches support swappers that return edges in any order", {
+  data("congreveLamsdellMatrices", package = "TreeSearch")
+  phy <- congreveLamsdellMatrices[[10]]
+  dataset <- PrepareData(phy)
+  set.seed(1)
+  start <- RandomTree(phy, root = TRUE)
+  # Exchange two subtrees, without calling RenumberEdges()
+  Swap <- function(parent, child, ...) {
+    nTip <- length(parent) / 2 + 1
+    e <- SampleOne(which(child > nTip & parent != nTip + 1))
+    a <- which(parent == parent[[e]] & child != child[[e]])
+    b <- which(parent == child[[e]])[[1]]
+    child[c(a, b)] <- child[c(b, a)]
+    shuffle <- sample.int(length(parent))
+    list(parent[shuffle], child[shuffle])
+  }
+  
+  results <- c(
+    list(TreeSearch(start, dataset, EdgeSwapper = Swap, maxIter = 60,
+                    verbosity = 0)),
+    list(Ratchet(start, dataset, swappers = Swap, ratchIter = 2,
+                 searchIter = 30, verbosity = 0)),
+    # The built-in swappers must cope with edges from a custom swapper
+    list(Ratchet(start, dataset, swappers = list(Swap, SPRSwap, Swap, TBRSwap),
+                 ratchIter = 2, searchIter = 30, verbosity = 0)),
+    Ratchet(start, dataset, swappers = Swap, ratchIter = 3, searchIter = 30,
+            suboptimal = 100, returnAll = TRUE, verbosity = 0),
+    Jackknife(start, dataset, EdgeSwapper = Swap, jackIter = 2,
+              searchIter = 30, verbosity = 0)
+  )
+  for (result in results) {
+    expect_equal(attr(result, "order"), "preorder")
+    edge <- result[["edge"]]
+    expect_equal(edge, unname(RenumberTree(edge[, 1], edge[, 2])))
+    if (!is.null(attr(result, "score"))) {
+      expect_equal(TreeLength(result, phy), attr(result, "score"))
+    }
+  }
+})

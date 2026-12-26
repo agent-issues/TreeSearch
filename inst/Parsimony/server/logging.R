@@ -198,6 +198,11 @@
       LogCodeP(c(
         paste0("treeFile <- ", Enquote(TreeFileName(r$treeFiles))),
         "trees <- read.nexus(treeFile, force.multi = TRUE)",
+        # Labels that were not ASCII are read without a declared encoding
+        if (LabelsStorable(TipLabels(r$allTrees[[1]])) &&
+            any(Encoding(TipLabels(r$allTrees[[1]])) == "UTF-8")) {
+          c("trees <- c(trees)", RecodeCode("trees"))
+        },
         RenumberCode(),
         if (!identical(r$trees, r$allTrees)) {
           c(

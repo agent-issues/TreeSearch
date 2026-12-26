@@ -5,7 +5,7 @@
 #' These functions are based on equivalents in the \pkg{phangorn} package.
 #' `cNNI()` is an equivalent function coded in C, that runs much faster.
 #' 
-#' Branch lengths are not supported.
+#' Branch lengths and node labels are not supported, and will be removed.
 #' 
 #' `NNI()` and `NNISwap()` treat trees as unrooted: the two edges that meet at
 #' the root represent a single edge, and every rearrangement produces a
@@ -80,17 +80,17 @@ NNI <- function (tree, edgeToBreak = NULL) {
     newEdges <- unlist(lapply(breakable, DoubleNNI,
                               parent = parent, child = child),
                        recursive = FALSE)
+    tree <- .TopologyOnly(tree)
+    # DoubleNNI() returns edges in preorder
+    attr(tree, "order") <- "preorder"
     # Return:
     structure(lapply(newEdges, function(edges) {
       tree[["edge"]] <- edges
       tree
     }), class = "multiPhylo")
   } else {
-    newEdge <- Swap(parent, child, edgeToBreak = edgeToBreak)
-    tree[["edge"]] <- cbind(newEdge[[1]], newEdge[[2]])
-    
     # Return:
-    tree
+    .SetEdgeList(tree, Swap(parent, child, edgeToBreak = edgeToBreak))
   }
 }
 
@@ -144,10 +144,9 @@ cNNI <- function (tree, edgeToBreak = NULL, whichSwitch = NULL) {
   if (is.null(whichSwitch)) {
     whichSwitch <- sample.int(2L, 1L)
   }
-  tree[["edge"]] <- nni(edge, edgeToBreak, whichSwitch)
   
   # Return:
-  tree
+  .SetEdges(tree, nni(edge, edgeToBreak, whichSwitch))
 }
   
 #' @describeIn NNI faster version that takes and returns parent and child parameters

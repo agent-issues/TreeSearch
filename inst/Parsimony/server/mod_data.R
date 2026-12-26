@@ -153,6 +153,77 @@ ReadNewick <- function(filepath) {
   trees
 }
 
+# Do any names contain non-ASCII characters not marked as UTF-8?
+NeedsRecoding <- function(labels) {
+  any(Encoding(labels) != Encoding(enc2utf8(labels)))
+}
+
+# R code to mark leaf labels as UTF-8, as they are in datasets
+RecodeCode <- function(treesVar) {
+  c(
+    "# Use the same encoding for names of leaves as for taxa in the dataset",
+    paste0(treesVar, "[] <- lapply(", treesVar, ", function(tree) {"),
+    "  tree$tip.label <- enc2utf8(tree$tip.label)",
+    "  tree",
+    "})"
+  )
+}
+
+# Read trees from a TNT file.
+# Trees may refer to leaves by number, in which case names are taken from any
+# matrix in the same file, or otherwise from `dataset`.
+# Returns a list: `trees`, and the `code` that reads them; or NULL on failure.
+ReadTntFile <- function(filepath, dataset) {
+  # Files that TNT names as the source of its data are not used: they are sought
+  # in an empty directory
+  emptyDir <- tempfile("empty-")
+  dir.create(emptyDir)
+  on.exit(unlink(emptyDir, recursive = TRUE))
+  Quietly <- function(expr) {
+    withCallingHandlers(expr, warning = function(w) {
+      if (grepl("incomplete final line", conditionMessage(w),
+                ignore.case = TRUE)) {
+        invokeRestart("muffleWarning")
+      }
+    })
+  }
+  Result <- function(trees, code) {
+    if (is.null(trees)) NULL else list(trees = trees, code = code)
+  }
+  NamesFromData <- function(cond) {
+    if (length(dataset) < 3L) {
+      return(NULL)
+    }
+    tryCatch(
+      Result(suppressWarnings(
+        ReadTntTree(filepath, tipLabels = TipLabels(dataset))
+      ), "ReadTntTree(treeFile, tipLabels = TipLabels(dataset))"),
+      error = function(e) NULL
+    )
+  }
+  # ReadTntTree() may fail if names are needed, but there's no link to a file
+  tryCatch(
+    Result(Quietly(ReadTntTree(filepath, relativePath = emptyDir)),
+           "ReadTntTree(treeFile)"),
+    warning = NamesFromData,
+    error = NamesFromData
+  )
+}
+
+# Is this a file of trees from TNT?
+IsTntTrees <- function(filepath) {
+  any(grepl("^\\s*tread?\\b", suppressWarnings(readLines(filepath)),
+            ignore.case = TRUE, useBytes = TRUE))
+}
+
+# Do all trees have enough leaves to analyse?
+# TreeDist 2.15.0's ConsensusInfo(), called when looking for rogue taxa, ends the
+# R process, and thus every open session, if given trees with two leaves.
+EnoughLeaves <- function(trees) {
+  all(vapply(c(trees), function(tr) length(TipLabels(tr)), 1L) >= 3L)
+}
+tooFewLeaves <- "Trees not loaded: each tree must have three or more leaves"
+
 # Advice if a spreadsheet does not have the expected layout
 checkStart <- "Check the sheet, and the first character row and column."
 
@@ -413,6 +484,14 @@ data_server <- function(id, r, parent_session, callbacks, log_fns) {
       if (length(newTrees) > 1L) {
         newTrees <- RenumberTips(newTrees, newTrees[[1]]$tip.label)
       }
+      # 'fastmatch' distinguishes identical names with different encodings
+      recode <- length(newTrees) && NeedsRecoding(newTrees[[1]]$tip.label)
+      if (recode) {
+        newTrees[] <- lapply(newTrees, function(tree) {
+          tree$tip.label <- enc2utf8(tree$tip.label)
+          tree
+        })
+      }
       singles <- which(HasSingles(newTrees))
       for (i in singles) {
         newTrees[[i]] <- RemoveSingles(newTrees[[i]])
@@ -428,6 +507,9 @@ data_server <- function(id, r, parent_session, callbacks, log_fns) {
       if (!identical(r$allTrees, newTrees)) {
         # c() gives a list of trees even if newTrees is a single tree
         LogCode("allTrees <- c(newTrees)")
+        if (recode) {
+          LogCode(RecodeCode("allTrees"))
+        }
         if (length(singles)) {
           LogComment("Remove nodes with a single child")
           LogCode(c(
@@ -762,9 +844,14 @@ data_server <- function(id, r, parent_session, callbacks, log_fns) {
         # when a NEXUS file has unequal counts of [ and ] comment brackets on
         # a line (upstream ape bug; does not affect parsing correctness).
         dataFileTrees <- suppressWarnings(read.nexus(dataFile))
+        if (!EnoughLeaves(dataFileTrees)) {
+          Notification(tooFewLeaves, type = "error")
+          stop(tooFewLeaves)
+        }
         LogComment("Read trees from dataset file")
         LogCode("newTrees <- read.nexus(dataFile)")
         UpdateAllTrees(dataFileTrees)
+        r$treeLoads <- r$treeLoads + 1L
         CacheInput("tree", dataFile)
         r$readTreeFile <- "read.nexus(treeFile)"
       }, error = function(e) {
@@ -815,36 +902,16 @@ data_server <- function(id, r, parent_session, callbacks, log_fns) {
           stop("Next handler, please")
         }
       },
-      error = function(x) tryCatch(
-        # withCallingHandlers muffles the benign readLines "incomplete final
-        # line" warning from ReadTntTree before it reaches the outer warning
-        # handler (which is for genuine TNT tip-label warnings only).
-        withCallingHandlers(
-          {
-            r$readTreeFile <- "ReadTntTree(treeFile)"
-            ReadTntTree(tmpFile)
-          },
-          warning = function(w) {
-            if (grepl("incomplete final line", conditionMessage(w),
-                      ignore.case = TRUE)) {
-              invokeRestart("muffleWarning")
-            }
+      error = function(x) {
+        tnt <- ReadTntFile(tmpFile, r$dataset)
+        if (!is.null(tnt)) {
+          r$readTreeFile <- tnt$code
+          if (grepl("tipLabels", tnt$code, fixed = TRUE)) {
+            Notification("Inferring tip labels from dataset", type = "warning")
           }
-        ),
-        warning = function(x) tryCatch({
-          Notification(as.character(x), type = "warning")
-          tryLabels <- TipLabels(r$dataset)
-          if (length(tryLabels) > 2) {
-            Notification("Inferring tip labels from dataset",
-                         type = "warning")
-            r$readTreeFile <-
-              "ReadTntTree(treeFile, tipLabels = TipLabels(dataset))"
-            ReadTntTree(tmpFile, tipLabels = tryLabels)
-          } else {
-            NULL
-          }
-        }, error = function(e) NULL),
-        error = function(e) NULL))))
+        }
+        tnt$trees
+      })))
 
       if (is.null(newTrees)) {
         # No trees found: check whether the file is a data file uploaded to
@@ -877,8 +944,16 @@ data_server <- function(id, r, parent_session, callbacks, log_fns) {
             type = "message"
           )
         } else {
-          Notification("Trees not in a recognized format", type = "error")
+          Notification(
+            if (IsTntTrees(tmpFile)) {
+              paste("Could not match trees to taxa. If they refer to taxa by",
+                    "number, first load the corresponding dataset.")
+            } else {
+              "Trees not in a recognized format"
+            }, type = "error")
         }
+      } else if (!EnoughLeaves(newTrees)) {
+        Notification(tooFewLeaves, type = "error")
       } else {
         LogComment("Load tree from file", 2)
         CacheInput("tree", tmpFile)
@@ -902,6 +977,7 @@ data_server <- function(id, r, parent_session, callbacks, log_fns) {
         })
 
         if (loaded) {
+          r$treeLoads <- r$treeLoads + 1L
           # These trees are not search results: old run counts and best score no
           # longer apply, and the next search must replace the trees, not add to
           # them.
@@ -912,6 +988,8 @@ data_server <- function(id, r, parent_session, callbacks, log_fns) {
           r$searchLastImprovedRep <- NULL
           r$searchConsensusStable <- FALSE
           r$searchTimedOut <- FALSE
+          r$searchCount <- 0L
+          DisplayTreeScores() # Last drawn before the counts were reset
 
           removeModal()
           Notification(paste("Loaded", length(r$allTrees), "trees",

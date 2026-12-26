@@ -71,7 +71,7 @@ These functions are based on equivalents in the \pkg{phangorn} package.
 \code{cNNI()} is an equivalent function coded in C, that runs much faster.
 }
 \details{
-Branch lengths are not supported.
+Branch lengths and node labels are not supported, and will be removed.
 
 \code{NNI()} and \code{NNISwap()} treat trees as unrooted: the two edges that meet at
 the root represent a single edge, and every rearrangement produces a

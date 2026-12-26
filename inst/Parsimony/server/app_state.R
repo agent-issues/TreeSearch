@@ -55,6 +55,8 @@ AppState <- function() {
     # -- Search domain --
     searchCount        = 0L,       # integer: how many searches have been run
     searchDataHash     = NULL,     # hash of dataset at search time
+    treeLoads          = 0L,       # integer: how many times trees were loaded from file
+    searchTreeLoads    = 0L,       # integer: value of treeLoads at search time
     searchNotification = NULL,     # Shiny notification ID (for dismissal)
     searchInProgress   = FALSE,    # TRUE while searchTask is running
     searchWithout      = NULL,     # character: taxa excluded from search

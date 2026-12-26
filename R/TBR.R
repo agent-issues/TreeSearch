@@ -21,7 +21,7 @@ TBRWarning <- function (parent, child, error) {
 #'
 #' \code{TBR} performs a single random \acronym{TBR} iteration.
 #'
-#' Branch lengths are not (yet) supported.
+#' Branch lengths and node labels are not supported, and will be removed.
 #' 
 #' All nodes in a tree must be bifurcating; [TreeTools::MakeTreeBinary] may help.
 #' 
@@ -63,14 +63,12 @@ TBR <- function(tree, edgeToBreak = NULL, mergeEdges = NULL) {
   }
   
   edge <- tree[["edge"]]
-  newEdge <- TBRSwap(
+  .SetEdgeList(tree, TBRSwap(
     parent = edge[, 1],
     child = edge[, 2],
     edgeToBreak = edgeToBreak,
     mergeEdges = mergeEdges
-  )
-  tree[["edge"]] <- cbind(newEdge[[1]], newEdge[[2]])
-  tree
+  ))
 }
 
 #' @rdname TBR 
@@ -85,7 +83,7 @@ TBRMoves <- function (tree, edgeToBreak = integer(0)) UseMethod("TBRMoves")
 #' @export
 TBRMoves.phylo <- function (tree, edgeToBreak = integer(0)) {
   .CheckStartTree(tree, NA)
-  tree <- Preorder(RootTree(tree, 1))
+  tree <- Preorder(RootTree(.TopologyOnly(tree), 1))
   edges <- unique(all_tbr(tree[["edge"]], edgeToBreak))
   structure(lapply(edges, function (edg) {
     tree[["edge"]] <- edg
@@ -316,8 +314,7 @@ RootedTBR <- function(tree, edgeToBreak = NULL, mergeEdges = NULL) {
   edge   <- tree[["edge"]]
   edgeList <- RootedTBRSwap(edge[, 1], edge[, 2], 
                             edgeToBreak=edgeToBreak, mergeEdges=mergeEdges)
-  tree[["edge"]] <- cbind(edgeList[[1]], edgeList[[2]])
-  tree
+  .SetEdgeList(tree, edgeList)
 }
 
 #' @describeIn TBR faster version that takes and returns parent and child parameters
