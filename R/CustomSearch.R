@@ -178,6 +178,8 @@ EdgeListSearch <- function (edgeList, dataset,
 #'        The default, [`EdgeListScore()`], requires `dataset` to be a
 #'        [`ParsimonyData`][PrepareData] object (equal weights, implied
 #'        weights or profile parsimony, according to how it was prepared).
+#'        Under implied weights, its scores match those of
+#'        `TreeLength(extended_iw = FALSE)`, not the default `TreeLength()`.
 #'
 #' @param verbosity Numeric specifying level of detail to display in console:
 #' larger numbers provide more verbose feedback to the user.

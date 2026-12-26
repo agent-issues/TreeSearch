@@ -50,6 +50,18 @@ Retained for the deprecated custom-search \code{CleanUpData} hook.
 \item \code{is.ParsimonyData()}: Test whether an object is a \code{ParsimonyData} handle.
 
 }}
+\section{Implied weights}{
+
+Trees are scored without the correction for missing entries
+\insertCite{Goloboff2014}{TreeSearch} that \code{\link[=TreeLength]{TreeLength()}} and
+\code{\link[=MaximizeParsimony]{MaximizeParsimony()}} apply by default.
+Where a dataset contains missing or inapplicable tokens, scores obtained using
+\code{PrepareData()} thus differ from the defaults of those functions.
+To obtain matching scores, call them with \code{extended_iw = FALSE}.
+The correction is not available in \code{PrepareData()}; to search with it, use
+\code{MaximizeParsimony()}.
+}
+
 \references{
 \insertAllCited{}
 }

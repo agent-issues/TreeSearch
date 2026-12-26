@@ -21,6 +21,15 @@
 #'  \insertCite{Goloboff1993}{TreeSearch};
 #'  or the string `"profile"` for profile parsimony
 #'  \insertCite{Faith2001}{TreeSearch}.
+#' @section Implied weights:
+#' Trees are scored without the correction for missing entries
+#' \insertCite{Goloboff2014}{TreeSearch} that [`TreeLength()`] and
+#' [`MaximizeParsimony()`] apply by default.
+#' Where a dataset contains missing or inapplicable tokens, scores obtained using
+#' `PrepareData()` thus differ from the defaults of those functions.
+#' To obtain matching scores, call them with `extended_iw = FALSE`.
+#' The correction is not available in `PrepareData()`; to search with it, use
+#' `MaximizeParsimony()`.
 #' @return `PrepareData()` returns an object of class `ParsimonyData`: a list of
 #'  pre-extracted scoring matrices suitable for [`EdgeListScore()`].
 #' @template MRS

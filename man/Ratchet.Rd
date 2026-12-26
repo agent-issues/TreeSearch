@@ -123,7 +123,9 @@ The function will be passed three parameters, corresponding to the
 \code{parent} and \code{child} entries of a tree's edge list, and \code{dataset}.
 The default, \code{\link[=EdgeListScore]{EdgeListScore()}}, requires \code{dataset} to be a
 \code{\link[=PrepareData]{ParsimonyData}} object (equal weights, implied
-weights or profile parsimony, according to how it was prepared).}
+weights or profile parsimony, according to how it was prepared).
+Under implied weights, its scores match those of
+\code{TreeLength(extended_iw = FALSE)}, not the default \code{TreeLength()}.}
 
 \item{Bootstrapper}{Function to perform bootstrapped rearrangements of tree.
 First arguments will be an \code{edgeList} and \code{dataset}.
