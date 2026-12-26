@@ -825,6 +825,7 @@ search_server <- function(id, r, AnyTrees, HaveData, UpdateAllTrees, log_fns) {
         searchLabel, duration = NULL, type = "message", closeButton = FALSE
       )
       r$searchDataHash <- r$dataHash
+      r$searchTreeLoads <- r$treeLoads
       r$searchInProgress <- TRUE
       output$results <- renderUI(HTML(searchLabel))
 
@@ -1177,6 +1178,18 @@ search_server <- function(id, r, AnyTrees, HaveData, UpdateAllTrees, log_fns) {
         if (!identical(r$dataHash, r$searchDataHash)) {
           Notification("Dataset changed during search; results discarded.",
                        type = "warning")
+          DisplayTreeScores()
+          return()
+        }
+
+        if (!identical(r$treeLoads, r$searchTreeLoads)) {
+          Notification(
+            paste("Trees were loaded from a file during the search. These are",
+                  "shown, and the search results have been discarded.",
+                  "Search again to replace the loaded trees."),
+            type = "warning", duration = 10
+          )
+          LogComment("Search results discarded: trees loaded during search")
           DisplayTreeScores()
           return()
         }

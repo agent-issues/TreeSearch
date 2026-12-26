@@ -106,6 +106,7 @@ make_data_state <- function(...) {
     excelFiles  = 0,
     searchTotalHits = 0L,
     searchTotalReps = 0L,
+    treeLoads   = 0L,
     searchWithout = character(0),
     visibleConfigs = character(0),
     outgroup    = NULL,
@@ -841,6 +842,7 @@ test_that("Search results aren't added to trees loaded from a file", {
     expect_equal(out$r$searchTotalHits, 0L)
     expect_equal(out$r$searchTotalReps, 0L)
     expect_equal(out$r$searchCount, 0L)
+    expect_equal(out$r$treeLoads, 1L)
   })
 
   # A file that can't be read leaves the search results as they were

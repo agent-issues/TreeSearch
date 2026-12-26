@@ -804,6 +804,7 @@ data_server <- function(id, r, parent_session, callbacks, log_fns) {
         LogComment("Read trees from dataset file")
         LogCode("newTrees <- read.nexus(dataFile)")
         UpdateAllTrees(dataFileTrees)
+        r$treeLoads <- r$treeLoads + 1L
         CacheInput("tree", dataFile)
         r$readTreeFile <- "read.nexus(treeFile)"
       }, error = function(e) {
@@ -943,6 +944,7 @@ data_server <- function(id, r, parent_session, callbacks, log_fns) {
         })
 
         if (loaded) {
+          r$treeLoads <- r$treeLoads + 1L
           # These trees are not search results: old run counts and best score no
           # longer apply, and the next search must replace the trees, not add to
           # them.
