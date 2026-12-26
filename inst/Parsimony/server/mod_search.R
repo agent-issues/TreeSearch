@@ -948,6 +948,8 @@ search_server <- function(id, r, AnyTrees, HaveData, UpdateAllTrees, log_fns) {
     # ignoreNULL = FALSE: an emptied box is NULL, and means "exclude nothing"
     observeEvent(input$searchWithout, {
       r$searchWithout <- input$searchWithout
+      # Any notice about the previous exclusions is out of date
+      removeNotification(ns("exclusions"))
     }, ignoreInit = TRUE, ignoreNULL = FALSE)
 
     observeEvent(input$go, StartSearch())
@@ -1305,12 +1307,41 @@ search_server <- function(id, r, AnyTrees, HaveData, UpdateAllTrees, log_fns) {
       }
     }
 
+    # Taxa in the last dataset loaded, whose names "Exclude taxa" refers to
+    lastTips <- reactiveVal(NULL)
+
+    # Exclusions chosen for one dataset make no sense for another, unless it
+    # contains the same taxa. Don't apply (or drop) them without saying so.
+    # NB: input$searchWithout keeps its old value until the config modal is next
+    # opened, so r$searchWithout is the setting in force.
+    ReviewExclusions <- function() {
+      sameTips <- is.null(lastTips()) || setequal(DatasetTips(), lastTips())
+      lastTips(DatasetTips())
+      excluded <- r$searchWithout
+      removeNotification(ns("exclusions"))
+      if (length(excluded)) {
+        if (sameTips) {
+          Notification(
+            paste0("Searches will still exclude ", ListTaxa(excluded),
+                   ". To change this, select \u201cConfigure\u201d."),
+            type = "warning", duration = NULL, id = ns("exclusions"))
+        } else {
+          r$searchWithout <- NULL
+          Notification(
+            paste0("New taxa loaded: searches no longer exclude ",
+                   ListTaxa(excluded), "."),
+            type = "message", duration = 10, id = ns("exclusions"))
+        }
+      }
+    }
+
     # No dataset remains if a file could not be read
     observeEvent(is.null(r$dataset), {
       if (is.null(r$dataset)) ResetSearchStats()
     }, ignoreInit = TRUE)
 
     observeEvent(r$dataset, {
+      ReviewExclusions()
       ResetSearchStats()
       nTip <- length(r$dataset)
       nChar <- sum(attr(r$dataset, "weight", exact = TRUE))

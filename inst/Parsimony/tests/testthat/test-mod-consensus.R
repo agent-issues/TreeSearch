@@ -14,6 +14,8 @@ ErrorPlot <- function(...) invisible(NULL)
 Enquote <- function(x, ...) deparse(x)
 EnC <- function(...) paste0("c(", paste(sapply(..., deparse), collapse = ", "), ")")
 PutTree <- PutData <- function(...) invisible(NULL)
+# Defines CharacterNames()
+source(test_path("../../server/mod_search.R"), local = TRUE)
 source(test_path("../../server/mod_consensus.R"), local = TRUE)
 
 noop <- function(...) NULL
@@ -533,7 +535,7 @@ test_that("Split support needs data for the plotted leaves only", {
       expect_match(notes[2], "Load character data")
 
       # Frequency among trees doesn't need data
-      session$setInputs(concordance = "p")
+      session$setInputs(concordance = "p", consP = 1)
       expect_true(all(concordance() == 1))
       expect_length(notes, 2L)
     }
@@ -679,4 +681,245 @@ test_that("Split support is shown and logged when no character is mapped", {
   expect_length(nLabels, 2)
   expect_gt(nLabels[[1]], 0)
   expect_equal(nLabels[[2]], nLabels[[1]])
+})
+
+test_that("Dropped tips are listed as soon as trees are loaded", {
+  skip_if_not_installed("Rogue")
+  sent <- new.env()
+  sent$js <- character(0)
+  runjs <- function(code) assign("js", c(sent$js, code), envir = sent)
+  source(test_path("../../server/mod_consensus.R"), local = TRUE)
+
+  # t9 is a rogue
+  base <- ape::read.tree(text = "((t1,(t2,(t3,t4))),((t5,t6),(t7,t8)));")
+  trees <- structure(lapply(paste0("t", c(1, 3, 5, 7, 8, 2)), function(where) {
+    TreeTools::AddTip(base, where, "t9")
+  }), class = "multiPhylo")
+  trees <- TreeTools::RenumberTips(trees, paste0("t", 1:9))
+
+  r <- make_cons_state(visibleConfigs = c("consConfig", "droppedTips"))
+  testServer(
+    consensus_server,
+    args = stub_cons_args(r, AnyTrees = reactive(length(r$trees) > 0),
+                          tipLabels = reactive(r$trees[[1]]$tip.label)),
+    {
+      session$setInputs(
+        outgroup = NULL, neverDrop = NULL, consP = 1, whichTree = 0L,
+        concordance = "none", mapDisplay = character(0), excludedTip = "",
+        keepNTips = 0L
+      )
+      session$elapse(200)
+      sent$js <- character(0)
+      r$trees <- trees
+      r$treeHash <- "with-rogue"
+      session$flushReact()
+      expect_equal(DroppedTips(), "t9")
+      # Without waiting for the user to change a setting.
+      # The browser's response to updateNumericInput() is ignored.
+      session$setInputs(keepNTips = r$keepNTips)
+      display <- grep("#droppedTips'", sent$js, fixed = TRUE, value = TRUE)
+      expect_match(display[length(display)], "show()", fixed = TRUE)
+      expect_match(grep("#droppedList').html(", sent$js, fixed = TRUE,
+                        value = TRUE), "t9", fixed = TRUE, all = FALSE)
+
+      # Nothing to list
+      r$trees <- trees[c(1, 1, 1)]
+      r$treeHash <- "no-rogue"
+      session$flushReact()
+      expect_equal(DroppedTips(), character(0))
+      display <- grep("#droppedTips'", sent$js, fixed = TRUE, value = TRUE)
+      expect_match(display[length(display)], "hide()", fixed = TRUE)
+    }
+  )
+})
+
+test_that("Names of characters from spreadsheets are shown", {
+  updates <- new.env()
+  updateSelectizeInput <- function(session, inputId, choices = NULL, ...) {
+    assign(inputId, choices, envir = updates)
+  }
+  source(test_path("../../server/mod_consensus.R"), local = TRUE)
+  dataset <- support_data(1)
+  charNames <- paste("Character", LETTERS[1:12])
+
+  Check <- function(chars, hash) {
+    r <- make_cons_state(dataset = dataset, chars = chars)
+    testServer(
+      consensus_server,
+      args = stub_cons_args(r, HaveData = reactive(TRUE),
+                            nChars = reactive(12L)),
+      {
+        session$setInputs(plottedChar = 2L, concordance = "none", consP = 1)
+        session$elapse(100)
+        r$dataHash <- hash
+        session$flushReact()
+        expect_equal(updates$searchChar, paste0(1:12, ": ", charNames))
+        expect_match(output$charMapLegend$html, "Character B", fixed = TRUE)
+      }
+    )
+  }
+  Check(charNames, "sheet")
+
+  # As returned by ReadCharacters()
+  chars <- PhyDatToMatrix(dataset)
+  colnames(chars) <- charNames
+  attr(chars, "state.labels") <- rep(list(c("absent", "present")), 12)
+  Check(chars, "nexus")
+})
+
+test_that("Cluster view explains why trees can't be compared", {
+  shown <- NULL
+  ErrorPlot <- function(...) shown <<- paste0(...)
+  logged <- NULL
+  source(test_path("../../server/mod_consensus.R"), local = TRUE)
+  trees <- ape::rmtree(4, 9)
+  r <- make_cons_state(trees = trees, treeHash = "incomparable")
+  args <- stub_cons_args(r, AnyTrees = reactive(TRUE),
+                         tipLabels = reactive(trees[[1]]$tip.label))
+  args$plotFormat <- reactive("clus")
+  args$distanceProblem <- reactive("Too big.\nTry another.")
+  args$log_fns$LogCommentP <- function(...) logged <<- c(logged, ...)
+  testServer(consensus_server, args = args, {
+    session$setInputs(concordance = "none", consP = 1)
+    session$elapse(100)
+    PlotClusterCons()
+    expect_equal(shown, "Too big.\nTry another.")
+    expect_null(DisplayedTree())
+    LogPlotClusterCons()
+    expect_equal(logged, c("Too big.", "Try another."))
+  })
+})
+
+test_that("Scripts run if split support is shown on unresolved trees", {
+  trees <- c(BalancedTree(6), StarTree(6))
+  Script <- function(displayed, treesInScript) {
+    code <- character(0)
+    r <- make_cons_state(trees = trees, treeHash = "unresolved", keepNTips = 6L)
+    args <- stub_cons_args(r, AnyTrees = reactive(TRUE),
+                           tipLabels = reactive(paste0("t", 1:6)))
+    args$log_fns$LogCodeP <- function(...) code <<- c(code, unlist(list(...)))
+    testServer(consensus_server, args = args, {
+      session$setInputs(concordance = "p", consP = 1)
+      # Replace the reactive within the module
+      assign("DisplayedTree", function() displayed,
+             envir = environment(LogConcordance))
+      LogConcordance("cons")
+    })
+    nLabelled <- 0
+    for (cons in treesInScript) {
+      eval(parse(text = code), list2env(list(
+        cons = cons, trees = trees,
+        LabelSplits = function(tree, labels, ...) {
+          expect_gt(length(labels), 0)
+          nLabelled <<- nLabelled + 1
+        }
+      )))
+    }
+    nLabelled
+  }
+  expect_equal(Script(trees[[2]], trees[2]), 0)
+  expect_equal(Script(trees[[1]], trees[1]), 1)
+  expect_equal(Script(trees, trees), 1)
+})
+
+test_that("Characters are mapped onto whichever trees are fully resolved", {
+  skip_if_not_installed("PlotTools")
+  resolved <- ape::read.tree(text = "(t1,(t2,(t3,(t4,(t5,t6)))));")
+  other <- ape::read.tree(text = "(t1,(t3,(t2,(t4,(t5,t6)))));")
+  polytomy <- ape::read.tree(text = "(t1,(t2,(t3,(t4,t5,t6))));")
+  single <- ape::read.tree(text = "(t1,(t2,(t3,(((t4,(t5,t6)))))));")
+  expect_equal(IsResolved(list(resolved, polytomy, single, UnrootTree(other))),
+               c(TRUE, FALSE, TRUE, TRUE))
+  expect_equal(HasSingles(list(resolved, polytomy, single)),
+               c(FALSE, FALSE, TRUE))
+
+  dataset <- support_data(2, paste0("t", 1:6))
+  shown <- NULL
+  notes <- character(0)
+  modEnv <- environment(consensus_server)
+  oldNotification <- get("Notification", modEnv)
+  oldErrorPlot <- get("ErrorPlot", modEnv)
+  on.exit({
+    assign("Notification", oldNotification, envir = modEnv)
+    assign("ErrorPlot", oldErrorPlot, envir = modEnv)
+  })
+  assign("Notification", function(ui, ...) notes <<- c(notes, ui),
+         envir = modEnv)
+  assign("ErrorPlot", function(...) shown <<- paste0(...), envir = modEnv)
+
+  # View tree `which` in app; then run the exported script.
+  # Returns the tree drawn by each.
+  View <- function(trees, which, dat = dataset) {
+    trees <- RenumberTips(structure(trees, class = "multiPhylo"),
+                          paste0("t", 1:6))
+    shown <<- NULL
+    notes <<- character(0)
+    code <- comments <- character(0)
+    ret <- NULL
+    r <- make_cons_state(trees = trees, dataset = dat, outgroup = "t1",
+                         treeHash = rlang::hash(list(trees, which, dat)))
+    args <- stub_cons_args(r, AnyTrees = reactive(TRUE),
+                           HaveData = reactive(TRUE), nChars = reactive(12L),
+                           tipLabels = reactive(trees[[1]]$tip.label))
+    args$plotFormat <- reactive("ind")
+    args$log_fns$LogCodeP <- function(...) {
+      code <<- c(code, unlist(list(...)))
+    }
+    args$log_fns$LogCommentP <- function(txt, ...) {
+      comments <<- c(comments, txt)
+    }
+    pdf(NULL)
+    on.exit(dev.off())
+    LastEdge <- function() get("last_plot.phylo", ape::.PlotPhyloEnv)$edge
+    testServer(consensus_server, args = args, {
+      session$setInputs(
+        outgroup = "t1", neverDrop = character(0), consP = 1,
+        whichTree = which, plottedChar = 1L, concordance = "none",
+        mapDisplay = character(0), excludedTip = ""
+      )
+      session$elapse(200)
+      CharacterwisePlot()
+      if (is.null(shown)) ret$app <<- LastEdge()
+      LogCharacterwisePlot()
+      ret$displayed <<- DisplayedTree()
+    })
+    if (any(grepl("PlotCharacter(", code, fixed = TRUE))) {
+      eval(parse(text = code),
+           list2env(list(trees = trees, dataset = dat), parent = globalenv()))
+      ret$script <- LastEdge()
+    }
+    c(ret, list(comments = comments))
+  }
+
+  mixed <- list(polytomy, resolved, single, other)
+  cons <- View(mixed, 0L)
+  expect_null(shown)
+  expect_match(notes, "the 3 of 4 trees that are fully resolved", all = FALSE)
+  # Not the consensus of all trees, which has fewer splits
+  expect_equal(NSplits(cons$displayed), 2)
+  expect_equal(cons$script, cons$app)
+
+  one <- View(mixed, 3L)
+  expect_null(shown)
+  expect_length(notes, 0)
+  expect_false(HasSingles(list(one$displayed)))
+  expect_equal(one$script, one$app)
+
+  poly <- View(mixed, 1L)
+  expect_match(shown, "Tree 1 is not fully resolved")
+  expect_null(poly$script)
+  expect_match(poly$comments, "Tree 1 is not fully resolved", all = FALSE)
+
+  View(list(polytomy, polytomy), 0L)
+  expect_match(shown, "No tree is fully resolved")
+
+  # The dataset is only blamed when it is at fault
+  View(mixed, 0L, dataset[1:5])
+  expect_match(shown, "Load dataset")
+
+  # Usual case: no extra code or notes
+  usual <- View(list(resolved, other), 0L)
+  expect_length(notes, 0)
+  expect_false(any(grepl("fully resolved", usual$comments)))
+  expect_equal(usual$script, usual$app)
 })

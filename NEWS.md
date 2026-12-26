@@ -251,6 +251,38 @@
 - The legend for tree space plots coloured by parsimony score in `EasyTrees()` is
   no longer upside down: the best (lowest) scores are green.
 
+- R scripts and session logs exported from `EasyTrees()` run when data were loaded
+  from an `.xls` file.
+
+- `EasyTrees()` loads spreadsheets that contain blank rows, which it ignores, or
+  blank cells, which it treats as missing data (`?`), with a warning. If a file
+  cannot be read, or a spreadsheet lists a taxon twice, the app explains why.
+
+- `EasyTrees()` recognizes spreadsheets whose file extension is in capitals.
+
+- `EasyTrees()` no longer silently applies "Exclude taxa" to the next dataset.
+  Exclusions are cleared, unless the new dataset contains exactly the same taxa;
+  either way, the app says so.
+
+- `EasyTrees()` lists the tips left out of a consensus tree as soon as it is
+  shown, not only once a setting has been changed.
+
+- `EasyTrees()` explains that quartet distances are not available for trees with
+  more than 402 leaves, instead of showing an R error.
+
+- Plot scripts exported from `EasyTrees()` no longer rotate the branches of trees
+  that were read from TNT files, or of searched trees on which the position of an
+  excluded tip is marked.
+
+- `EasyTrees()` shows the names of characters that were loaded from a spreadsheet.
+
+- Plot scripts exported from `EasyTrees()` run when split support is shown on a
+  tree that has no resolved splits.
+
+- `EasyTrees()` maps characters when some trees are not fully resolved, using the
+  trees that are.  If none can be used, it says so, instead of requesting a
+  different dataset.  Trees with single-child nodes can also be used.
+
 - `EasyTrees()` retains taxon names when loading data from an Excel
   spreadsheet, instead of naming taxa after the column header (`Taxon1`,
   `Taxon2`, ...); the R script that it logs now does the same.
