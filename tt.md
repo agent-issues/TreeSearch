@@ -1,6 +1,8 @@
+<!-- claude-projects-attribution: {"github_login":"ms609"} -->
+
 **How to merge.** This is built on #9; **merge that first**. GitHub then points this pull request at `main`: please check that it has before merging.
 
-Fixes four cases in which reordering or rooting a tree returned an invalid tree without an error, and one in which rooting an edge matrix failed. All but the first are also in `main`. One commit each, except that 2 and 3 share one.
+Fixes four cases in which reordering or rooting a tree returned an invalid tree without an error, one in which rooting an edge matrix failed, and one in which node labels were repeated. All but the first are also in `main`. One commit each, except that 2 and 3 share one.
 
 **1. Broken trees marked as already in order.** `u <- ape::unroot(Preorder(BalancedTree(9)))` gives edges that aren't a tree: node 10 is its own parent. `Preorder(u)` and `Cladewise(u)` returned it unchanged, because it is marked as being in preorder. They now give an error, as NEWS already said, and so do `Postorder()`, `ApePostorder()` and `Pruningwise()` when a tree is already marked as being in the order requested. A valid tree is still returned as it was.
 
@@ -11,6 +13,8 @@ Fixes four cases in which reordering or rooting a tree returned an invalid tree 
 **4. `Pruningwise()` with a single-child root.** For `(((a,b),c,d));` it listed one edge twice and left out another. A count of a node's edges could carry over from one pass through the tree to the next; it is now reset. `Cladewise()`, `ApePostorder()` and `Pruningwise()` also accept valid trees with as many internal nodes as leaves, such as `((a,b));`, which they used to refuse.
 
 **5. `RootTree()` on an edge matrix.** `RootTree(Preorder(ape::read.tree(text = "((a,b),(c,d),e);"))[["edge"]], c(1, 3))` stopped with "`outgroup` exceeds number of nodes"; the same call on the tree returned it unchanged. The matrix method now uses the tree method, so it gives the same root, and no longer ignores `fallback`. This adds 5 to 12 µs per call.
+
+**6. Repeated node labels.** `Preorder()` and `Postorder()` gave a node with a single child the same label as that child: `(((a,b)x,c)y)z;` came back labelled y, y, x rather than z, y, x. Such nodes are now matched one by one. Trees without node labels don't use this code; for labelled trees that aren't yet in preorder, `Preorder()` takes 160 → 190 µs with 2000 leaves, and is unchanged to within 1 µs up to 200.
 
 `RootOnNode()` also now gives an error if more than one node has no parent.
 
@@ -36,5 +40,3 @@ The check is a commit of its own (ffdd2dc). To do without it, revert that commit
 - TreeSearch (`cpp-search`, ea56b3b) and TreeDist 2.15.0, rebuilt against this branch, pass their suites, apart from two TreeDist test files. Those fail in the same places without these commits: `test-MCITree.R` because of how I ran it, and `test-tree_distance_spr.R` because TBRDist is not installed.
 
 🤖 Generated with [Claude Code](https://claude.com/claude-code)
-
-https://claude.ai/code/session_01PuewZcJaWbJ8hNuEYwsSSx
