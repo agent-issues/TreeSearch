@@ -566,7 +566,7 @@ search_server <- function(id, r, AnyTrees, HaveData, UpdateAllTrees, log_fns) {
         signif(ScoreTrees(r$trees, ds)),
         error = function (x) {
           if (HaveData() && AnyTrees()) {
-            # Refer to message by name: cli would run any code that it contains
+            # Pass message as a value: cli interprets {braces} in its message text
             msg <- conditionMessage(x)
             cli::cli_alert_danger("{msg}")
             if (grepl("must be binary", msg, fixed = TRUE)) {

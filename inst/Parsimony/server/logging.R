@@ -234,7 +234,7 @@
     if (returns > 0) {
       WriteFn(rep("", returns), cmdLogFile)
     }
-    # Text after a line break, perhaps in a taxon name, would be run as code
+    # A line break, perhaps in a taxon name, would end the comment
     for (exp in gsub("[\r\n]+", " ", exps)) {
       WriteFn(paste("#", exp), cmdLogFile)
     }

@@ -307,8 +307,7 @@ Venna2001 <- Reference(
 
 
 
-# Express `x` as R code. Escape any text that would otherwise end the string,
-# as taxon names come from users' files, and exported code may be shared.
+# Express `x` as R code, escaping quotation marks, backslashes and line breaks
 Enquote <- function(x, ...) {
   if (mode(x) == "character") {
     x <- gsub("\\", "\\\\", x, fixed = TRUE)

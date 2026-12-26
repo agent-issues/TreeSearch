@@ -897,7 +897,7 @@ consensus_server <- function(id, r,
           }
         },
         error = function(cond) {
-          # Refer to message by name: cli would run any code that it contains
+          # Pass message as a value: cli interprets {braces} in its message text
           msg <- conditionMessage(cond)
           cli::cli_alert_danger("{msg}")
           Notification(type = "error", paste("Could not map character:", msg))

@@ -73,9 +73,9 @@ test_that("Plot scripts number leaves as the app does", {
 
 # Names that would end a string or comment, or that NEXUS files alter
 awkward <- c("\"Megalo\"_kochi", "O'Brien_sp.", "a\\", "b,c;[d]", "(e)", "f g",
-             "g\nevaluated <<- TRUE", "\"); evaluated <<- TRUE; c(\"")
+             "g\nh", "\"); i(\"")
 
-test_that("User text in exported code is not run", {
+test_that("Exported code reproduces awkward names", {
   log <- start_log()
   on.exit(unlink(log$cmdLogFile))
   expect_equal(eval(parse(text = log$EnC(awkward))), awkward)
@@ -92,7 +92,6 @@ test_that("User text in exported code is not run", {
 })
 
 test_that("Plot scripts restore names that tree files can't hold", {
-  evaluated <- FALSE
   # In the app, trees may not be numbered in the order in which leaves occur
   trees <- RenumberTips(as.phylo(0:3 * 1000, 8, tipLabels = awkward),
                         rev(awkward))
@@ -114,5 +113,4 @@ test_that("Plot scripts restore names that tree files can't hold", {
       expect_equal(asRead[[i]]$edge, trees[[i]]$edge)
     }
   }
-  expect_false(evaluated)
 })

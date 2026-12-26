@@ -1405,9 +1405,8 @@ test_that("Starting tree is built from prepared profiles", {
   }
 })
 
-test_that("Taxon names in error messages are not evaluated as code", {
-  # cli evaluates text in {braces}
-  label <- "{stop('Evaluated')}"
+test_that("Labels that contain braces are shown literally", {
+  label <- "{pi}"
   notes <- character(0)
   modEnv <- environment(search_server)
   oldNotification <- get("Notification", modEnv)

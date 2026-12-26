@@ -171,7 +171,7 @@ TaxonInfluence <- function(
     
     if (is.null(result)) {
       if (verbosity > 0) {
-        # Refer to `leaf` by name: cli would run any code that it contains
+        # Pass `leaf` as a value: cli interprets {braces} in its message text
         cli_h1("Taxon influence search: {leaf}")
       }
       result <- unique(MaximizeParsimony(

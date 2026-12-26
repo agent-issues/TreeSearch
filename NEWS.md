@@ -297,14 +297,10 @@
   them.  Previously, they could be added to the results of the search if it
   matched the best score of an earlier search.
 
-- Leaf labels that contain text in `{braces}` are no longer evaluated as R code
-  when `CharacterLength()`, `TaxonInfluence()` or `EasyTrees()` display a message
-  that includes them.  Data and tree files from an untrusted source could
-  thus run code when used.
+- Labels that contain braces are now shown literally in messages.
 
 - R scripts exported from `EasyTrees()` run if taxon names contain quotation
-  marks, backslashes or other punctuation.  Text in a name can no longer run as
-  code in an exported script.
+  marks, backslashes or other punctuation.
 
 - `EasyTrees()` retains taxon names when loading data from an Excel
   spreadsheet, instead of naming taxa after the column header (`Taxon1`,

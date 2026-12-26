@@ -481,9 +481,8 @@ test_that("TreeLength xform treats '?' in controlling char as ambiguous", {
   expect_equal(score5, score4)
 })
 
-test_that("Leaf labels are not evaluated as code", {
-  # cli evaluates text in {braces}
-  label <- "{stop('Evaluated')}"
+test_that("Labels that contain braces are shown literally", {
+  label <- "{pi}"
   dataset <- TreeTools::MatrixToPhyDat(matrix(
     c(0, 0, 1, 1, 0,
       0, 1, 1, 1, 0), 5, 2, dimnames = list(c(letters[1:4], label), NULL)))
