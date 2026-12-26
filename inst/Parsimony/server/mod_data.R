@@ -577,6 +577,10 @@ data_server <- function(id, r, parent_session, callbacks, log_fns) {
             )
 
             firstCol <- SheetStart(input$readxlSkipCols) - 1L
+            if (firstCol < 1L) {
+              stop("the first character column must be 2 or higher, ",
+                   "as taxon names are read from the column before it.")
+            }
             if (ncol(tibble) <= firstCol) {
               stop("no characters found. ", checkStart)
             }

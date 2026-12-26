@@ -619,6 +619,8 @@ test_that("Reasons that a file cannot be read are given", {
   expect_match(Problem("Repeated", xlFile = gapFile),
                "taxon names are repeated (Sp 1).", fixed = TRUE)
   expect_match(Problem("Notes", xlFile = gapFile), "no characters found")
+  expect_match(Problem("Headed", skipCols = 1L),
+               "first character column must be 2 or higher")
 
   notSheet <- tempfile(fileext = ".xlsx")
   on.exit(unlink(notSheet))

@@ -1433,3 +1433,36 @@ test_that("Taxon names in error messages are not evaluated as code", {
     }
   )
 })
+
+test_that("Reasons that trees can't be scored are given", {
+  notes <- character(0)
+  modEnv <- environment(search_server)
+  oldNotification <- get("Notification", modEnv)
+  on.exit(assign("Notification", oldNotification, envir = modEnv))
+  assign("Notification", function(ui, ...) notes <<- c(notes, ui),
+         envir = modEnv)
+
+  r <- make_search_state()
+  r$dataset <- search_data[1:6]
+  r$trees <- c(TreeTools::BalancedTree(names(search_data)))
+  shiny::testServer(
+    search_server,
+    args = list(r = r, AnyTrees = reactive(TRUE), HaveData = reactive(TRUE),
+                UpdateAllTrees = function(x) NULL, log_fns = stub_log_fns),
+    {
+      session$setInputs(implied.weights = "off")
+      expect_null(scores())
+      expect_equal(unique(notes), paste(
+        "Trees can't be scored, as the dataset lacks 2 of their taxa: t7, t8"))
+
+      notes <<- character(0)
+      r$dataset <- search_data
+      expect_length(scores(), 1)
+      expect_length(notes, 0)
+
+      r$trees <- c(TreeTools::StarTree(names(search_data)))
+      suppressMessages(expect_null(scores()))
+      expect_match(notes, "not fully resolved")
+    }
+  )
+})
