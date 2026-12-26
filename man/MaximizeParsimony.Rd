@@ -117,12 +117,17 @@ not use the Brazeau-Gardner-Smith inapplicable algorithm.  No
 hierarchy required.}
 \item{\code{"hsj"}}{Dissimilarity-metric scoring of
 \insertCite{Hopkins2021;textual}{TreeSearch}.  Requires a
-\code{hierarchy}; controlled by \code{hsj_alpha}.}
+\code{hierarchy}; controlled by \code{hsj_alpha}.
+Where a controlling character is coded \code{"?"}, any states observed in its
+secondary characters still contribute to the score.}
 \item{\code{"xform"}}{Step-matrix recoding approximating maximum homology
 via x-transformations
 \insertCite{Goloboff2021;textual}{TreeSearch}.  Requires a
 \code{hierarchy}, in which the states of the secondary characters in each
 block form at most 1024 combinations (e.g. ten binary characters).
+Where a controlling character is coded \code{"?"}, the taxon is treated as
+wholly unknown for that block: unlike under \code{"hsj"}, any states observed
+in its secondary characters are disregarded.
 \strong{Scores are rooting-sensitive}: the step matrix of
 this recoding is asymmetric -- gaining the controlling character costs one more
 than the number of secondaries it brings into existence, against 1 to
@@ -297,8 +302,12 @@ were slower to the optimum on every matrix tested), and setting
 \code{ratchetCycles} yourself overrides this entirely.}
 
 \item{maxSeconds}{Numeric: maximum wall-clock time in seconds for the
-search. When reached, the current replicate finishes and the search
-stops. \code{0} (default) means no time limit.}
+search.  When reached, the search stops promptly, without finishing the
+current replicate, and returns the best trees found so far.
+\code{0} (default) means no time limit.
+With \code{concavity = "profile"}, the time taken to calculate profiles does not
+count towards the limit, and can exceed it.  To calculate profiles only
+once, pass the output of \code{\link[=PrepareDataProfile]{PrepareDataProfile()}} as \code{dataset}.}
 
 \item{nThreads}{Integer: number of parallel threads for search replicates.
 \describe{
@@ -432,7 +441,9 @@ the two fired; in a serial search, comparing
 (in milliseconds) spent in each search phase across all replicates:
 \code{wagner_ms}, \code{tbr_ms}, \code{xss_ms}, \code{rss_ms}, \code{css_ms}, \code{ratchet_ms},
 \code{drift_ms}, \code{final_tbr_ms}, \code{fuse_ms}, \code{nni_ms}, \code{nni_perturb_ms},
-\code{anneal_ms}, \code{prune_reinsert_ms}.}
+\code{anneal_ms}, \code{prune_reinsert_ms}, \code{enum_ms}.
+\code{enum_ms} is the time spent collecting further equally optimal trees
+once the replicates are complete.}
 \item{\code{replicate_scores}}{Numeric vector of the best parsimony score
 found by each completed replicate.  Passed to \code{\link[=ScoreSpectrum]{ScoreSpectrum()}} for
 Chao1-style landscape coverage estimation.}

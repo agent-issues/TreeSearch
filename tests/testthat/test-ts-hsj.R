@@ -587,6 +587,10 @@ test_that(".HSJAbsentState() tracks the '0' state (levels index) across level or
   expect_equal(.HSJAbsentState(make_hsj_dat(
     matrix(c("0", "1", "0", "1"), 2, dimnames = list(c("a", "b"), NULL)),
     levels = c("1", "-", "0"))), 2L)
+  # No state denotes absence: "1" must not be mistaken for it
+  expect_equal(.HSJAbsentState(make_hsj_dat(
+    matrix(c("1", "1", "1", "2"), 2, dimnames = list(c("a", "b"), NULL)),
+    levels = c("1", "2"))), -1L)
 })
 
 test_that("HSJ is sensitive to primary present/absent at alpha=0", {

@@ -18,6 +18,8 @@
 
 namespace ts {
 
+struct DataSet;  // fwd decl (ts_data.h)
+
 // Cost matrix and root-forcing info for one Sankoff character.
 struct SankoffChar {
   int n_states;                        // number of distinct states
@@ -101,6 +103,44 @@ void sankoff_uppass(
     const SankoffChar& sc,
     const double* node_costs,
     int* optimal_states);
+
+// Gather the Sankoff characters held in the flat fields of a DataSet.
+SankoffData sankoff_data(const DataSet& ds);
+
+// One Sankoff character, for use with TermNeighbours (ts_neighbours.h).
+// A message holds the cost of part of the tree given each state at the far end
+// of the edge that joins it to the rest.  It takes O(n_states^2) to pass a
+// message along an edge, but only O(n_states) to join messages.
+class SankoffTerm {
+public:
+  using Message = size_t;   // offset into costs_
+  using Mark = size_t;
+
+  SankoffTerm(const SankoffData& data, int i_char);
+
+  Message tip(int t);
+  Message root();
+  Message up(Message a, Message b) { return pass(cost_t_, a, b); }
+  Message down(Message a, Message b) { return pass(cost_, a, b); }
+  double close(Message a, Message b, Message c) const;
+  Mark mark() const { return costs_.size(); }
+  void rewind(Mark m) { costs_.resize(m); }
+
+private:
+  // Pass the sum of two messages along an edge.  rows[i * ns_ + j] is the cost
+  // of state i at the near end with state j at the far end.
+  Message pass(const std::vector<double>& rows, Message a, Message b);
+  // Pass costs held in node_
+  Message pass_node(const std::vector<double>& rows);
+
+  int ns_;
+  int forced_root_;
+  std::vector<double> cost_;     // cost_[parent * ns_ + child]
+  std::vector<double> cost_t_;   // its transpose
+  std::vector<double> tips_;     // [tip * ns_ + state]
+  std::vector<double> costs_;    // messages, ns_ values apiece
+  std::vector<double> node_;     // costs at one node
+};
 
 } // namespace ts
 

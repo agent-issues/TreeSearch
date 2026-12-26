@@ -6,6 +6,13 @@
 **Branch:** `claude/t374b-xform-rooting-policy` (worktree from local `cpp-search`; rebased onto `45a3a038` before landing)
 **Evidence script:** [`dev/red-team/heavy-tests/xform-rooting-oracle.R`](../red-team/heavy-tests/xform-rooting-oracle.R) — pure R, no build, independent re-implementation of the Sankoff DP and the x-transformation cost matrix.
 
+**Update, 2026-12-24:** the search now also scores XFORM at the tip-0 rooting that
+is reported, by evaluating the Sankoff term there in `score_tree()` whatever the
+rooting of the tree. This fixes the root *position* without moving the root, so
+none of the reroot sites in Q3 need gating, and the root *state* stays free. It
+closes the residue that Option 3 left: trees accepted at one rooting and reported
+at another, which hid optimal trees in 96 of 180 random 7-leaf matrices.
+
 ---
 
 ## Recommendation, up front

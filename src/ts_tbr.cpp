@@ -5,10 +5,12 @@
 #include "ts_heartbeat.h"
 #include "ts_tabu.h"
 #include "ts_splits.h"
+#include "ts_neighbours.h"
 #include <algorithm>
 #include <numeric>
 #include <random>
 #include <vector>
+#include <memory>
 #include <unordered_set>
 #include <climits>
 #include <cmath>
@@ -125,10 +127,11 @@ static double full_rescore(TreeState& tree, const DataSet& ds) {
 // representation (which edges are clippable and where the root edge sits) — it
 // lets the search reach moves the current rooting hides.  It is NOT
 // root-invariant under XFORM: the x-transformation's step matrix is asymmetric
-// (gain = nSec + 1 against loss = 1), so a reroot can change the score by up to
+// (gain = nSec + 1 against loss = 1), so length at the root can change by up to
 // sum(nSec) over blocks (T-374; measured in
-// dev/plans/2026-07-29-t374b-xform-rooting-policy.md).  Callers under XFORM must
-// treat the score as rooting-relative.  HSJ used to belong in that list because
+// dev/plans/2026-07-29-t374b-xform-rooting-policy.md).  score_tree() therefore
+// scores XFORM at one root, on the first tip, whatever the root of the tree it is
+// given, so its result does not change on rerooting.  HSJ used to belong in that list because
 // its alpha.d/m term was read off a directional pick; the kernel (ts_hsj.cpp)
 // now returns the exact minimum over internal labellings, so HSJ scores are a
 // function of the unrooted topology.  Rebuilds postorder; does NOT refresh
@@ -1215,13 +1218,12 @@ enum class SweepOutcome { DONE, IMPROVED, STOPPED };
 SweepOutcome sweep_equal_neighbours(TreeState& tree, const DataSet& ds,
                                     TreePool& pool, ConstraintData* cd,
                                     std::unordered_set<uint64_t>& seen,
+                                    NeighbourScorer* scorer,
                                     const std::function<bool()>& check_timeout) {
   const int n_tip = tree.n_tip;
   const bool weighted = ds.scoring_mode == ScoringMode::IW ||
                         ds.scoring_mode == ScoringMode::XPIWE ||
                         ds.scoring_mode == ScoringMode::PROFILE;
-  // HSJ and XFORM add terms that the dirty-set passes do not maintain.
-  const bool incremental = weighted || ds.scoring_mode == ScoringMode::EW;
   const double eps = std::isfinite(ds.concavity) ? 1e-9 : 1e-10;
   const bool constrained = cd && cd->active && cd->n_splits > 0;
   const bool neg_constrained = cd && cd->neg_active;
@@ -1231,18 +1233,23 @@ SweepOutcome sweep_equal_neighbours(TreeState& tree, const DataSet& ds,
     if (blk.has_inapplicable) { has_na = true; break; }
   }
 
-  // The XFORM score depends on the position of the root.  Judge every tree at
-  // the rooting used to report scores, on the first tip.  The moves below all
-  // leave that tip attached to the root.  A tree that owes its place in the pool
-  // to a more favourable rooting is no guide to optimal neighbours, so skip it.
-  const bool root_matters = ds.scoring_mode == ScoringMode::XFORM;
-  if (root_matters) reroot_at_tip(tree, 0);
+  // score_tree() takes the XFORM score at a root on the first tip, whereas
+  // `scorer` takes it at the root it is given.  The moves below all leave that
+  // tip attached to the root.
+  if (ds.scoring_mode == ScoringMode::XFORM) reroot_at_tip(tree, 0);
 
   tree.build_postorder();
-  const double base_score = full_rescore(tree, ds);
-  if (root_matters && base_score > pool.best_score() + eps) {
-    return SweepOutcome::DONE;
+  double base_score, base_fitch;
+  if (scorer) {
+    scorer->set_tree(tree.left, tree.right, tree.parent, tree.postorder);
+    tree.reset_states(ds);
+    base_fitch = fitch_score_ew(tree, ds);
+    base_score = base_fitch + scorer->score();
+  } else {
+    base_score = base_fitch = full_rescore(tree, ds);
   }
+  // Without Fitch characters there are no states to update
+  const bool has_fitch = tree.total_words > 0;
 
   TreeState::PreallocUndo undo;
   undo.init(3 * tree.n_node, tree.total_words, tree.n_blocks, has_na);
@@ -1276,15 +1283,18 @@ SweepOutcome sweep_equal_neighbours(TreeState& tree, const DataSet& ds,
   };
 
   // Try one regraft; returns true if it improved (and leaves it applied).
+  // `extra` is what `scorer`, if any, adds to the Fitch score.
   auto try_move = [&](int clip, int nz, int nx, int rp, int rc,
-                      int above, int below) -> bool {
+                      int above, int below, double extra) -> bool {
     if (!apply_tbr_move(tree, clip, rp, rc, above, below)) {
       restore_topology(tree, snap);
       return false;
     }
     tree.build_postorder_prealloc(work_stack);
     double score;
-    if (incremental) {
+    if (scorer && !has_fitch) {
+      score = base_fitch + extra;
+    } else {
       undo.clear();
       const int third = clip >= n_tip ? clip : -1;
       if (has_na) {
@@ -1294,7 +1304,7 @@ SweepOutcome sweep_equal_neighbours(TreeState& tree, const DataSet& ds,
           fitch_na_pass3_score(tree, ds, &char_steps);
           score = compute_weighted_score(ds, char_steps);
         } else {
-          score = fitch_na_pass3_score(tree, ds) + ds.ew_offset;
+          score = fitch_na_pass3_score(tree, ds) + ds.ew_offset + extra;
         }
       } else {
         const int delta = fitch_dirty_downpass(tree, ds, nz, nx, third);
@@ -1303,18 +1313,16 @@ SweepOutcome sweep_equal_neighbours(TreeState& tree, const DataSet& ds,
           extract_char_steps(tree, ds, char_steps);
           score = compute_weighted_score(ds, char_steps);
         } else {
-          score = base_score + delta;
+          score = base_fitch + delta + extra;
         }
         // Final states are only read when the tree is offered to the pool.
         if (score <= base_score + eps) {
           fitch_dirty_uppass(tree, ds, nz, nx, third);
         }
       }
-    } else {
-      score = full_rescore(tree, ds);
     }
     if (offer(score)) return true;
-    if (incremental) tree.restore_prealloc_undo();
+    if (has_fitch) tree.restore_prealloc_undo();
     restore_topology(tree, snap);
     return false;
   };
@@ -1341,6 +1349,11 @@ SweepOutcome sweep_equal_neighbours(TreeState& tree, const DataSet& ds,
     in_sub[clip] = 1;
     for (const auto& e : sub_edges) in_sub[e.second] = 1;
 
+    if (scorer) {
+      scorer->set_regrafts(clip);
+      scorer->set_rerootings(clip);
+    }
+
     // Move the clipped subtree to every edge of the remainder ...
     for (int below = 0; below < tree.n_node; ++below) {
       // The root sits on an edge, so its two child edges are one unrooted edge.
@@ -1349,14 +1362,16 @@ SweepOutcome sweep_equal_neighbours(TreeState& tree, const DataSet& ds,
       if (below == n_tip || below == nx || below == ns || in_sub[below]) continue;
       const int above = tree.parent[below];
       if (above == nx) continue;
-      if (try_move(clip, nz, nx, -1, -1, above, below)) {
+      if (try_move(clip, nz, nx, -1, -1, above, below,
+                   scorer ? scorer->regraft(below) : 0.0)) {
         return SweepOutcome::IMPROVED;
       }
     }
     // ... and the remainder to every edge of the clipped subtree.
     for (const auto& e : sub_edges) {
       if (e.first == clip) continue;      // leaves the tree unchanged
-      if (try_move(clip, nz, nx, e.first, e.second, nz, ns)) {
+      if (try_move(clip, nz, nx, e.first, e.second, nz, ns,
+                   scorer ? scorer->rerooting(e.second) : 0.0)) {
         return SweepOutcome::IMPROVED;
       }
     }
@@ -1367,6 +1382,7 @@ SweepOutcome sweep_equal_neighbours(TreeState& tree, const DataSet& ds,
   for (int h = 0; h < 2; ++h) {
     const int half = halves[h];
     collect_subtree_edges(tree, half, sub_edges);
+    if (scorer) scorer->set_rerootings(half);
     for (const auto& e : sub_edges) {
       if (e.first == half) continue;
       const int top = reroot_fragment(tree, half, e.first, e.second);
@@ -1374,7 +1390,14 @@ SweepOutcome sweep_equal_neighbours(TreeState& tree, const DataSet& ds,
         (h == 0 ? tree.left[0] : tree.right[0]) = top;
         tree.parent[top] = n_tip;
         tree.build_postorder_prealloc(work_stack);
-        if (offer(full_rescore(tree, ds))) return SweepOutcome::IMPROVED;
+        double score;
+        if (scorer) {
+          tree.reset_states(ds);
+          score = fitch_score_ew(tree, ds) + scorer->rerooting(e.second);
+        } else {
+          score = full_rescore(tree, ds);
+        }
+        if (offer(score)) return SweepOutcome::IMPROVED;
       }
       restore_topology(tree, snap);
     }
@@ -1395,6 +1418,8 @@ void collect_equal_neighbours(TreePool& pool, const DataSet& ds,
     seen.insert(hash_splits(compute_splits(entry.tree)));
   }
 
+  const std::unique_ptr<NeighbourScorer> scorer = make_neighbour_scorer(ds);
+
   const double eps = std::isfinite(ds.concavity) ? 1e-9 : 1e-10;
   int idx = 0;
   while (idx < pool.size() && pool.size() < pool.max_size) {
@@ -1406,7 +1431,8 @@ void collect_equal_neighbours(TreePool& pool, const DataSet& ds,
 
     TreeState tree = entry.tree;         // copy: the pool may reallocate
     const SweepOutcome outcome =
-        sweep_equal_neighbours(tree, ds, pool, cd, seen, check_timeout);
+        sweep_equal_neighbours(tree, ds, pool, cd, seen, scorer.get(),
+                               check_timeout);
     if (outcome == SweepOutcome::STOPPED) return;
     if (outcome == SweepOutcome::IMPROVED) {
       // The pool has evicted its former contents.  Descend from the better
@@ -1941,8 +1967,13 @@ TBRResult tbr_search(TreeState& tree, const DataSet& ds,
   // shipped default is byte-identical to the parent commit and the
   // floor-attainment gate (not this commit) decides whether to flip it.  Read
   // once per call, not per outer iteration, per the getenv-cost lesson.
+  //
+  // HSJ and XFORM always honour the flag.  exact_verify_sweep cannot score their
+  // neighbours incrementally, so certifying each sector took most of the search.
+  const bool full_rescore_only = ds.scoring_mode == ScoringMode::HSJ
+      || ds.scoring_mode == ScoringMode::XFORM;
   const bool certify_na = params.certify_unrooted
-      || std::getenv("TS_NA_NOCERTIFY") == nullptr;
+      || (!full_rescore_only && std::getenv("TS_NA_NOCERTIFY") == nullptr);
   // B2 ceiling probe (measurement only, env-gated => production byte-identical):
   // count SPR-regraft candidates that pass collapse Condition 1 (zero parent
   // cost) but are NOT conservatively collapsed (Condition 3 fails) — the set an
@@ -3514,10 +3545,7 @@ TBRResult tbr_search(TreeState& tree, const DataSet& ds,
   reroot_prev = best_score;
   reroot_at_tip(tree, reroot_tip);
   reroot_tip = (reroot_tip + 1) % tree.n_tip;
-  // Refreshes states.  Root-invariant for EW / IW / NA / profile and, since
-  // T-374, HSJ — under XFORM alone the score is rooting-relative, so there this
-  // value is the length at the rooting the tree currently carries, not an
-  // absolute.
+  // Refreshes states.  The score is unchanged: score_tree() is root-invariant.
   best_score = full_rescore(tree, ds);
   score_fresh = true;
   if (!collapsed.empty()) {

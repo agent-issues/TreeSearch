@@ -52,9 +52,10 @@ struct TBRParams {
   // user (ratchet / drift / sector / fuse / nni-perturb / prune-reinsert
   // sub-searches): the next perturbation moves the tree anyway, so paying to
   // *prove* that an intermediate tree is a true unrooted-TBR optimum buys
-  // nothing.  Default true, and honoured ONLY when TS_NA_NOCERTIFY is set, so
-  // the shipped default is byte-identical to certifying everywhere until the
-  // floor-attainment gate says otherwise.
+  // nothing.  Default true.  Always honoured under HSJ and XFORM, whose
+  // neighbours each need a full rescore.  Otherwise honoured ONLY when
+  // TS_NA_NOCERTIFY is set, so the shipped default is byte-identical to
+  // certifying everywhere until the floor-attainment gate says otherwise.
   bool certify_unrooted = true;
   // Progress-heartbeat label, e.g. "TBR".  Left null by default, which SILENCES
   // the heartbeat for this call.  Opt-in rather than opt-out because a caller is

@@ -9,7 +9,9 @@ skip_on_cran()
 #
 # 1. The gate is OPT-IN (TS_NA_NOCERTIFY).  With the variable unset every caller
 #    certifies exactly as before, whatever `certify_unrooted` says.  If that
-#    inverts, a quality-sensitive change ships silently.
+#    inverts, a quality-sensitive change ships silently.  "hsj" and "xform" are
+#    the exception: they always skip certification of intermediate trees, as
+#    each neighbour needs a full rescore.
 # 2. On the skip path, `best_score` must still describe the RETURNED tree.
 #    exact_verify_sweep re-synced it on both exits (full_rescore at entry, and
 #    again before returning false); skipping the sweep removes that sync.  A
@@ -120,4 +122,22 @@ test_that("skipping certification does not change reachable scores here", {
   on <- searchNa(dat, noCertify = FALSE)
   off <- searchNa(dat, noCertify = TRUE)
   expect_equal(attr(off, "score"), attr(on, "score"))
+})
+
+test_that("hierarchical scoring certifies only trees that need it", {
+  mat <- PhyDatToMatrix(naDataset())
+  primary <- rep(c("0", "1"), c(4, 8))
+  secondary <- c(rep("-", 4), "0", "1", "0", "1", "1", "0", "0", "1")
+  dat <- MatrixToPhyDat(cbind(primary, secondary, mat))
+  hierarchy <- CharacterHierarchy("1" = 2)
+  for (method in c("hsj", "xform")) {
+    result <- searchNa(dat, noCertify = FALSE, inapplicable = method,
+                       hierarchy = hierarchy)
+    expect_gt(attr(result, "naDiag")$n_evs_skipped, 0)
+    # tabuSize = 0, so the trees that each replicate reports are certified
+    expect_gt(attr(result, "naDiag")$n_evs, 0)
+    rescored <- vapply(result, TreeLength, double(1), dataset = dat,
+                       inapplicable = method, hierarchy = hierarchy)
+    expect_equal(min(rescored), attr(result, "score"))
+  }
 })

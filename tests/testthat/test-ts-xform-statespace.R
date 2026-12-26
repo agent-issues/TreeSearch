@@ -215,18 +215,15 @@ test_that("Search over a subset with an unobserved secondary completes", {
 
 
 test_that("A pool with no finite length is reported, not branched on", {
-  # `diff(range(c(Inf, Inf)))` is `NaN`, which aborted the reporting `if` with
-  # "missing value where TRUE/FALSE needed" whatever produced the infinities.
+  # This once failed with "missing value where TRUE/FALSE needed".
   expect_warning(reported <- TreeSearch:::.ReportXformScore(c(Inf, Inf), 7),
                  "no finite x-transformation length")
   expect_equal(reported, 7)
 
   # A pool that is only partly infinite still reports the shortest finite
-  # length (and, these two differing, warns about that too).
-  expect_warning(
-    expect_warning(mixed <- TreeSearch:::.ReportXformScore(c(Inf, 3, 5), 7),
-                   "no finite x-transformation length"),
-    "do not share a length")
+  # length.
+  expect_warning(mixed <- TreeSearch:::.ReportXformScore(c(Inf, 3, 5), 7),
+                 "no finite x-transformation length")
   expect_equal(mixed, 3)
 })
 
@@ -371,4 +368,74 @@ test_that("Conrad2008, with an unobserved secondary, has finite length", {
   expect_equal(attr(result, "score"),
                TreeLength(result[[1]], dataset, hierarchy = hierarchy,
                           inapplicable = "xform"))
+})
+
+
+# ===== Trees lacking taxa ====================================================
+
+test_that("Length does not depend on tip label order when taxa are dropped", {
+  mat <- cbind(c(0, 0, 0, 0, 1, 1, 0, 1),
+               c("-", "-", "-", "-", 1, 1, "-", 0),
+               c("-", "-", "-", "-", 0, 1, "-", 0))
+  rownames(mat) <- paste0("t", 1:8)
+  dataset <- XssDat(mat)
+  Score <- function(tree, data = dataset) {
+    TreeLength(tree, data, hierarchy = CharacterHierarchy("1" = 2:3),
+               inapplicable = "xform")
+  }
+
+  # No tree contains t8
+  tree <- ape::read.tree(text = "((((((t1,t4),t7),t3),t6),t2),t5);")
+  relabelled <- lapply(
+    list(1:7, c(3, 7, 1, 5, 2, 4, 6), 7:1),
+    function(i) RenumberTips(tree, paste0("t", i))
+  )
+  # The score when rooted on t1, as if t8 had never been in the dataset
+  expected <- Score(tree, XssDat(mat[1:7, ]))
+
+  expect_equal(vapply(relabelled, Score, numeric(1)), rep(expected, 3))
+  # In a list, the first tree must not determine the root
+  expect_equal(Score(relabelled), rep(expected, 3))
+  expect_equal(Score(rev(relabelled)), rep(expected, 3))
+  expect_equal(Score(structure(relabelled[2:3], class = "multiPhylo")),
+               rep(expected, 2))
+  # Nor may the rooting of the tree
+  expect_equal(Score(RootTree(relabelled[[2]], "t5")), expected)
+})
+
+
+test_that("Trees can leave out every taxon coded inapplicable", {
+  # Characters 2-3 depend on 1; t1 and t2 are the only taxa coded "-".
+  # The `present` taxa carry no "0", so no state denotes absence.
+  mat <- cbind(c(0, 0, 1, 1, 1, 1),
+               c("-", "-", 1, 2, 1, 2),
+               c("-", "-", 1, 1, 2, 2),
+               c(1, 1, 1, 2, 1, 2))
+  present <- paste0("t", 3:6)
+  rownames(mat) <- paste0("t", 1:6)
+  dataset <- XssDat(mat)
+  hierarchy <- CharacterHierarchy("1" = 2:3)
+  Score <- function(tree, inapplicable) {
+    TreeLength(tree, dataset, hierarchy = hierarchy, inapplicable = inapplicable)
+  }
+  tree <- ape::read.tree(text = "((t3,t5),(t4,t6));")
+
+  # The controlling character is constant, so characters 2 and 3 behave as
+  # ordinary characters, taking one step and two.  Each counts in full under
+  # "xform", and as half a step under "hsj".
+  expect_equal(Score(tree, "xform"), 3 + 1)
+  expect_equal(Score(list(tree, tree), "xform"), rep(3 + 1, 2))
+  expect_equal(Score(tree, "hsj"), 3 / 2 + 1)
+  expect_equal(Score(list(tree, tree), "hsj"), rep(3 / 2 + 1, 2))
+
+  expect_no_error(ValidateHierarchy(hierarchy, dataset[present]))
+  for (inapplicable in c("xform", "hsj")) {
+    # A dataset that never held the other taxa
+    result <- MaximizeParsimony(XssDat(mat[present, ]), hierarchy = hierarchy,
+                                inapplicable = inapplicable,
+                                maxReplicates = 2L, verbosity = 0L)
+    expect_equal(attr(result, "score"), Score(result[[1]], inapplicable))
+    expect_equal(attr(result, "score"), min(Score(as.phylo(0:2, 4, present),
+                                                  inapplicable)))
+  }
 })

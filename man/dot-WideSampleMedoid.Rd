@@ -4,7 +4,7 @@
 \alias{.WideSampleMedoid}
 \title{The medoid tree, for the single-tree (\code{n == 1}) case}
 \usage{
-.WideSampleMedoid(dist, trees, nTrees, dmat, buildCeiling)
+.WideSampleMedoid(dist, trees, nTrees, dmat, buildCeiling, maxSeconds = Inf)
 }
 \value{
 Integer index (1-based) of the selected tree.
@@ -12,9 +12,8 @@ Integer index (1-based) of the selected tree.
 \description{
 Returns the index of the most central tree -- the medoid, minimizing summed
 distance to all others. Uses the distance matrix when one is available or
-affordable to build; when only a distance function is supplied for a set too
-large to build a matrix, the central medoid is not affordable, so the
-deterministic peripheral seed (\code{\link[Coreset:FarFirst]{Coreset::FarFirst()}} with \code{k = 1}) is returned
-as a matrix-free fallback.
+affordable to build. Otherwise, distances are summed over an evenly spaced
+sample of trees, each requiring one matrix column: as many as are expected
+to be calculated within \code{maxSeconds}, between 10 and 100.
 }
 \keyword{internal}

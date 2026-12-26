@@ -68,6 +68,10 @@ taxa from a dataset that validated -- is carried as a single unobserved
 level: it adds nothing to any tree's length, but still counts towards the
 block's gain cost, which is a property of the hierarchy rather than of the
 taxa sampled.  A single secondary may take at most 31 levels.
+
+A taxon whose primary character is coded \code{"?"} may take any state, present or
+absent.  Any states observed in its secondary characters are disregarded,
+whereas \code{inapplicable = "hsj"} takes them into account.
 }
 
 \subsection{Size limit}{
@@ -100,8 +104,8 @@ into existence), so this is intrinsic rather than a defect.
 
 \code{TreeSearch} treats topologies as unrooted, so \code{\link[=TreeLength]{TreeLength()}} and
 \code{\link[=MaximizeParsimony]{MaximizeParsimony()}} both evaluate x-transformation lengths at a canonical
-rooting -- on the first taxon of \code{dataset} -- giving one length per topology
-and making a reported score reproducible.  That length is an upper bound on
+rooting -- on the first taxon of \code{dataset} that the tree contains -- giving one
+length per topology and making a reported score reproducible.  That length is an upper bound on
 the rooting-free minimum, exceeding it by at most the total number of
 secondary characters across blocks.  If a rooting is biologically meaningful
 to you, score the tree yourself with the block's \code{cost_matrix} rather than

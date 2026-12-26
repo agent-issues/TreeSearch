@@ -89,7 +89,8 @@ TreeLength.phylo <- function(tree, dataset, concavity = Inf,
   }
 
   if (nTip < length(dataset)) {
-    dataset <- .KeepTaxa(dataset, tree[["tip.label"]])
+    dataset <- .KeepTaxa(dataset, tree[["tip.label"]],
+                         splitWeights = !is.null(hierarchy))
   }
 
   # --- Validate inapplicable-handling parameters ---
@@ -173,10 +174,12 @@ TreeLength.phylo <- function(tree, dataset, concavity = Inf,
     dataset <- PrepareDataProfile(dataset)
     steps <- CharacterLength(tree, dataset, compress = TRUE)
     info <- attr(dataset, "info.amounts")
+    # Match the scale of the C++ scorer, as for implied weights
+    weight <- .ScaleWeight(attr(dataset, "weight"))
     
     # Return:
     sum(vapply(which(steps > 0), function(i) info[steps[i], i],
-               double(1)) * attr(dataset, "weight")[steps > 0])
+               double(1)) * weight[steps > 0])
   } else if (useHSJ) {
     tree <- RenumberTips(Renumber(tree), names(dataset))
     at <- attributes(dataset)
@@ -308,7 +311,8 @@ TreeLength.list <- function(tree, dataset, concavity = Inf,
   }
   nTip <- nTip[1]
   if (nTip < length(dataset)) {
-    dataset <- .KeepTaxa(dataset, TipLabels(tree[[1]]))
+    dataset <- .KeepTaxa(dataset, TipLabels(tree[[1]]),
+                         splitWeights = !is.null(hierarchy))
   }
   if (useMissing) {
     dataset <- .GapsAsMissing(dataset)

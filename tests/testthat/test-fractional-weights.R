@@ -189,6 +189,77 @@ test_that("Implied weights: tree, list and search share a scale", {
   expect_equal(TreeLength(tr, frac, 10), TreeLength(list(tr), frac, 10))
 })
 
+test_that("Fractional weights: tree and list agree under every method", {
+  tips <- paste0("t", 1:8)
+  tr <- TreeTools::PectinateTree(tips)
+  # Characters 1-3 are a hierarchy block, so must share a weight
+  hierarchy <- CharacterHierarchy("1" = 2:3)
+  dat <- TreeTools::MatrixToPhyDat(matrix(
+    c(0, 0, 1, 1, 1, 0, 1, 1,
+      "-", "-", 0, 1, 0, "-", 1, 0,
+      "-", "-", 1, 1, 0, "-", 0, 0,
+      0, 1, 0, 1, 0, 1, 0, 1,
+      0, 0, 0, 0, 1, 1, 1, 1,
+      0, 0, 1, 1, 0, 0, 1, 1),
+    nrow = 8, dimnames = list(tips, NULL)
+  ))
+  fractional <- dat
+  attr(fractional, "weight") <- c(0.5, 0.5, 0.5, 1, 1.5, 2.5)
+  doubled <- dat
+  attr(doubled, "weight") <- c(1L, 1L, 1L, 2L, 3L, 5L)
+
+  methods <- list(
+    equal = list(),
+    implied = list(concavity = 10),
+    impliedUnextended = list(concavity = 10, extended_iw = FALSE),
+    profile = list(concavity = "profile"),
+    missing = list(inapplicable = "missing"),
+    missingImplied = list(inapplicable = "missing", concavity = 10),
+    hsj = list(inapplicable = "hsj", hierarchy = hierarchy),
+    xform = list(inapplicable = "xform", hierarchy = hierarchy)
+  )
+  for (method in names(methods)) {
+    Score <- function(tree, dataset) {
+      suppressMessages(
+        do.call(TreeLength, c(list(tree, dataset), methods[[method]]))
+      )
+    }
+    # Compare with an equivalent dataset that has whole-number weights
+    expected <- Score(tr, doubled) * weight_multiplier / 2
+    expect_gt(expected, 0)
+    expect_equal(Score(tr, fractional), expected, info = method)
+    expect_equal(Score(list(tr, tr), fractional), rep(expected, 2),
+                 info = method)
+    expect_equal(Score(structure(list(tr), class = "multiPhylo"), fractional),
+                 expected, info = method)
+  }
+})
+
+test_that("Profile parsimony: tree, prepared data and search share a scale", {
+  tr <- TreeTools::PectinateTree(paste0("t", 1:8))
+  frac <- WeightedData(c(0.5, 0, 1.5))
+  score <- TreeLength(tr, frac, "profile")
+  expect_equal(TreeScore(tr, PrepareData(frac, "profile")), score)
+
+  best <- MaximizeParsimony(frac, concavity = "profile", maxSeconds = 5L,
+                            maxReplicates = 4L, verbosity = 0L,
+                            collapse = FALSE)
+  expect_equal(TreeLength(best[[1]], frac, "profile"), attr(best, "score"))
+
+  withr::local_options(TreeSearch.fractional.scale = 100L)
+  expect_equal(TreeLength(tr, frac, "profile"),
+               score * 100 / weight_multiplier)
+})
+
+test_that("SuccessiveWeights() scales fractional weights", {
+  tr <- TreeTools::PectinateTree(paste0("t", 1:8))
+  frac <- WeightedData(c(0.5, 1, 1.5))
+  expect_equal(SuccessiveWeights(tr, frac), TreeLength(tr, frac))
+  attr(frac, "sa.weights") <- c(1, 0.25, 2)
+  expect_equal(SuccessiveWeights(tr, frac),
+               (0.5 * 4 + 0.25 * 1 + 2 * 1.5 * 3) * weight_multiplier)
+})
+
 test_that("Weights that could overflow scores are refused", {
   tr <- TreeTools::PectinateTree(paste0("t", 1:8))
   huge <- WeightedData(rep(3e8, 3)) # Length: 8 * 3e8 > .Machine$integer.max

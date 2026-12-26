@@ -29,6 +29,13 @@
 #' Ensure that search options (`concavity`, `inapplicable`, ...) match those
 #' used to find `tree`.
 #'
+#' If a topological `constraint` was used to find `tree`, pass it to `Bremer()`
+#' too: support is then measured among the trees that satisfy the constraint.
+#' A clade that the constraint itself requires occurs in every such tree, so
+#' its support cannot be estimated, and is reported as `NA`, with a message.
+#' To measure the support that `dataset` provides for such a clade, omit
+#' `constraint`.
+#'
 #' @inheritParams JackLabels
 #' @param tree A tree of class `phylo` whose clades are to be evaluated. If a
 #' `multiPhylo` object is provided, its strict consensus will be evaluated.
@@ -47,8 +54,8 @@
 #' scoring parameters passed to `MaximizeParsimony()`.
 #' These will usually match the parameters used to obtain `tree`.
 #' @param \dots Further arguments passed to [`MaximizeParsimony()`] /
-#' [`SuboptimalTrees()`], e.g. `maxReplicates`, `maxSeconds`, `effort`,
-#' `nThreads`, `verbosity`.
+#' [`SuboptimalTrees()`], e.g. `constraint`, `maxReplicates`, `maxSeconds`,
+#' `effort`, `nThreads`, `verbosity`.
 #'
 #' @return `Bremer()` returns a numeric vector (or, if `format = "character"`, a
 #' `phylo$node.label`-shaped character vector) giving the Bremer support of each
@@ -61,6 +68,10 @@
 #' as `Inf`.  This denotes that the pool contains no evidence with which to
 #' estimate support, **not** that support is high, or exceeds `maxBremer`: use
 #' `method = "constraint"` to evaluate such clades.
+#'
+#' Support is `NA` where it could not be estimated: because `constraint`
+#' requires the clade, or, under `method = "constraint"`, because the search
+#' found no tree that lacks the clade (which generates a warning).
 #'
 #' @examples
 #' data("inapplicable.phyData", package = "TreeSearch")
@@ -139,10 +150,23 @@ Bremer <- function(tree, dataset,
   # criteria (e.g. an equal-weights length minus an implied-weights optimum).
   .BremerCheckScoring(tree, dataset, scoringArgs, optimalScore)
 
-  res <- if (method == "pool") {
-    .BremerPool(ref, dataset, scoringArgs, maxBremer, list(...))
+  dots <- list(...)
+  required <- .BremerRequired(ref$splits, dots[["constraint"]], dataset)
+  ref$required <- ref$splitNames[required]
+  if (any(required)) {
+    message("`constraint` requires ", sum(required), " of ", length(required),
+            " clades, so their support cannot be estimated: reporting NA for ",
+            if (sum(required) == 1L) "node " else "nodes ",
+            paste(ref$required, collapse = ", "), ".")
+  }
+
+  res <- if (all(required)) {
+    list(bremer = setNames(rep(NA_real_, length(required)), ref$splitNames),
+         censored = logical(length(required)))
+  } else if (method == "pool") {
+    .BremerPool(ref, dataset, scoringArgs, maxBremer, dots)
   } else {
-    .BremerConstraint(ref, dataset, scoringArgs, maxBremer, list(...))
+    .BremerConstraint(ref, dataset, scoringArgs, maxBremer, dots)
   }
 
   .BremerFormat(res$bremer, res$censored, ref$reference, format)
@@ -170,6 +194,32 @@ Bremer <- function(tree, dataset,
 
   list(reference = reference, splits = splits, splitNames = splitNames,
        Lstar = Lstar)
+}
+
+# Which of `splits` does `constraint` require?  No tree that satisfies the
+# constraint lacks such a clade, so L(not C) is undefined.
+#
+# A clade is required if it matches a constraint character that places every
+# taxon in one group or the other.  Where a character leaves taxa free, each may
+# fall on either side of the split, so that character alone requires no single
+# clade.  Several such characters may do so jointly; that case is not detected
+# here, but is caught when the converse search finds no tree.
+.BremerRequired <- function(splits, constraint, dataset) {
+  # MaximizeParsimony() will repeat any warning about the constraint
+  consSplits <- suppressWarnings(
+    .PrepareConstraint(constraint, dataset))[["consSplitMatrix"]]
+  if (is.null(consSplits)) {
+    return(logical(length(splits)))
+  }
+  complete <- consSplits[!rowSums(is.na(consSplits)), , drop = FALSE]
+  clades <- .PrepareNegativeConstraint(splits, dataset)
+
+  # Orient each split such that the first taxon is in group zero
+  .Key <- function(x) {
+    x[x[, 1] == 1L, ] <- 1L - x[x[, 1] == 1L, ]
+    apply(x, 1, paste, collapse = "")
+  }
+  .Key(clades) %in% .Key(complete)
 }
 
 # Sanity-check a SUPPLIED optimal score L* against the reference's length under
@@ -321,9 +371,10 @@ Bremer <- function(tree, dataset,
   }, double(nSplits))
   dim(displayMat) <- c(nSplits, length(pool))
 
-  bremer <- numeric(nSplits)
+  required <- names(refFreq) %in% ref$required
+  bremer <- rep(NA_real_, nSplits)
   censored <- logical(nSplits)
-  for (i in seq_len(nSplits)) {
+  for (i in which(!required)) {
     nonDisplaying <- displayMat[i, ] < 0.5
     if (any(nonDisplaying)) {
       bremer[i] <- min(poolScores[nonDisplaying]) - Lstar
@@ -336,7 +387,8 @@ Bremer <- function(tree, dataset,
   names(censored) <- names(refFreq)
 
   if (any(censored)) {
-    warning(sum(censored), " of ", nSplits, " clades occur in every tree in ",
+    warning(sum(censored), " of ", sum(!required), if (any(required)) " other",
+            " clades occur in every tree in ",
             "the pool (", length(pool), if (length(pool) == 1L) " tree" else
               " trees", ", at most ", signif(max(poolScores) - poolBest, 4),
             " steps longer than the best), so their support could not be ",
@@ -468,17 +520,26 @@ Bremer <- function(tree, dataset,
   # run with `nThreads = 1` (the negative-constraint pool guard is on the
   # serial search path only), so there is currently no parallelism to fan
   # them out over.
-  scores <- vapply(seq_along(splitNames), processConverse, double(1))
+  #
+  # Clades that the constraint requires have no converse to search for.
+  scores <- rep(NA_real_, length(splitNames))
+  sought <- !(splitNames %in% ref$required)
+  scores[sought] <- vapply(which(sought), processConverse, double(1))
 
-  if (anyNA(scores)) {
-    # Two causes map to NA: no clade-free tree was found (a budget shortfall), or
-    # a returned tree unexpectedly displayed the clade (an engine regression the
-    # BR-6 check caught).  The per-clade warning that distinguishes them
+  if (anyNA(scores[sought])) {
+    # Two causes map to NA: no clade-free tree was found (a budget shortfall, or
+    # constraint characters that jointly require the clade), or a returned tree
+    # unexpectedly displayed the clade (an engine regression the BR-6 check
+    # caught).  The per-clade warning that distinguishes them
     # already fired above, so this aggregate keeps the summary honest about
     # both.
-    warning(sum(is.na(scores)), " converse-constraint search(es) returned NA: ",
-            "either no tree lacking the clade was found (increase `maxReplicates`)",
-            ", or a returned tree still displayed the clade (an engine bug worth ",
+    warning(sum(is.na(scores[sought])),
+            " converse-constraint search(es) returned NA: ",
+            "either no tree lacking the clade was found (increase `maxReplicates`",
+            if (!is.null(dots[["constraint"]])) {
+              ", unless `constraint` allows no such tree"
+            },
+            "), or a returned tree still displayed the clade (an engine bug worth ",
             "reporting).")
   }
 

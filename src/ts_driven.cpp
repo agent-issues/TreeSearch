@@ -1469,6 +1469,7 @@ finish:
   //    point the pool is pure output, so a larger cap only appends topologies.
   pool.raise_max_size(params.enum_pool_max_size);
   if (pool.size() > 0 && pool.size() < pool.max_size) {
+    const auto enum_start = std::chrono::steady_clock::now();
     TBRParams tp;
     tp.accept_equal = true;
     tp.tabu_size = params.tabu_size > 0 ? params.tabu_size : 100;
@@ -1487,6 +1488,8 @@ finish:
     if (params.enum_neighbours) {
       collect_equal_neighbours(pool, ds, tp, cd, check_enum_timeout);
     }
+    result.timings.enum_ms += std::chrono::duration<double, std::milli>(
+        std::chrono::steady_clock::now() - enum_start).count();
     // T-338: worker-thread-reachable Rprintf; inert because verbosity
     // defaults to 0 and ts_parallel_resample never wires it up.
     if (params.verbosity >= 2) {

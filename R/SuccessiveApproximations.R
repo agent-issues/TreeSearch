@@ -179,7 +179,8 @@ SuccessiveWeights <- function(tree, dataset) {
     stop("`dataset` must be of class `phyDat`.")
   }
   at <- attributes(dataset)
-  weight <- at[["weight"]]
+  # Match the scale used by `SuccessiveApproximations()` and `TreeLength()`
+  weight <- .ScaleWeight(at[["weight"]])
   sa.weights <- at[["sa.weights"]]
   if (is.null(sa.weights)) sa.weights <- rep.int(1, length(weight))
 

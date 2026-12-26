@@ -1,5 +1,17 @@
 # To integrate into 2.0.0 notes
 
+- `TreeLength(inapplicable = "xform")` no longer depends on the order of a tree's
+  tip labels when the tree lacks some of the taxa in `dataset`.  Trees are now
+  always rooted on the first taxon of `dataset` that they contain.
+
+- `TreeLength()`, `MaximizeParsimony()` and `TaxonInfluence()` with a `hierarchy`
+  no longer fail with "Dataset does not contain an inapplicable token" when every
+  taxon coded `-` is left out.  `ValidateHierarchy()` accepts such datasets.
+
+- Scoring with a `hierarchy` no longer fails with "Characters in a hierarchy block
+  must have equal weights" when leaving out taxa makes characters with different
+  weights identical.
+
 - Requires TreeDist >= 2.10.0, the first release to export a function that the
   concordance measures use. `WideSample()` now directs users to install
   'Coreset' from CRAN.
@@ -97,7 +109,10 @@
 - `MaximizeParsimony()` now keeps to `maxSeconds`, and responds promptly to an
   interrupt. Previously, sectorial searches, tree fusing and the listing of
   equally short trees could each run on for seconds past the limit, particularly
-  with inapplicable tokens or several threads.
+  with inapplicable tokens or several threads.  With `concavity = "profile"`,
+  the limit applies once profiles have been calculated, which can take longer
+  than the search; to calculate them only once, pass the output of
+  `PrepareDataProfile()` as `dataset`.
 
 - `MaximizeParsimony()` now sets `timed_out = TRUE` when `maxSeconds` cuts short
   the final listing of equally short trees, as documented. Previously an
@@ -114,7 +129,12 @@
   optimal tree.  Previously some equally good neighbours could be missed,
   particularly in datasets with inapplicable tokens.  Searches that find fewer
   than `poolMaxSize` trees may take longer as a result; set `maxSeconds` to
-  limit the time available.
+  limit the time available.  The time spent is reported as `enum_ms` in the
+  `timings` attribute.
+- Searches with `inapplicable = "hsj"` or `"xform"` are many times faster on
+  datasets of 65 or more leaves with inapplicable tokens outside the
+  hierarchy.  Trees that a search visits only in passing are no longer checked
+  exhaustively for improvements.
 - Constrained searches no longer return trees that break the constraint when
   `constraint` also contains a character that is ignored as trivial (for
   example, one that codes a single outgroup taxon `0` and all others `1`), or a
@@ -138,10 +158,10 @@
   of zero-weight characters, instead of reporting their length as zero, which
   also gave them infinite consistency indices in `Consistency()`.
 
-- `TreeLength()` under implied weights now scores a single tree in units of
-  `steps * scale` when `attr(dataset, "weight")` contains fractional weights,
+- `TreeLength()` under implied weights or profile parsimony now scales the score
+  of a single tree when `attr(dataset, "weight")` contains fractional weights,
   matching its score for a list of trees, and the score reported by
-  `MaximizeParsimony()`.
+  `MaximizeParsimony()`.  `SuccessiveWeights()` now applies the same scale.
 
 - Character weights so large that tree scores could exceed the range of an
   integer now produce an error, instead of a wrong and often negative score.
@@ -149,8 +169,9 @@
   that have fractional weights.  Previously, each such character was treated as
   hundreds of identical copies, so every replicate was close to the full dataset
   and support values were overstated.  If any weight is fractional, each
-  character is now drawn whole and keeps its weight.  Results with whole-number
-  weights are unchanged.
+  character is now drawn whole and keeps its weight.  Whole-number weights are
+  resampled as before, though changes to the search mean that a given random seed
+  may produce different trees, particularly under implied weights.
 - Character weights are now respected when a `hierarchy` is used
   (`inapplicable = "hsj"` or `"xform"`) in `TreeLength()`,
   `MaximizeParsimony()` and `Resample()`.  Previously, ordinary characters with
@@ -242,6 +263,11 @@
 
 - `PlotCharacter()` accepts a named `tokenCol`, matching colours to tokens by
   name, instead of failing with an error.
+- `WideSample()` no longer calculates every pairwise distance, which could take
+  hours, when this is expected to take longer than `maxSeconds`; unless `effort`
+  is specified, it uses the faster `FarFirst()` approach instead.
+  `WideSample(n = 1)` now returns a central tree, rather than a peripheral one,
+  from sets too large for a distance matrix.
 - `WideSample()` no longer selects similar trees when `dist` is a measure of
   similarity.  `TreeDist::NyeSimilarity()` is now used as a distance; other
   similarity functions, such as `TreeDist::MASTSize()`, and matrices whose
@@ -303,6 +329,14 @@
   former number of moves. Lower values of `whichMove` give the same tree as
   before.
 
+- `SPR()` and `SPRSwap()` can now reach every tree one SPR move away. When
+  breaking an edge, they never moved the part of the tree that contained the
+  root, so could not reach some trees (up to 6 of 56 with seven leaves).
+  The tree returned for a given random seed therefore changes, as do the results
+  of `TreeSearch()` and `Ratchet()` when `SPRSwap()` is among the swappers.
+  `SPR(mergeEdge = )` now accepts an edge below `edgeToBreak`, instead of giving
+  an error.
+
 - `SPRMoves()` and `TBRMoves()` are many times faster on large trees.
 
 - `SuccessiveApproximations(outgroup = )` now accepts an outgroup that is not
@@ -346,7 +380,8 @@
 - New `Bremer()` calculates Bremer (decay) support for each clade of a reference
   tree.  The approximate `method = "pool"` warns when a clade occurs in every
   sampled tree: such clades are reported as `Inf` because their support could not
-  be estimated, not because it is high.
+  be estimated, not because it is high.  Clades that a topological `constraint`
+  requires are reported as `NA`.
 
 - New `SuboptimalTrees()` returns every tree the search retained within a given
   number of steps of the optimum, each annotated with its parsimony score, for
@@ -573,15 +608,12 @@
   you are handed rather than of a rooting discarded during search.  It is an
   upper bound on the rooting-free minimum, exceeding it by at most the total
   number of secondary characters across hierarchy blocks (attained exactly by
-  87--98% of rootings in simulation).  This changes reporting only -- what the
-  search optimizes is untouched.
+  87--98% of rootings in simulation).
 
-  `MaximizeParsimony()` now also warns when the trees it returns do not share a
-  length at that common rooting, which can happen because pool membership is
-  still decided on scores taken at differing rootings.  Only the x-transformation
-  is affected; HSJ reporting is deliberately unchanged, since there
-  rooting-invariance is a property the method requires rather than a convention
-  to pick -- and it is now delivered, as the next entry describes.
+  Searches also compare trees by this score.  Previously, a tree could be
+  accepted on its score at another rooting, so the trees returned could differ in
+  length, and shorter or equally short trees could be missed.  Only the
+  x-transformation is affected.
 
 - `inapplicable = "hsj"` scores no longer depend on where the tree is rooted.
   Hopkins & St John (2021) define the score as a minimum over internal-node
@@ -611,13 +643,14 @@
   wherever every taxon shares the controlling primary's presence, and Figure 1
   of the paper still scores 7 and 5.
 
-  Unlike the x-transformation change above, this one alters what the search
-  optimizes: the criterion is now a function of the unrooted tree, so
+  This too alters what the search optimizes: the criterion is now a function of the unrooted tree, so
   `MaximizeParsimony()`'s reported score matches `TreeLength()` of the trees it
   returns without any re-scoring, and every tree in a returned set shares that
   length.  A secondary character is treated as unconstrained only at taxa whose
   controlling primary cannot code the structure present; where the primary is
-  ambiguous but a secondary was observed, that observation still counts.
+  ambiguous but a secondary was observed, that observation still counts.  (Under
+  `inapplicable = "xform"`, it does not: a taxon whose controlling primary is
+  `"?"` is treated as wholly unknown.)
 
 - `inapplicable = "hsj"` no longer counts a secondary character coded `"-"` as
   differing from its other states where the controlling primary is `"?"` or

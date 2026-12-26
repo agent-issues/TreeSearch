@@ -1,4 +1,5 @@
 #include "ts_sankoff.h"
+#include "ts_data.h"
 #include <algorithm>
 #include <cstring>
 
@@ -182,6 +183,112 @@ void sankoff_uppass(
       optimal_states[child] = best_s;
     }
   }
+}
+
+// =========================================================================
+// DataSet bridge
+// =========================================================================
+
+SankoffData sankoff_data(const DataSet& ds) {
+  SankoffData sd;
+  sd.n_tips = ds.n_tips;
+  sd.n_chars = ds.sankoff_n_chars;
+  sd.max_states = ds.sankoff_max_states;
+  sd.chars.resize(sd.n_chars);
+  const int ms = ds.sankoff_max_states;       // source block row-stride
+  for (int ch = 0; ch < sd.n_chars; ++ch) {
+    const int ns = ds.sankoff_n_states[ch];   // per-character state count
+    sd.chars[ch].n_states = ns;
+    sd.chars[ch].forced_root_state = ds.sankoff_forced_root[ch];
+    // sankoff_score_char reads cost_matrix at the per-character stride,
+    // cost_matrix[s * ns + t]; the source block in ds.sankoff_cost_matrices
+    // is laid out at the max_states stride (unpack_xform writes
+    // dst[r * max_states + c]). Compact the top-left ns x ns block down to
+    // the ns stride here, exactly as ts_sankoff_test does. Copying the whole
+    // max_states^2 block verbatim left a stride mismatch whenever
+    // ns < max_states (two recoded Sankoff chars of differing state counts):
+    // rows s > 0 were then read from the zero-padded gap, silently treating
+    // transition (loss) costs as 0 and undercounting the tree's score.
+    sd.chars[ch].cost_matrix.resize(static_cast<size_t>(ns) * ns);
+    const double* src = ds.sankoff_cost_matrices.data() +
+        static_cast<size_t>(ch) * ms * ms;
+    for (int r = 0; r < ns; ++r) {
+      for (int c = 0; c < ns; ++c) {
+        sd.chars[ch].cost_matrix[static_cast<size_t>(r) * ns + c] =
+            src[static_cast<size_t>(r) * ms + c];
+      }
+    }
+  }
+  sd.tip_costs = ds.sankoff_tip_costs;
+  return sd;
+}
+
+// =========================================================================
+// Neighbourhood scoring
+// =========================================================================
+
+SankoffTerm::SankoffTerm(const SankoffData& data, int i_char)
+    : ns_(data.chars[i_char].n_states),
+      forced_root_(data.chars[i_char].forced_root_state),
+      cost_(data.chars[i_char].cost_matrix) {
+  const size_t ns = ns_;
+  cost_t_.resize(ns * ns);
+  for (size_t s = 0; s < ns; ++s) {
+    for (size_t t = 0; t < ns; ++t) cost_t_[t * ns + s] = cost_[s * ns + t];
+  }
+  tips_.resize(ns * data.n_tips);
+  for (int tip = 0; tip < data.n_tips; ++tip) {
+    const double* src = data.tip_costs.data() + tip * data.stride() +
+        static_cast<size_t>(i_char) * data.max_states;
+    std::copy(src, src + ns, tips_.data() + tip * ns);
+  }
+  node_.resize(ns);
+}
+
+SankoffTerm::Message SankoffTerm::tip(int t) {
+  const double* src = tips_.data() + static_cast<size_t>(t) * ns_;
+  std::copy(src, src + ns_, node_.data());
+  return pass_node(cost_t_);
+}
+
+SankoffTerm::Message SankoffTerm::root() {
+  const bool forced = forced_root_ >= 0 && forced_root_ < ns_;
+  const Message out = costs_.size();
+  costs_.resize(out + ns_,
+                forced ? std::numeric_limits<double>::infinity() : 0.0);
+  if (forced) costs_[out + forced_root_] = 0.0;
+  return out;
+}
+
+SankoffTerm::Message SankoffTerm::pass(const std::vector<double>& rows,
+                                       Message a, Message b) {
+  for (int s = 0; s < ns_; ++s) node_[s] = costs_[a + s] + costs_[b + s];
+  return pass_node(rows);
+}
+
+SankoffTerm::Message SankoffTerm::pass_node(const std::vector<double>& rows) {
+  const double INF = std::numeric_limits<double>::infinity();
+  const Message at = costs_.size();
+  costs_.resize(at + ns_, INF);
+  double* out = costs_.data() + at;
+  for (int i = 0; i < ns_; ++i) {
+    const double base = node_[i];
+    if (base == INF) continue;
+    const double* row = rows.data() + static_cast<size_t>(i) * ns_;
+    for (int j = 0; j < ns_; ++j) {
+      const double val = row[j] + base;
+      out[j] = val < out[j] ? val : out[j];
+    }
+  }
+  return at;
+}
+
+double SankoffTerm::close(Message a, Message b, Message c) const {
+  double best = std::numeric_limits<double>::infinity();
+  for (int s = 0; s < ns_; ++s) {
+    best = std::min(best, costs_[a + s] + costs_[b + s] + costs_[c + s]);
+  }
+  return best;
 }
 
 } // namespace ts
