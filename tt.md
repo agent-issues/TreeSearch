@@ -10,7 +10,7 @@ Fixes four cases in which reordering or rooting a tree returned an invalid tree 
 
 **3. Trees with two leaves.** `RootOnNode(ape::read.tree(text = "(a:1,b:2);"), 1)` deleted a leaf. A tree with two leaves can't be unrooted, so it is now returned unchanged.
 
-**4. `Pruningwise()` with a single-child root.** For `(((a,b),c,d));` it listed one edge twice and left out another. A count of a node's edges could carry over from one pass through the tree to the next; it is now reset. `Cladewise()`, `ApePostorder()` and `Pruningwise()` also accept valid trees with as many internal nodes as leaves, such as `((a,b));`, which they used to refuse.
+**4. `Pruningwise()` with a single-child root.** For `(((a,b),c,d));` it listed one edge twice and left out another. A count of a node's edges could carry over from one pass through the tree to the next; it is now reset. On some such trees, the repeated edges were also written past the end of the result, so R could crash. Released 2.5.0 is affected. `Cladewise()`, `ApePostorder()` and `Pruningwise()` also accept valid trees with as many internal nodes as leaves, such as `((a,b));`, which they used to refuse.
 
 **5. `RootTree()` on an edge matrix.** `RootTree(Preorder(ape::read.tree(text = "((a,b),(c,d),e);"))[["edge"]], c(1, 3))` stopped with "`outgroup` exceeds number of nodes"; the same call on the tree returned it unchanged. The matrix method now uses the tree method, so it gives the same root, and no longer ignores `fallback`. This adds 5 to 12 µs per call.
 
