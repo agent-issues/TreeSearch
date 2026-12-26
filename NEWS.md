@@ -331,6 +331,9 @@
 - `EasyTrees()` treats spreadsheet cells that contain only a non-breaking space as
   blank, rather than as a character state.
 
+- `EasyTrees()` explains why trees can't be scored if the dataset lacks some of
+  their taxa, or if they are not fully resolved.
+
 - `EasyTrees()` recognizes spreadsheets whose file extension is in capitals.
 
 - `EasyTrees()` no longer silently applies "Exclude taxa" to the next dataset.
