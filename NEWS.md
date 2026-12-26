@@ -12,6 +12,15 @@
   crashing R.  Its memory use no longer increases with values of `steps` that
   exceed the number of leaves.
 
+- A controlling character in a `CharacterHierarchy()` may now be coded `{01}`,
+  which is scored exactly as `?`.  Previously, such datasets were rejected.
+
+- `HierarchyFromNames()` recognizes tags that contain underscores, so
+  `sub_long_tail_colour` now depends on `sup_long_tail`.  It warns if a name
+  matches several controlling characters, and gives an error if two controlling
+  characters share a tag.  Its help no longer states that nested hierarchies are
+  detected from character names.
+
 - `TreeLength(inapplicable = "xform")` no longer depends on the order of a tree's
   tip labels when the tree lacks some of the taxa in `dataset`.  Trees are now
   always rooted on the first taxon of `dataset` that they contain.
