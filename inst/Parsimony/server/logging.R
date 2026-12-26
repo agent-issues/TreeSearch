@@ -103,6 +103,7 @@
   # Are leaf labels unchanged by writing them to, and reading from, a NEXUS file?
   # 'ape' drops quotation marks, for example.
   LabelsStorable <- function(labels) {
+    labels <- as.character(labels) # Drop any hash table that fastmatch attached
     nexFile <- tempfile(fileext = ".nex")
     on.exit(unlink(nexFile))
     asRead <- tryCatch({
@@ -120,7 +121,7 @@
   # The code also restores any labels that StashTrees() replaced.
   RenumberCode <- function() {
     first <- r$allTrees[[1]]
-    labels <- first[["tip.label"]]
+    labels <- as.character(first[["tip.label"]])
     if (!LabelsStorable(labels)) {
       return(c(
         "# Restore names that contain characters not supported in tree files",
