@@ -66,6 +66,12 @@
 
 - `TBR()` no longer fails at random when given a tree with four leaves.
 
+- NNI, SPR and TBR functions, including `cNNI()` and `cSPR()`, now report the order
+  of edges in the trees that they return correctly.  Trees derived from a tree
+  labelled as in postorder could be misread by other functions, with splits lost.
+  These functions, `SPRMoves()` and `TBRMoves()` also remove edge lengths and node
+  labels, which were attached to the wrong edges and nodes.
+
 - `TreeLength(inapplicable = "xform")` no longer depends on the order of a tree's
   tip labels when the tree lacks some of the taxa in `dataset`.  Trees are now
   always rooted on the first taxon of `dataset` that they contain.
