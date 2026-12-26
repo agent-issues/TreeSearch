@@ -319,6 +319,11 @@
 
 - `PlotCharacter()` accepts a named `tokenCol`, matching colours to tokens by
   name, instead of failing with an error.
+- `WideSample()` now warns if the exact solver (`effort = 4`, or the default
+  with up to 200 trees) runs out of time before proving that its selection is
+  optimal, and returns the `DropAdd()` selection if that is more diverse.
+  With `maxSeconds = Inf`, it now searches until it finds the optimum, instead
+  of returning its starting point.
 - `WideSample()` no longer calculates every pairwise distance, which could take
   hours, when this is expected to take longer than `maxSeconds`; unless `effort`
   is specified, it uses the faster `FarFirst()` approach instead.
