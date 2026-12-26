@@ -4,12 +4,18 @@ library(TreeTools)
 start_log <- function(dataset = NULL, allTrees = NULL) {
   env <- new.env()
   env$r <- list2env(list(dataset = dataset, allTrees = allTrees,
-                         trees = allTrees, sortTrees = FALSE))
+                         trees = allTrees, sortTrees = FALSE,
+                         loadedFile = "data.txt"))
   env$session <- list(token = "test-logging")
   env$logging <- FALSE
   env$.DateTime <- function() "now"
-  env$Enquote <- function(x) paste0("\"", x, "\"")
-  env$EnC <- function(x) deparse(x)
+  # Use the definitions in global.R, which can't be sourced without side effects
+  for (line in parse(test_path("../../global.R"), keep.source = FALSE)) {
+    if (is.call(line) && identical(line[[1]], quote(`<-`)) &&
+        as.character(line[[2]])[1] %in% c("Enquote", "EnC")) {
+      eval(line, env)
+    }
+  }
   env$HaveData <- function() !is.null(env$r$dataset)
   env$AnyTrees <- function() length(env$r$trees) > 0
   source(test_path("../../server/logging.R"), local = env)
@@ -63,4 +69,48 @@ test_that("Plot scripts number leaves as the app does", {
   newick <- ape::read.tree(text = c("(a, (b, (c, d)));", "(a, (d, (c, b)));"))
   expect_null(start_log(allTrees = RenumberTips(newick, letters[1:4]))$
                 RenumberCode())
+})
+
+# Names that would end a string or comment, or that NEXUS files alter
+awkward <- c("\"Megalo\"_kochi", "O'Brien_sp.", "a\\", "b,c;[d]", "(e)", "f g",
+             "g\nh", "\"); i(\"")
+
+test_that("Exported code reproduces awkward names", {
+  log <- start_log()
+  on.exit(unlink(log$cmdLogFile))
+  expect_equal(eval(parse(text = log$EnC(awkward))), awkward)
+  expect_equal(eval(parse(text = log$Enquote(awkward[[8]]))), awkward[[8]])
+  expect_equal(eval(parse(text = log$EnC(c(1.5, 2)))), c(1.5, 2))
+
+  log$r$plotLog <- NULL
+  log$LogCommentP(paste("Plot", awkward))
+  expect_length(parse(text = log$r$plotLog), 0)
+  # Blank lines are retained
+  log$r$plotLog <- NULL
+  log$LogCommentP(c("One", "", "Two"), 0)
+  expect_equal(log$r$plotLog, c("# One", "# ", "# Two"))
+})
+
+test_that("Plot scripts restore names that tree files can't hold", {
+  # In the app, trees may not be numbered in the order in which leaves occur
+  trees <- RenumberTips(as.phylo(0:3 * 1000, 8, tipLabels = awkward),
+                        rev(awkward))
+  dataset <- StringToPhyDat("00001111", awkward)
+  FromScript <- function(log) {
+    log$StashTrees(log$r$allTrees)
+    treeFile <- file.path(tempdir(), log$LastFile("tree"))
+    on.exit(unlink(c(treeFile, log$cmdLogFile)))
+    env <- list2env(list(dataset = log$r$dataset,
+                         trees = ape::read.nexus(treeFile, force.multi = TRUE)))
+    eval(parse(text = log$RenumberCode()), env)
+    env$trees
+  }
+  for (dat in list(NULL, dataset, dataset[rev(awkward)])) {
+    asRead <- FromScript(start_log(dat, trees))
+    expect_length(asRead, 4)
+    for (i in 1:4) {
+      expect_equal(asRead[[i]]$tip.label, rev(awkward))
+      expect_equal(asRead[[i]]$edge, trees[[i]]$edge)
+    }
+  }
 })

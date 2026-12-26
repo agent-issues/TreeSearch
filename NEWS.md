@@ -363,6 +363,9 @@
 
 - Labels that contain braces are now shown literally in messages.
 
+- R scripts exported from `EasyTrees()` run if taxon names contain quotation
+  marks, backslashes or other punctuation.
+
 - `EasyTrees()` retains taxon names when loading data from an Excel
   spreadsheet, instead of naming taxa after the column header (`Taxon1`,
   `Taxon2`, ...); the R script that it logs now does the same.
