@@ -559,9 +559,10 @@ search_server <- function(id, r, AnyTrees, HaveData, UpdateAllTrees, log_fns) {
         signif(ScoreTrees(r$trees, ds)),
         error = function (x) {
           if (HaveData() && AnyTrees()) {
-            cli::cli_alert(x[[2]])
-            cli::cli_alert_danger(x[[1]])
-            Notification(type = "error", conditionMessage(x))
+            # Refer to message by name: cli would run any code that it contains
+            msg <- conditionMessage(x)
+            cli::cli_alert_danger("{msg}")
+            Notification(type = "error", msg)
           }
           NULL
        })

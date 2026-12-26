@@ -291,6 +291,11 @@
   them.  Previously, they could be added to the results of the search if it
   matched the best score of an earlier search.
 
+- Leaf labels that contain text in `{braces}` are no longer evaluated as R code
+  when `CharacterLength()`, `TaxonInfluence()` or `EasyTrees()` display a message
+  that includes them.  Data and tree files from an untrusted source could
+  thus run code when used.
+
 - `EasyTrees()` retains taxon names when loading data from an Excel
   spreadsheet, instead of naming taxa after the column header (`Taxon1`,
   `Taxon2`, ...); the R script that it logs now does the same.

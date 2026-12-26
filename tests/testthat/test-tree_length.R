@@ -480,3 +480,15 @@ test_that("TreeLength xform treats '?' in controlling char as ambiguous", {
   expect_true(is.finite(score5))
   expect_equal(score5, score4)
 })
+
+test_that("Leaf labels are not evaluated as code", {
+  # cli evaluates text in {braces}
+  label <- "{stop('Evaluated')}"
+  dataset <- TreeTools::MatrixToPhyDat(matrix(
+    c(0, 0, 1, 1, 0,
+      0, 1, 1, 1, 0), 5, 2, dimnames = list(c(letters[1:4], label), NULL)))
+  small <- TreeTools::BalancedTree(letters[1:4])
+  expect_message(CharacterLength(small, dataset), label, fixed = TRUE)
+  expect_message(CharacterLength(TreeTools::BalancedTree(names(dataset)),
+                                 dataset[letters[1:4]]), label, fixed = TRUE)
+})

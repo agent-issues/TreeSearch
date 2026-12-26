@@ -897,9 +897,10 @@ consensus_server <- function(id, r,
           }
         },
         error = function(cond) {
-          cli::cli_alert_danger(cond)
-          Notification(type = "error", paste("Could not map character:",
-                                             conditionMessage(cond)))
+          # Refer to message by name: cli would run any code that it contains
+          msg <- conditionMessage(cond)
+          cli::cli_alert_danger("{msg}")
+          Notification(type = "error", paste("Could not map character:", msg))
           ErrorPlot("Could not map character")
           return()
         }
