@@ -896,3 +896,47 @@ test_that("Leaf names from tree files are marked as UTF-8", {
                Encoding(out$allTrees[[2]]$tip.label)[
                  match(logEnv$allTrees[[2]]$tip.label, taxa)])
 })
+
+test_that("Trees from TNT files are matched to taxa", {
+  matrixFile <- tempfile(fileext = ".tnt")
+  on.exit(unlink(matrixFile))
+  writeLines(c("xread", "3 4", "one 001", "two 011", "three 110", "four 100",
+               ";", "proc-;"), matrixFile)
+  Tread <- function(comment = "tree(s) from TNT") {
+    c(paste0("tread '", comment, "'"), "(0 (1 (2 3 )))*", "(0 (2 (1 3 )));",
+      "proc-;")
+  }
+  dataset <- MatrixToPhyDat(matrix(
+    c(0, 0, 1, 1), 4, dimnames = list(c("w", "x", "y", "z"), NULL)))
+  linked <- Tread(paste("tree(s) from TNT, for data in", matrixFile))
+  Texts <- function(out) vapply(out$notes, `[[`, "", "text")
+
+  # Names come from the dataset, whether or not the file names its source
+  for (input in list(linked, Tread())) {
+    out <- upload_trees(input, dataset = dataset)
+    expect_length(out$allTrees, 2)
+    expect_setequal(out$allTrees[[1]]$tip.label, names(dataset))
+    expect_match(out$readTreeFile, "TipLabels(dataset)", fixed = TRUE)
+    expect_match(Texts(out), "Inferring tip labels", all = FALSE)
+
+    # Dataset needed
+    out <- upload_trees(input)
+    expect_null(out$allTrees)
+    expect_match(Texts(out), "first load the corresponding dataset")
+  }
+
+  # Names in the same file take precedence
+  out <- upload_trees(c(readLines(matrixFile)[1:7], linked), dataset = dataset)
+  expect_setequal(out$allTrees[[1]]$tip.label, c("one", "two", "three", "four"))
+  expect_equal(out$readTreeFile, "ReadTntTree(treeFile)")
+
+  # Named leaves
+  out <- upload_trees(c("tread", "(a (b (c d )))*", "(a (c (b d )));", "proc-;"),
+                      dataset = dataset)
+  expect_setequal(out$allTrees[[1]]$tip.label, letters[1:4])
+  expect_equal(out$readTreeFile, "ReadTntTree(treeFile)")
+
+  # Neither
+  expect_equal(Texts(upload_trees("Not a tree")),
+               "Trees not in a recognized format")
+})

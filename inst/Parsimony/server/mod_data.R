@@ -169,6 +169,53 @@ RecodeCode <- function(treesVar) {
   )
 }
 
+# Read trees from a TNT file.
+# Trees may refer to leaves by number, in which case names are taken from any
+# matrix in the same file, or otherwise from `dataset`.
+# Returns a list: `trees`, and the `code` that reads them; or NULL on failure.
+ReadTntFile <- function(filepath, dataset) {
+  # Files that TNT names as the source of its data are not used: they are sought
+  # in an empty directory
+  emptyDir <- tempfile("empty-")
+  dir.create(emptyDir)
+  on.exit(unlink(emptyDir, recursive = TRUE))
+  Quietly <- function(expr) {
+    withCallingHandlers(expr, warning = function(w) {
+      if (grepl("incomplete final line", conditionMessage(w),
+                ignore.case = TRUE)) {
+        invokeRestart("muffleWarning")
+      }
+    })
+  }
+  Result <- function(trees, code) {
+    if (is.null(trees)) NULL else list(trees = trees, code = code)
+  }
+  NamesFromData <- function(cond) {
+    if (length(dataset) < 3L) {
+      return(NULL)
+    }
+    tryCatch(
+      Result(suppressWarnings(
+        ReadTntTree(filepath, tipLabels = TipLabels(dataset))
+      ), "ReadTntTree(treeFile, tipLabels = TipLabels(dataset))"),
+      error = function(e) NULL
+    )
+  }
+  # ReadTntTree() may fail if names are needed, but there's no link to a file
+  tryCatch(
+    Result(Quietly(ReadTntTree(filepath, relativePath = emptyDir)),
+           "ReadTntTree(treeFile)"),
+    warning = NamesFromData,
+    error = NamesFromData
+  )
+}
+
+# Is this a file of trees from TNT?
+IsTntTrees <- function(filepath) {
+  any(grepl("^\\s*tread?\\b", suppressWarnings(readLines(filepath)),
+            ignore.case = TRUE, useBytes = TRUE))
+}
+
 # Do all trees have enough leaves to analyse?
 # TreeDist 2.15.0's ConsensusInfo(), called when looking for rogue taxa, ends the
 # R process, and thus every open session, if given trees with two leaves.
@@ -855,36 +902,16 @@ data_server <- function(id, r, parent_session, callbacks, log_fns) {
           stop("Next handler, please")
         }
       },
-      error = function(x) tryCatch(
-        # withCallingHandlers muffles the benign readLines "incomplete final
-        # line" warning from ReadTntTree before it reaches the outer warning
-        # handler (which is for genuine TNT tip-label warnings only).
-        withCallingHandlers(
-          {
-            r$readTreeFile <- "ReadTntTree(treeFile)"
-            ReadTntTree(tmpFile)
-          },
-          warning = function(w) {
-            if (grepl("incomplete final line", conditionMessage(w),
-                      ignore.case = TRUE)) {
-              invokeRestart("muffleWarning")
-            }
+      error = function(x) {
+        tnt <- ReadTntFile(tmpFile, r$dataset)
+        if (!is.null(tnt)) {
+          r$readTreeFile <- tnt$code
+          if (grepl("tipLabels", tnt$code, fixed = TRUE)) {
+            Notification("Inferring tip labels from dataset", type = "warning")
           }
-        ),
-        warning = function(x) tryCatch({
-          Notification(as.character(x), type = "warning")
-          tryLabels <- TipLabels(r$dataset)
-          if (length(tryLabels) > 2) {
-            Notification("Inferring tip labels from dataset",
-                         type = "warning")
-            r$readTreeFile <-
-              "ReadTntTree(treeFile, tipLabels = TipLabels(dataset))"
-            ReadTntTree(tmpFile, tipLabels = tryLabels)
-          } else {
-            NULL
-          }
-        }, error = function(e) NULL),
-        error = function(e) NULL))))
+        }
+        tnt$trees
+      })))
 
       if (is.null(newTrees)) {
         # No trees found: check whether the file is a data file uploaded to
@@ -917,7 +944,13 @@ data_server <- function(id, r, parent_session, callbacks, log_fns) {
             type = "message"
           )
         } else {
-          Notification("Trees not in a recognized format", type = "error")
+          Notification(
+            if (IsTntTrees(tmpFile)) {
+              paste("Could not match trees to taxa. If they refer to taxa by",
+                    "number, first load the corresponding dataset.")
+            } else {
+              "Trees not in a recognized format"
+            }, type = "error")
         }
       } else if (!EnoughLeaves(newTrees)) {
         Notification(tooFewLeaves, type = "error")
