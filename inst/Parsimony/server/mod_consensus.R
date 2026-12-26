@@ -296,9 +296,20 @@ consensus_server <- function(id, r,
       Rogue::ColByStability(r$trees)
     })
 
+    # QuickRogue() requires at least three leaves that may be dropped
+    Droppable <- reactive(setdiff(tipLabels(), input$neverDrop))
+    CanDrop <- reactive(length(Droppable()) > 2L)
+
     # Do not log code here: it would be missing from the log whenever the result
     # is retrieved from the cache, which is shared between sessions.
     RogueAnalysis <- bindCache(reactive({
+      if (!CanDrop()) {
+        # In the format of QuickRogue(), with nothing to gain by dropping leaves
+        return(data.frame(num = seq_len(length(Droppable()) + 1L) - 1L,
+                          taxNum = c(NA, match(Droppable(), tipLabels())),
+                          taxon = c(NA, Droppable()),
+                          rawImprovement = 0, IC = 0))
+      }
       withProgress(
         message = "Identifying rogues", value = 0.99,
         Rogue::QuickRogue(r$trees, neverDrop = input$neverDrop,
@@ -307,7 +318,9 @@ consensus_server <- function(id, r,
     }), r$treeHash, input$neverDrop, consP())
 
     Rogues <- reactive({
-      if (AnyTrees() && inherits(r$trees, "multiPhylo")) {
+      if (AnyTrees() && inherits(r$trees, "multiPhylo") && !CanDrop()) {
+        RogueAnalysis()
+      } else if (AnyTrees() && inherits(r$trees, "multiPhylo")) {
         LogComment("Check for rogue taxa", 2)
         LogComment(paste0(
           "Use RogueTaxa() in place of QuickRogue() for a more complete ",

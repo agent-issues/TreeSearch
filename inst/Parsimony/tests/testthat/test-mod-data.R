@@ -847,3 +847,16 @@ test_that("Redundant brackets do not affect whether trees count as resolved", {
   sys.source("../../server/mod_consensus.R", consEnv)
   expect_equal(consEnv$IsResolved(loaded$allTrees), c(TRUE, FALSE))
 })
+
+test_that("Trees with fewer than three leaves are refused", {
+  nexus <- c("#NEXUS", "BEGIN TREES;", "TREE a = [&R] (a,b);",
+             "TREE b = [&R] (a,b);", "END;")
+  for (input in list(c("(a,b);", "(a,b);"), "((a,b));", nexus,
+                     c("(a,b,c);", "(a,b);"))) {
+    out <- upload_trees(input)
+    expect_null(out$allTrees)
+    expect_match(vapply(out$notes, `[[`, "", "text"), "three or more leaves")
+    expect_length(out$code, 0)
+  }
+  expect_length(upload_trees(c("(a,b,c);", "((a,b),c);"))$allTrees, 2)
+})

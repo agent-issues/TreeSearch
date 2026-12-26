@@ -363,6 +363,9 @@
   A file of trees with a redundant outer bracket, such as `(((a, b), (c, d)));`,
   could crash R, ending every open session.
 
+- `EasyTrees()` does not load trees with fewer than three leaves, which could
+  crash R.  "Never drop" can be used with nearly every leaf selected.
+
 - After trees are loaded from a file, the next search in `EasyTrees()` replaces
   them.  Previously, they could be added to the results of the search if it
   matched the best score of an earlier search.
