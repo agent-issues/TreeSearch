@@ -37,7 +37,7 @@ JackknifeTree(
 \item{tree}{A fully-resolved starting tree in \code{\link[ape]{phylo}} format,
 with the desired outgroup.
 Must contain every taxon in \code{dataset}.
-Edge lengths are not supported and will be removed.}
+Edge lengths and node labels are not supported and will be removed.}
 
 \item{dataset}{a dataset in the format required by \code{TreeScorer()}; the
 default \code{\link[=EdgeListScore]{EdgeListScore()}} requires a \code{\link[=PrepareData]{ParsimonyData}}

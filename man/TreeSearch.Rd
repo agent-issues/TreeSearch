@@ -70,28 +70,31 @@ and returns a list with modified vectors; for example \code{\link[=SPRSwap]{SPRS
 \item{maxIter}{Numeric specifying maximum number of iterations to perform
 before abandoning the search.}
 
-\item{maxHits}{Numeric specifying maximum times to hit the best pscore
+\item{maxHits}{Numeric specifying maximum times to hit the best score
 before abandoning the search.}
 
 \item{stopAtPeak}{Logical specifying whether to terminate search once a
 subsequent iteration recovers a sub-optimal score.
-Will be overridden if a passed function has an attribute \code{stopAtPeak} set by
-\code{attr(FunctionName, "stopAtPeak") <- TRUE}.}
+\code{Ratchet()} overrides this value for any member of \code{swappers} with an
+attribute \code{stopAtPeak}, set by \code{attr(FunctionName, "stopAtPeak") <- TRUE}.}
 
 \item{stopAtPlateau}{Integer. If > 0, tree search will terminate if the score
 has not improved after \code{stopAtPlateau} iterations.
-Will be overridden if a passed function has an attribute \code{stopAtPlateau} set
-by \code{attr(FunctionName, "stopAtPlateau") <- TRUE}.}
+\code{Ratchet()} overrides this value for any member of \code{swappers} with an
+attribute \code{stopAtPlateau}, set by
+\code{attr(FunctionName, "stopAtPlateau") <- 10L}.}
 
 \item{verbosity}{Numeric specifying level of detail to display in console:
 larger numbers provide more verbose feedback to the user.}
 
-\item{\dots}{further arguments to pass to \code{TreeScorer()}.}
+\item{\dots}{further arguments to pass to \code{TreeScorer()}, or to
+\code{EdgeListSearch()}: for example, \code{stopAtScore}, a score at which to end the
+search.}
 
 \item{tree}{A fully-resolved starting tree in \code{\link[ape]{phylo}} format,
 with the desired outgroup.
 Must contain every taxon in \code{dataset}.
-Edge lengths are not supported and will be removed.}
+Edge lengths and node labels are not supported and will be removed.}
 
 \item{InitializeData, CleanUpData}{Deprecated and will be removed in a
 future release.  Prepare \code{dataset} yourself (e.g. with
@@ -101,11 +104,9 @@ your own \code{on.exit()} if your \code{TreeScorer} holds an external resource
 that needs releasing.}
 }
 \value{
-\code{TreeSearch()} returns a tree, with an attribute \code{pscore} conveying its
-parsimony score.
-#" Note that the parsimony score will be inherited from the tree"s
-attributes, which is only valid if it was generated using the same
-\code{data} that is passed here.
+\code{TreeSearch()} returns a tree, with attributes \code{score}, giving its score
+according to \code{TreeScorer()}, and \code{hits}, giving the number of times that the
+search found this score.
 
 \code{EmptyPhyDat()} returns a \code{phyDat} object comprising a single
 null character, coded with state zero for every leaf in \code{tree}.

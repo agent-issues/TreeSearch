@@ -47,7 +47,7 @@ and returns a list with modified vectors; for example \code{\link[=SPRSwap]{SPRS
 \item{verbosity}{Numeric specifying level of detail to display in console:
 larger numbers provide more verbose feedback to the user.}
 
-\item{...}{further arguments to pass to \code{TreeScorer()}.}
+\item{\dots}{further arguments to pass to \code{TreeScorer()}.}
 }
 \value{
 This function returns a list with two to four elements, corresponding to a binary tree:

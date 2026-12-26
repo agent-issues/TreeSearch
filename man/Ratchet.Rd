@@ -16,6 +16,7 @@ BootstrapTree(
   verbosity = 1L,
   stopAtPeak = FALSE,
   stopAtPlateau = 0L,
+  TreeScorer = EdgeListScore,
   ...
 )
 
@@ -96,27 +97,14 @@ larger numbers provide more verbose feedback to the user.}
 
 \item{stopAtPeak}{Logical specifying whether to terminate search once a
 subsequent iteration recovers a sub-optimal score.
-Will be overridden if a passed function has an attribute \code{stopAtPeak} set by
-\code{attr(FunctionName, "stopAtPeak") <- TRUE}.}
+\code{Ratchet()} overrides this value for any member of \code{swappers} with an
+attribute \code{stopAtPeak}, set by \code{attr(FunctionName, "stopAtPeak") <- TRUE}.}
 
 \item{stopAtPlateau}{Integer. If > 0, tree search will terminate if the score
 has not improved after \code{stopAtPlateau} iterations.
-Will be overridden if a passed function has an attribute \code{stopAtPlateau} set
-by \code{attr(FunctionName, "stopAtPlateau") <- TRUE}.}
-
-\item{\dots}{further parameters to send to \code{TreeScorer()}}
-
-\item{tree}{A fully-resolved starting tree in \code{\link[ape]{phylo}} format,
-with the desired outgroup.
-Must contain every taxon in \code{dataset}.
-Edge lengths are not supported and will be removed.}
-
-\item{InitializeData, CleanUpData}{Deprecated and will be removed in a
-future release.  Prepare \code{dataset} yourself (e.g. with
-\code{\link[=PrepareData]{PrepareData()}}) before
-calling \code{TreeSearch()}, rather than supplying these hooks; and use
-your own \code{on.exit()} if your \code{TreeScorer} holds an external resource
-that needs releasing.}
+\code{Ratchet()} overrides this value for any member of \code{swappers} with an
+attribute \code{stopAtPlateau}, set by
+\code{attr(FunctionName, "stopAtPlateau") <- 10L}.}
 
 \item{TreeScorer}{function to score a given tree.
 The function will be passed three parameters, corresponding to the
@@ -125,9 +113,26 @@ The default, \code{\link[=EdgeListScore]{EdgeListScore()}}, requires \code{datas
 \code{\link[=PrepareData]{ParsimonyData}} object (equal weights, implied
 weights or profile parsimony, according to how it was prepared).}
 
+\item{\dots}{further parameters to send to \code{TreeScorer()}}
+
+\item{tree}{A fully-resolved starting tree in \code{\link[ape]{phylo}} format,
+with the desired outgroup.
+Must contain every taxon in \code{dataset}.
+Edge lengths and node labels are not supported and will be removed.}
+
+\item{InitializeData, CleanUpData}{Deprecated and will be removed in a
+future release.  Prepare \code{dataset} yourself (e.g. with
+\code{\link[=PrepareData]{PrepareData()}}) before
+calling \code{TreeSearch()}, rather than supplying these hooks; and use
+your own \code{on.exit()} if your \code{TreeScorer} holds an external resource
+that needs releasing.}
+
 \item{Bootstrapper}{Function to perform bootstrapped rearrangements of tree.
 First arguments will be an \code{edgeList} and \code{dataset}.
-Should return a rearranged \code{edgeList}.}
+Should return a rearranged \code{edgeList}.
+If the function has an argument named \code{TreeScorer}, it will be sent the
+\code{TreeScorer} specified; if not, it must itself make sure that trees are
+scored using the intended criterion.}
 
 \item{swappers}{A list of functions to use to conduct edge rearrangement
 during tree search.
@@ -142,7 +147,12 @@ to make incremental tinkerings once an almost-optimal tree has been found.}
 to rearrange trees within \code{Bootstrapper()}.}
 
 \item{returnAll}{Set to \code{TRUE} to report all MPTs encountered during the
-search, perhaps to analyse consensus.}
+search, including the starting tree if it is optimal, perhaps to analyse
+consensus.
+Under the default \code{TreeScorer}, the position of the root does not affect the
+score, so trees that differ only in the position of the root are reported once.
+The score of a custom \code{TreeScorer} may depend on the root, so each rooting is
+reported.}
 
 \item{stopAtScore}{stop search as soon as this score is hit or beaten.}
 
