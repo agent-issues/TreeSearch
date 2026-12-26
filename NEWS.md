@@ -1,5 +1,9 @@
 # To integrate into 2.0.0 notes
 
+- `MaddisonSlatkin()` returns `-Inf` for a negative number of `steps`, instead of
+  crashing R.  Its memory use no longer increases with values of `steps` that
+  exceed the number of leaves.
+
 - `TreeLength(inapplicable = "xform")` no longer depends on the order of a tree's
   tip labels when the tree lacks some of the taxa in `dataset`.  Trees are now
   always rooted on the first taxon of `dataset` that they contain.
