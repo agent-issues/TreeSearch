@@ -43,8 +43,9 @@ cannot be detected.}
 
 \item{effort}{Integer solver tier, or \code{NULL} (default) to choose
 automatically by \code{length(trees)}.  \code{1} = \code{FarFirst()} (fast, matrix-free),
-\code{2} = \code{DropAdd()} (~99\%-optimal, deterministic), \code{3} = \code{Grasp()}
-(highest-quality heuristic, higher cost), \code{4} = exact optimum.
+\code{2} = \code{DropAdd()} (fast heuristic, deterministic), \code{3} = \code{Grasp()}
+(highest-quality heuristic, higher cost), \code{4} = exact optimum,
+if it can be proven within \code{maxSeconds}.
 Setting \code{effort} 2, 3 or 4 with a distance function fails when a tree set
 is too large to store the distance matrix in memory; pass a pre-computed
 \code{dist} or use \code{effort = 1} for such sets.}
@@ -92,8 +93,9 @@ dispatching to the appropriate Max-Min Diversity Problem solver from the
 \insertCite{Gonzalez1985}{TreeSearch} from a peripheral seed.
 Fast and matrix-free: the only feasible option for very large tree sets.}
 \item{\code{DropAdd()} (\code{effort = 2})}{Drop-add tabu search
-\insertCite{Porumbel2011}{TreeSearch}: a ~99\%-optimal heuristic that
-terminates at a deterministic plateau.
+\insertCite{Porumbel2011}{TreeSearch}: a fast heuristic that
+terminates at a deterministic plateau.  The diversity it attains is
+typically within 10\% of the optimum.
 Requires the full distance matrix.}
 \item{\code{Grasp()} (\code{effort = 3})}{GRASP with path relinking
 \insertCite{@Resende2010}{TreeSearch}: attains the highest \eqn{T_k} of the package's
@@ -104,7 +106,9 @@ achieved diversity is essentially unaffected).}
 \item{exact (\code{effort = 4})}{Node-packing integer program
 \insertCite{@Sayyady2016}{TreeSearch}: the proven optimum.  The solver is now
 sparse-matrix and heuristic warm-started, so it is practical up to a few
-hundred trees; it needs the \pkg{highs} package.  The optimal
+hundred trees; it needs the \pkg{highs} package.  If optimality cannot be
+proven within \code{maxSeconds}, a warning is given, and the best set found
+(by this solver or \code{DropAdd()}) is returned.  The optimal
 \emph{diversity} is deterministic, but when several subsets are tied-optimal
 the particular trees returned can vary with the session RNG.}
 }

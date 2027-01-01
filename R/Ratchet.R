@@ -8,7 +8,6 @@
 #' For usage pointers, see the 
 #' [vignette](https://ms609.github.io/TreeSearch/articles/custom.html).
 #'
-#' @inheritParams TreeTools::Renumber
 #' @param dataset a dataset in the format required by `TreeScorer()`; the
 #' default [`EdgeListScore()`] requires a [`ParsimonyData`][PrepareData]
 #' object.
@@ -17,6 +16,9 @@
 #' @param Bootstrapper Function to perform bootstrapped rearrangements of tree.
 #'  First arguments will be an `edgeList` and `dataset`.
 #'  Should return a rearranged `edgeList`.
+#'  If the function has an argument named `TreeScorer`, it will be sent the
+#'  `TreeScorer` specified; if not, it must itself make sure that trees are
+#'  scored using the intended criterion.
 #' @param swappers A list of functions to use to conduct edge rearrangement
 #'  during tree search.
 #'  Provide functions like \code{\link{NNISwap}} to shuffle root position,
@@ -28,7 +30,12 @@
 #' @param BootstrapSwapper Function such as \code{\link{RootedNNISwap}} to use 
 #' to rearrange trees within `Bootstrapper()`.
 #' @param returnAll Set to \code{TRUE} to report all MPTs encountered during the
-#'  search, perhaps to analyse consensus.
+#'  search, including the starting tree if it is optimal, perhaps to analyse
+#'  consensus.
+#'  Under the default `TreeScorer`, the position of the root does not affect the
+#'  score, so trees that differ only in the position of the root are reported once.
+#'  The score of a custom `TreeScorer` may depend on the root, so each rooting is
+#'  reported.
 #' @param ratchIter Stop when this many ratchet iterations have been performed.
 #' @param ratchHits Stop when this many ratchet iterations have found the same
 #' best score.
@@ -74,7 +81,7 @@
 #' \pkg{phangorn} package.
 #' 
 #' @family custom search functions
-#' @importFrom TreeTools RenumberEdges RenumberTips
+#' @importFrom TreeTools Preorder RenumberEdges RenumberTips RootTree
 #' @export
 Ratchet <- function(tree, dataset,
                     InitializeData = NULL,
@@ -93,7 +100,6 @@ Ratchet <- function(tree, dataset,
                     suboptimal = sqrt(.Machine[["double.eps"]]), ...) {
   .CheckArgOrder(tree, dataset, "Ratchet(tree, dataset)")
   epsilon <- sqrt(.Machine[["double.eps"]])
-  hits <- 0L
   if (dim(tree[["edge"]])[1] != 2 * tree[["Nnode"]]) {
     stop("tree must be bifurcating; try rooting with ape::root")
   }
@@ -122,7 +128,7 @@ Ratchet <- function(tree, dataset,
     if (verbosity > 1L) {
       message("*** Target score of ", stopAtScore, " met.")                     # nocov
     }
-    tree[["edge"]] <- cbind(edgeList[[1]], edgeList[[2]])
+    tree <- .SetEdgeList(tree, edgeList)
     attr(tree, "score") <- bestScore
     return(
       if (returnAll) {
@@ -137,9 +143,21 @@ Ratchet <- function(tree, dataset,
   }
   
   if (returnAll) {
-    nullForest <- vector("list", ratchIter)
-    forest <- nullForest
-    forestScores <- rep.int(NA, ratchIter)
+    # The starting tree is the first entry, as it may prove to be optimal
+    forest <- vector("list", ratchIter + 1L)
+    forest[[1]] <- edgeList
+    forestScores <- rep.int(NA_real_, ratchIter + 1L)
+    forestScores[[1]] <- bestScore
+  }
+  
+  # A `Bootstrapper` that lacks a `TreeScorer` argument may set its own scorer,
+  # which would conflict with one received through `...`.
+  # One whose only argument is `...` can only pass its arguments on.
+  bootArgs <- names(formals(Bootstrapper))
+  Bootstrap <- if ("TreeScorer" %in% bootArgs || identical(bootArgs, "...")) {
+    function(...) Bootstrapper(..., TreeScorer = TreeScorer)
+  } else {
+    Bootstrapper
   }
 
   iterationsWithBestScore <- 0
@@ -151,12 +169,12 @@ Ratchet <- function(tree, dataset,
         message(" - Generating new candidate tree by bootstrapping dataset.")   
       }
     }                                                                           # nocov end
-    candidate <- Bootstrapper(edgeList, initializedData,
-                              maxIter = bootstrapIter, maxHits = bootstrapHits,
-                              verbosity = verbosity - 2L,
-                              EdgeSwapper = BootstrapSwapper,
-                              stopAtPeak = stopAtPeak,
-                              stopAtPlateau = stopAtPlateau, ...)
+    candidate <- Bootstrap(edgeList, initializedData,
+                           maxIter = bootstrapIter, maxHits = bootstrapHits,
+                           verbosity = verbosity - 2L,
+                           EdgeSwapper = BootstrapSwapper,
+                           stopAtPeak = stopAtPeak,
+                           stopAtPlateau = stopAtPlateau, ...)
     candScore <- 1e+08
     
     if (verbosity > 2L) message(" - Rearranging from new candidate tree:")
@@ -182,8 +200,8 @@ Ratchet <- function(tree, dataset,
         edgeList <- candidate
         bestScore <- candScore
         if (returnAll) {
-          forest[[i]] <- candidate
-          forestScores[i] <- candScore
+          forest[[i + 1L]] <- candidate
+          forestScores[[i + 1L]] <- candScore
         }
         break
       }
@@ -196,8 +214,8 @@ Ratchet <- function(tree, dataset,
       message(" - Rearranged candidate tree scored ", candScore)                # nocov
     }
     if (returnAll && candScore < (bestScore + suboptimal)) { # Worth saving this tree in forest
-      forest[[i]] <- candidate
-      forestScores[i] <- candScore
+      forest[[i + 1L]] <- candidate
+      forestScores[[i + 1L]] <- candScore
     }
     if ((candScore + epsilon) < bestScore) {
       # New "best" tree
@@ -225,50 +243,56 @@ Ratchet <- function(tree, dataset,
   }
   
   if (returnAll) {
-    keepers <- !is.na(forestScores) & forestScores < bestScore + suboptimal
-    forestScores <- forestScores[keepers]
-    forest <- forest[keepers]
-    if (verbosity > 1L) {
+    keepers <- !is.na(forestScores) &
+      forestScores < bestScore + max(suboptimal, epsilon)
+    if (verbosity > 1L) {                                                       # nocov start
       message("\n - Keeping ", sum(keepers), 
-              " trees from iterations numbered:\n   ", which(keepers))
-    }
-    if (length(forest) > 1) {
-      forest[] <- lapply(forest, function (phy) {
-        x <- tree
-        x[["edge"]] <- cbind(phy[[1]], phy[[2]])
-        attr(x, "score") <- phy[[3]]
-        # Return to lapply: 
-        x})
-      ret <- unique(forest)
-      class(ret) <- "multiPhylo"
-      if (verbosity > 1L) {
-        message(" - Removing duplicates leaves ", length(ret), " unique trees")
-      }
-      uniqueScores <- vapply(ret, attr, double(1), "score")
-    } else if (length(forest) == 1) {
-      newEdge <- forest[[1]]
-      onlyTree <- tree
-      onlyTree[["edge"]] <- cbind(newEdge[[1]], newEdge[[2]])
-      attr(onlyTree, "score") <- newEdge[[3]]
-      ret <- structure(list(onlyTree), class = "multiPhylo")
-      uniqueScores <- newEdge[[3]]
-    } else {
-      stop("\nNo trees!? Is suboptimal set to a sensible (positive) value?")
+              " trees from iterations numbered (0 = starting tree):\n   ",
+              paste(which(keepers) - 1L, collapse = ", "))
+    }                                                                           # nocov end
+    ret <- .UniqueTopologies(
+      .mapply(function(edges, score) {
+        phy <- .SetEdgeList(tree, edges)
+        attr(phy, "score") <- score
+        phy
+      }, list(forest[keepers], forestScores[keepers]), NULL),
+      ignoreRoot = .IgnoresRoot(TreeScorer)
+    )
+    class(ret) <- "multiPhylo"
+    if (verbosity > 1L) {
+      message(" - Removing duplicates leaves ", length(ret), " unique trees")   # nocov
     }
     if (verbosity > 0L) {                                                       # nocov start
-      message("\nFound ", sum(uniqueScores == min(uniqueScores)),
-              " unique MPTs and ",
-              length(ret) - sum(uniqueScores == min(uniqueScores)), 
+      nBest <- sum(vapply(ret, attr, double(1), "score") < bestScore + epsilon)
+      message("\nFound ", nBest, " unique MPTs and ", length(ret) - nBest,
               " suboptimal trees.\n")
     }                                                                           # nocov end
     # Return:
     ret
   } else {
-    tree[["edge"]] <- cbind(edgeList[[1]], edgeList[[2]])
+    tree <- .SetEdgeList(tree, edgeList)
     attr(tree, "score") <- bestScore
     # Return:
     tree
   }
+}
+
+# Does the score of a tree depend on where it is rooted?
+# We can only be sure in the case of our own scorer.
+.IgnoresRoot <- function(TreeScorer) {
+  is.null(TreeScorer) || identical(TreeScorer, EdgeListScore)
+}
+
+# Remove trees with duplicate topologies, whatever their attributes.
+# `trees` must bear the same leaves, numbered identically.
+.UniqueTopologies <- function(trees, ignoreRoot = TRUE) {
+  edges <- lapply(trees, function(tree) {
+    edge <- tree[["edge"]]
+    # Preorder() numbers identical topologies identically
+    Preorder(if (ignoreRoot) RootTree(edge, 1L) else edge)
+  })
+  # Return:
+  trees[!duplicated(edges)]
 }
 
 #' Unique trees (ignoring "hits" attribute)
@@ -302,7 +326,8 @@ MultiRatchet <- function (tree, dataset, ratchHits = 10,
             stopAtScore = stopAtScore, ...)
   })
   scores <- vapply(trees, function (x) attr(x, "score"), double(1))
-  trees <- .UniqueExceptHits(trees[.AtBestScore(scores)])
+  trees <- .UniqueTopologies(trees[.AtBestScore(scores)],
+                             .IgnoresRoot(list(...)[["TreeScorer"]]))
   
   if (verbosity > 0L) {
     message("Found ", length(trees), " unique trees from ", nSearch,

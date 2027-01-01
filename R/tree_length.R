@@ -10,6 +10,10 @@
 #' \insertCite{Hopkins2021;textual}{TreeSearch} when
 #' `inapplicable = "hsj"` and a [`CharacterHierarchy`] is provided.
 #'
+#' Under implied weights, `TreeLength()` corrects for missing entries by default.
+#' [`TreeScore()`], [`TreeSearch()`], [`Ratchet()`] and [`Jackknife()`] do not:
+#' to reproduce the scores that they report, set `extended_iw = FALSE`.
+#'
 #' @param tree A tree of class `phylo`, a list thereof (optionally of class
 #' `multiPhylo`), or an integer -- in which case `tree` random trees will be 
 #' uniformly sampled.
@@ -600,6 +604,10 @@ FastCharacterLength <- function(tree, dataset) {
 #' `EdgeListScore()` is the low-level scorer used as the default `TreeScorer`
 #' by the custom-search functions; `TreeScore()` is a convenience wrapper that
 #' takes a `phylo` tree.  Most users want the higher-level [`TreeLength()`].
+#'
+#' Under implied weights, neither function corrects for missing entries, whereas
+#' `TreeLength()` does by default.  To obtain matching scores, use
+#' `TreeLength(extended_iw = FALSE)`.
 #'
 #' @template labelledTreeParam
 #' @param dataset A `ParsimonyData` object from [`PrepareData()`].

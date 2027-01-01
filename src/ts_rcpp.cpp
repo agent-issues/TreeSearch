@@ -8,6 +8,7 @@
 #include <random>
 #include <unordered_map>
 #include "ts_data.h"
+#include "ts_sankoff.h"
 #include "ts_tree.h"
 #include "ts_fitch.h"
 #include "ts_search.h"
@@ -1887,7 +1888,8 @@ static int unpack_runtime(List rt, ts::DrivenParams& params, int n_tips) {
       r_cb(Rcpp::List::create(
         Rcpp::Named("replicate") = pi.replicate,
         Rcpp::Named("max_replicates") = pi.max_replicates,
-        Rcpp::Named("best_score") = pi.best_score,
+        // An empty pool has no score, only a sentinel
+        Rcpp::Named("best_score") = pi.pool_size > 0 ? pi.best_score : NA_REAL,
         Rcpp::Named("hits_to_best") = pi.hits_to_best,
         Rcpp::Named("target_hits") = pi.target_hits,
         Rcpp::Named("pool_size") = pi.pool_size,
@@ -2057,23 +2059,22 @@ static void unpack_xform(Nullable<List> xformConfig,
     int n_xf = xf_list.size();
     int max_ns = 0;
     std::vector<int> ns_vec(n_xf);
-    std::vector<int> fr_vec(n_xf);
+    auto sd = std::make_shared<ts::SankoffData>();
+    sd->chars.resize(n_xf);
 
     for (int ch = 0; ch < n_xf; ++ch) {
       List rc = xf_list[ch];
       ns_vec[ch] = as<int>(rc["n_states"]);
-      fr_vec[ch] = as<int>(rc["forced_root_state"]);
+      sd->chars[ch].n_states = ns_vec[ch];
+      sd->chars[ch].forced_root_state = as<int>(rc["forced_root_state"]);
       if (ns_vec[ch] > max_ns) max_ns = ns_vec[ch];
     }
 
     ds.sankoff_n_chars = n_xf;
-    ds.sankoff_max_states = max_ns;
-    ds.sankoff_n_states = ns_vec;
-    ds.sankoff_forced_root = fr_vec;
+    sd->n_tips = tip_data.nrow();
+    sd->n_chars = n_xf;
+    sd->max_states = max_ns;
 
-    // Cost matrices: flat [n_chars * max_ns * max_ns]
-    ds.sankoff_cost_matrices.assign(
-        static_cast<size_t>(n_xf) * max_ns * max_ns, 0.0);
     for (int ch = 0; ch < n_xf; ++ch) {
       List rc = xf_list[ch];
       NumericMatrix cm = as<NumericMatrix>(rc["cost_matrix"]);
@@ -2088,18 +2089,20 @@ static void unpack_xform(Nullable<List> xformConfig,
                    "character %d has %d states (expected %d x %d)",
                    ch + 1, cm.nrow(), cm.ncol(), ch + 1, ns, ns, ns);
       }
-      double* dst = ds.sankoff_cost_matrices.data() +
-          static_cast<size_t>(ch) * max_ns * max_ns;
-      for (int r = 0; r < ns; ++r)
-        for (int c = 0; c < ns; ++c)
-          dst[r * max_ns + c] = cm(r, c);
+      ts::SankoffChar& sc = sd->chars[ch];
+      sc.cost_matrix.resize(static_cast<size_t>(ns) * ns);
+      for (int c = 0; c < ns; ++c)
+        for (int r = 0; r < ns; ++r)
+          sc.cost_matrix[static_cast<size_t>(r) * ns + c] = cm(r, c);
+      // The search only scores trees, so no longer needs a factored matrix
+      if (sc.find_factors()) std::vector<double>().swap(sc.cost_matrix);
     }
 
     // Tip costs: flat [n_tips * stride], stride = n_chars * max_ns
     int n_t = tip_data.nrow();
     int stride = n_xf * max_ns;
     const double INF = std::numeric_limits<double>::infinity();
-    ds.sankoff_tip_costs.assign(static_cast<size_t>(n_t) * stride, INF);
+    sd->tip_costs.assign(static_cast<size_t>(n_t) * stride, INF);
     for (int ch = 0; ch < n_xf; ++ch) {
       List rc = xf_list[ch];
       IntegerVector ts_r = as<IntegerVector>(rc["tip_states"]);
@@ -2133,7 +2136,7 @@ static void unpack_xform(Nullable<List> xformConfig,
       }
       for (int t = 0; t < n_t; ++t) {
         int state = ts_r[t];
-        double* tip_ptr = ds.sankoff_tip_costs.data() +
+        double* tip_ptr = sd->tip_costs.data() +
             t * stride + ch * max_ns;
         if (state == -1) {
           for (int s = 0; s < ns; ++s) tip_ptr[s] = 0.0;
@@ -2169,6 +2172,7 @@ static void unpack_xform(Nullable<List> xformConfig,
       }
     }
 
+    ds.sankoff = std::move(sd);
     ds.scoring_mode = ts::ScoringMode::XFORM;
   }
 }
@@ -3549,7 +3553,6 @@ double ts_hsj_score(
 // Sankoff parsimony scoring — test bridge
 // =========================================================================
 
-#include "ts_sankoff.h"
 
 // Build tree topology from R edge matrix (no DataSet needed).
 static void build_topo_from_edge(
@@ -3633,6 +3636,7 @@ List ts_sankoff_test(
     for (int r = 0; r < ns; ++r)
       for (int c = 0; c < ns; ++c)
         sd.chars[ch].cost_matrix[r * ns + c] = cm(r, c);
+    sd.chars[ch].find_factors();
   }
 
   // Validate tip_states_r has enough rows for all tips
@@ -3693,12 +3697,8 @@ List ts_sankoff_test(
     }
   }
 
-  // Score all characters
-  double total = ts::sankoff_score(
-      left_v.data(), right_v.data(),
-      postorder.data(), n_internal, n_tip, sd);
-
   // Per-character scores + node costs + uppass
+  double total = 0.0;
   NumericVector per_char(n_chars);
   IntegerMatrix opt_states(n_node, n_chars);
 
@@ -3711,6 +3711,7 @@ List ts_sankoff_test(
         left_v.data(), right_v.data(),
         postorder.data(), n_internal, n_tip,
         sc, ch_tip, stride, node_costs.data());
+    total += per_char[ch];
 
     std::vector<int> opt(n_node);
     ts::sankoff_uppass(

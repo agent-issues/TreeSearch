@@ -22,8 +22,9 @@
 #'     \insertCite{Gonzalez1985}{TreeSearch} from a peripheral seed.
 #'     Fast and matrix-free: the only feasible option for very large tree sets.}
 #'   \item{`DropAdd()` (`effort = 2`)}{Drop-add tabu search
-#'     \insertCite{Porumbel2011}{TreeSearch}: a ~99%-optimal heuristic that
-#'     terminates at a deterministic plateau.
+#'     \insertCite{Porumbel2011}{TreeSearch}: a fast heuristic that
+#'     terminates at a deterministic plateau.  The diversity it attains is
+#'     typically within 10% of the optimum.
 #'     Requires the full distance matrix.}
 #'   \item{`Grasp()` (`effort = 3`)}{GRASP with path relinking
 #'     \insertCite{@Resende2010}{TreeSearch}: attains the highest \eqn{T_k} of the package's
@@ -34,7 +35,9 @@
 #'   \item{exact (`effort = 4`)}{Node-packing integer program
 #'     \insertCite{@Sayyady2016}{TreeSearch}: the proven optimum.  The solver is now
 #'     sparse-matrix and heuristic warm-started, so it is practical up to a few
-#'     hundred trees; it needs the \pkg{highs} package.  The optimal
+#'     hundred trees; it needs the \pkg{highs} package.  If optimality cannot be
+#'     proven within `maxSeconds`, a warning is given, and the best set found
+#'     (by this solver or `DropAdd()`) is returned.  The optimal
 #'     *diversity* is deterministic, but when several subsets are tied-optimal
 #'     the particular trees returned can vary with the session RNG.}
 #' }
@@ -95,8 +98,9 @@
 #'   cannot be detected.
 #' @param effort Integer solver tier, or `NULL` (default) to choose
 #'   automatically by `length(trees)`.  `1` = `FarFirst()` (fast, matrix-free),
-#'   `2` = `DropAdd()` (~99%-optimal, deterministic), `3` = `Grasp()`
-#'   (highest-quality heuristic, higher cost), `4` = exact optimum.
+#'   `2` = `DropAdd()` (fast heuristic, deterministic), `3` = `Grasp()`
+#'   (highest-quality heuristic, higher cost), `4` = exact optimum,
+#'   if it can be proven within `maxSeconds`.
 #'   Setting `effort` 2, 3 or 4 with a distance function fails when a tree set
 #'   is too large to store the distance matrix in memory; pass a pre-computed
 #'   `dist` or use `effort = 1` for such sets.
@@ -316,7 +320,7 @@ WideSample <- function(
                 "or 3 (Grasp), or a larger `maxSeconds`.",
                 immediate. = TRUE)
       }
-      Coreset::ExactMaxMin(k = n, dmat, maxSeconds = maxSeconds)
+      .WideSampleExact(n, dmat, maxSeconds)
     }
   )
 
@@ -424,6 +428,33 @@ WideSample <- function(
        " trees exceeds the build ceiling (", ceiling, ") and no pre-computed ",
        "`dist` was supplied. Use `effort = 1` (FarFirst) for sets ",
        "this large, or pass a pre-computed distance matrix.")
+}
+
+#' Exact solver, with a fallback if it runs out of time
+#'
+#' If [Coreset::ExactMaxMin()] cannot prove that its solution is optimal within
+#' `maxSeconds`, the solution may be worse than that of the much faster
+#' [Coreset::DropAdd()], so the better of the two is returned, with a warning.
+#' @return Integer vector: indices of selected trees.
+#' @keywords internal
+.WideSampleExact <- function(n, dmat, maxSeconds) {
+  # Coreset 1.0.0 does not search at all if `maxSeconds` is infinite
+  exact <- Coreset::ExactMaxMin(k = n, dmat, maxSeconds = min(maxSeconds, 1e9))
+  if (!isFALSE(attr(exact, "proven"))) {
+    # Return:
+    return(exact)
+  }
+  warning("Could not prove within `maxSeconds` (", maxSeconds,
+          " s) that the selected trees are the most diverse possible; ",
+          "returning the best set found. Increase `maxSeconds` to search for ",
+          "longer.", call. = FALSE)
+  MinDist <- function(idx) {
+    sub <- dmat[as.integer(idx), as.integer(idx)]
+    min(sub[upper.tri(sub)])
+  }
+  dropAdd <- Coreset::DropAdd(n, dmat, maxSeconds = maxSeconds)
+  # Return:
+  if (MinDist(dropAdd) > MinDist(exact)) dropAdd else exact
 }
 
 #' Expected time to calculate distances

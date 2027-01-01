@@ -3,6 +3,17 @@
 #' Searches for a tree that is optimal under the Successive Approximations 
 #' criterion \insertCite{Farris1969}{TreeSearch}.
 #'
+#' Each iteration conducts a new search using the same engine as
+#' [`MaximizeParsimony()`], including sectorial search (with 12 or more leaves)
+#' and tree fusing.
+#' However, search settings are fixed, except where an argument is provided
+#' below: they do not adapt to the size of the dataset, and cannot be modified
+#' using `effort` or [`SearchControl()`].
+#' Each replicate starts from a single addition tree, does not employ tree
+#' drifting, and perturbs few characters in each ratchet cycle.
+#' With more than 30 leaves, `MaximizeParsimony()` searches more intensively by
+#' default, so may be more likely to find an optimal tree.
+#'
 #' @inheritParams MaximizeParsimony
 #' @param tree A tree of class [`phylo`][ape::read.tree].
 #'   `SuccessiveApproximations()` does not start its search from this tree: it is

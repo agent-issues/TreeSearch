@@ -439,3 +439,32 @@ test_that("Trees can leave out every taxon coded inapplicable", {
                                                   inapplicable)))
   }
 })
+
+
+# ===== Large blocks and the time limit =======================================
+
+test_that("Timed-out searches of the largest blocks report a correct score", {
+  set.seed(4108)
+  nTip <- 100
+  nSec <- 10
+  primary <- rep(c("0", "1", "1", "1"), length.out = nTip)
+  secondaries <- vapply(seq_len(nSec), function(i) {
+    ifelse(primary == "1", sample(c("0", "1"), nTip, replace = TRUE), "-")
+  }, character(nTip))
+  other <- matrix(sample(c("0", "1"), nTip * 6, replace = TRUE), nTip)
+  mat <- cbind(primary, secondaries, other)
+  rownames(mat) <- paste0("t", seq_len(nTip))
+  dataset <- XssDat(mat)
+  hierarchy <- CharacterHierarchy(`1` = 1 + seq_len(nSec))
+
+  result <- suppressWarnings(
+    MaximizeParsimony(dataset, hierarchy = hierarchy, inapplicable = "xform",
+                      maxSeconds = 1, nThreads = 1, verbosity = 0)
+  )
+  expect_true(attr(result, "timed_out"))
+  expect_equal(
+    attr(result, "score"),
+    min(suppressWarnings(TreeLength(result, dataset, hierarchy = hierarchy,
+                                    inapplicable = "xform")))
+  )
+})

@@ -187,6 +187,11 @@ alternatively using the hierarchical scoring of
 \insertCite{Hopkins2021;textual}{TreeSearch} when
 \code{inapplicable = "hsj"} and a \code{\link{CharacterHierarchy}} is provided.
 }
+\details{
+Under implied weights, \code{TreeLength()} corrects for missing entries by default.
+\code{\link[=TreeScore]{TreeScore()}}, \code{\link[=TreeSearch]{TreeSearch()}}, \code{\link[=Ratchet]{Ratchet()}} and \code{\link[=Jackknife]{Jackknife()}} do not:
+to reproduce the scores that they report, set \code{extended_iw = FALSE}.
+}
 \examples{
 data("inapplicable.datasets")
 tree <- TreeTools::BalancedTree(inapplicable.phyData[[1]])

@@ -679,11 +679,16 @@ DrivenResult parallel_driven_search(
         auto st = shared_pool.status();
         const double elapsedS =
             std::chrono::duration<double>(pollNow - start_time).count();
+        // Until a replicate finishes, the pool is empty and its score a sentinel
+        char bestScore[32] = "?";
+        if (st.pool_size > 0) {
+          std::snprintf(bestScore, sizeof(bestScore), "%.5g", st.best_score);
+        }
         if (isTty) {
           r_call_with_workers([&] {
-            Rprintf("\r[%d threads] Replicates: %d/%d | Best: %.5g | Pool: %d | Hits: %d | %.0fs   ",
+            Rprintf("\r[%d threads] Replicates: %d/%d | Best: %s | Pool: %d | Hits: %d | %.0fs   ",
                     n_threads, done, params.max_replicates,
-                    st.best_score, st.pool_size, st.hits_to_best, elapsedS);
+                    bestScore, st.pool_size, st.hits_to_best, elapsedS);
             R_FlushConsole();
           });
           progress_on_line = true;
@@ -691,9 +696,9 @@ DrivenResult parallel_driven_search(
           // At verbosity 1 a non-tty run prints only the time-driven heartbeat,
           // keeping the previous per-replicate quiet default for batch logs.
           r_call_with_workers([&] {
-            Rprintf("[%d threads] Replicates: %d/%d | Best: %.5g | Pool: %d | Hits: %d | %.0fs\n",
+            Rprintf("[%d threads] Replicates: %d/%d | Best: %s | Pool: %d | Hits: %d | %.0fs\n",
                     n_threads, done, params.max_replicates,
-                    st.best_score, st.pool_size, st.hits_to_best, elapsedS);
+                    bestScore, st.pool_size, st.hits_to_best, elapsedS);
           });
         }
         last_progress_done = done;

@@ -13,19 +13,37 @@
 // and Sankoff scores only the recoded hierarchy characters.
 
 #include <cmath>
+#include <cstddef>
 #include <limits>
 #include <vector>
 
 namespace ts {
 
-struct DataSet;  // fwd decl (ts_data.h)
-
 // Cost matrix and root-forcing info for one Sankoff character.
+//
+// In an x-transformation, state 0 is "absent" and every other state is a
+// combination of secondary states (first secondary varying fastest).  The cost
+// between two combinations is the number of secondaries that differ, so the
+// cheapest state can be found one secondary at a time, in O(n_states) per
+// secondary instead of O(n_states^2) in all.  find_factors() recognizes such a
+// matrix; any other matrix is searched in full.
 struct SankoffChar {
   int n_states;                        // number of distinct states
   std::vector<double> cost_matrix;     // [n_states x n_states], row-major
                                        // cost_matrix[from * n_states + to]
+                                       // Scoring doesn't read it if `factored`
   int forced_root_state;               // -1 = unconstrained, 0..n_states-1
+
+  bool factored = false;               // are the fields below in use?
+  double gain = 0.0;                   // cost of absent -> any combination
+  double loss = 0.0;                   // cost of any combination -> absent
+  double change = 0.0;                 // cost per secondary that differs
+  std::vector<int> n_levels;           // states of each variable secondary
+
+  // Set the fields above from cost_matrix, if every one of its entries matches
+  // that description and is a whole number, so that sums are exact.
+  // Returns `factored`.
+  bool find_factors();
 };
 
 // Complete data for Sankoff scoring: characters + tip costs.
@@ -104,13 +122,10 @@ void sankoff_uppass(
     const double* node_costs,
     int* optimal_states);
 
-// Gather the Sankoff characters held in the flat fields of a DataSet.
-SankoffData sankoff_data(const DataSet& ds);
-
 // One Sankoff character, for use with TermNeighbours (ts_neighbours.h).
 // A message holds the cost of part of the tree given each state at the far end
-// of the edge that joins it to the rest.  It takes O(n_states^2) to pass a
-// message along an edge, but only O(n_states) to join messages.
+// of the edge that joins it to the rest.  Passing a message along an edge is the
+// costly step (see SankoffChar); it takes only O(n_states) to join messages.
 class SankoffTerm {
 public:
   using Message = size_t;   // offset into costs_
@@ -120,23 +135,21 @@ public:
 
   Message tip(int t);
   Message root();
-  Message up(Message a, Message b) { return pass(cost_t_, a, b); }
-  Message down(Message a, Message b) { return pass(cost_, a, b); }
+  Message up(Message a, Message b) { return pass(true, a, b); }
+  Message down(Message a, Message b) { return pass(false, a, b); }
   double close(Message a, Message b, Message c) const;
   Mark mark() const { return costs_.size(); }
   void rewind(Mark m) { costs_.resize(m); }
 
 private:
-  // Pass the sum of two messages along an edge.  rows[i * ns_ + j] is the cost
-  // of state i at the near end with state j at the far end.
-  Message pass(const std::vector<double>& rows, Message a, Message b);
+  // Pass the sum of two messages along an edge, to the parent or to a child
+  Message pass(bool to_parent, Message a, Message b);
   // Pass costs held in node_
-  Message pass_node(const std::vector<double>& rows);
+  Message pass_node(bool to_parent);
 
   int ns_;
-  int forced_root_;
-  std::vector<double> cost_;     // cost_[parent * ns_ + child]
-  std::vector<double> cost_t_;   // its transpose
+  SankoffChar char_;
+  std::vector<double> cost_t_;   // transposed cost matrix, unless factored
   std::vector<double> tips_;     // [tip * ns_ + state]
   std::vector<double> costs_;    // messages, ns_ values apiece
   std::vector<double> node_;     // costs at one node

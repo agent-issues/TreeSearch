@@ -96,7 +96,14 @@ inapplicable tokens throughout, one TBR phase took 582 s and one ratchet
 549 s, together 96\% of a 1173 s replicate.  A \emph{heartbeat} therefore reports
 from inside the long phases -- overwriting one console line at a terminal,
 or emitting discrete lines to a batch log -- so a slow search is
-distinguishable from a hung one.  See the environment variables below.}
+distinguishable from a hung one.  See the environment variables below.
+
+Detail from within a replicate -- the phase reports at level \code{2}, and the
+heartbeat from inside a phase -- is available only when \code{nThreads = 1}.
+With several threads, a single line instead summarizes the search as a
+whole: how many replicates are complete, and the best score that they have
+reached (\verb{?} until the first is complete).  It is updated at each heartbeat
+and, at a terminal or if \code{verbosity} is \code{2} or above, as replicates finish.}
 
 \item{nReplicates}{Integer specifying how many resample replicates to run.
 Default \code{1L} runs a single replicate (original behaviour).

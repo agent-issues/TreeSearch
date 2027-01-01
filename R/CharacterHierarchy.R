@@ -12,6 +12,10 @@
 #' characters, and is passed to [`MaximizeParsimony()`] via the `hierarchy`
 #' argument.
 #'
+#' @section Coding controlling characters:
+#' A controlling character is coded `0` where a structure is absent and `1` where
+#' it is present.  Where this is not known, `{01}` and `?` are equivalent.
+#'
 #' @section Character weights:
 #' A controlling character and all the characters that depend on it (directly or
 #' indirectly) are scored as a single block, whose score is multiplied by the
@@ -205,14 +209,14 @@ ValidateHierarchy <- function(hierarchy, dataset) {
   # `dataset` need not contain the inapplicable token: dropping taxa may leave
   # only those in which every controlling character is present or unknown.
 
-  # Build the original character matrix
+  # Build the original character matrix, as tokens
   idx <- attr(dataset, "index")
-  origMat <- do.call(rbind, lapply(dataset, function(x) {
-    allLevels[x[idx]]
-  }))
+  tokenMat <- do.call(rbind, lapply(dataset, `[`, idx))
+  origMat <- tokenMat
+  origMat[] <- allLevels[tokenMat]
 
-  # Identify the "0" state (absence) in the controlling primary
-  absenceState <- "0"
+  # What each token says about a structure, in a controlling character
+  presence <- .TokenPresence(dataset)
 
   # Track all characters claimed by any block
 
@@ -254,19 +258,21 @@ ValidateHierarchy <- function(hierarchy, dataset) {
     claimed <<- c(claimed, allIdx)
 
     # Check controlling character is binary (has exactly states "0" and "1",
-    # possibly with inapplicable/missing)
-    ctrlVals <- unique(origMat[, ctrl])
-    ctrlInformative <- setdiff(ctrlVals, c("?", "-"))
-    if (!all(ctrlInformative %in% c("0", "1"))) {
+    # possibly with inapplicable/missing, or an ambiguity between them)
+    ctrlTokens <- tokenMat[, ctrl]
+    if (anyNA(presence[ctrlTokens])) {
       stop(sprintf(
         paste0("Controlling character %d must be binary (states '0' and '1'),",
                " but has states: %s."),
-        ctrl, paste(ctrlInformative, collapse = ", ")
+        ctrl,
+        paste(setdiff(allLevels[unique(ctrlTokens)], c("?", "-")),
+              collapse = ", ")
       ))
     }
 
     # Check secondaries are "-" where controlling is "0"
-    absentTaxa <- which(origMat[, ctrl] == absenceState)
+    absentTaxa <- which(presence[ctrlTokens] == "absent" &
+                          allLevels[ctrlTokens] != "-")
     if (length(absentTaxa) > 0L) {
       for (d in deps) {
         depVals <- origMat[absentTaxa, d]
@@ -291,13 +297,46 @@ ValidateHierarchy <- function(hierarchy, dataset) {
 }
 
 
+# Interpret each token of `dataset` as an entry in a controlling character.
+#
+# Returns a character vector, corresponding to `attr(dataset, "allLevels")`:
+#   "absent": "0", "-", or an ambiguity between them;
+#   "present": "1";
+#   "unknown": "?", or an ambiguity that includes "1", such as "{01}";
+#   NA: a token with any other state, which a controlling character can't take.
+.TokenPresence <- function(dataset) {
+  allLevels <- attr(dataset, "allLevels")
+  levels <- attr(dataset, "levels")
+  possible <- attr(dataset, "contrast") > 0
+
+  absent <- rowSums(possible[, levels %in% c("0", "-"), drop = FALSE]) > 0
+  present <- rowSums(possible[, levels == "1", drop = FALSE]) > 0
+  other <- rowSums(possible[, !levels %in% c("0", "1", "-"), drop = FALSE]) > 0
+
+  presence <- ifelse(present, ifelse(absent, "unknown", "present"), "absent")
+  presence[other] <- NA_character_
+  presence[allLevels == "-"] <- "absent"
+  presence[allLevels == "?"] <- "unknown"
+  presence
+}
+
+
 #' Construct a CharacterHierarchy from TNT-style character names
 #'
 #' Parse character names following the TNT convention where controlling
 #' characters are named `sup_<tag>` and their dependent characters are
 #' named `sub_<tag>[_suffix]`.  Tags must match between a controlling
-#' character and its dependents.  Nested hierarchies are detected when a
-#' `sub_` character is also a `sup_` for further characters.
+#' character and its dependents.
+#'
+#' Tags may themselves contain underscores: `sub_long_tail_colour` depends on
+#' `sup_long_tail`.  If it could also depend on another character, such as
+#' `sup_long`, the longest matching tag is used, with a warning.
+#' `sub_` characters that match no controlling character are treated as ordinary
+#' characters, with a warning.
+#'
+#' Nested hierarchies, in which a dependent character itself controls further
+#' characters, cannot be expressed in character names;
+#' see [`CharacterHierarchy()`].
 #'
 #' [`ReadCharacters()`][TreeTools::ReadCharacters] replaces underscores in
 #' character names with spaces, so spaces are treated as underscores in any name
@@ -336,70 +375,39 @@ HierarchyFromNames <- function(charNames) {
 
   # Extract tags
   supTags <- sub("^sup_", "", charNames[supIdx])
-  subTagsFull <- sub("^sub_", "", charNames[subIdx])
-  # The tag is the first component before any additional underscore-suffix
-  # e.g. "sub_tail_colour" → tag = "tail"
-  subTags <- sub("_.*", "", subTagsFull)
-
-  # Build mapping: tag → controlling index, tag → dependent indices
-  tagToSup <- setNames(supIdx, supTags)
-
-  # Group sub characters by tag
-  tagToSubs <- split(subIdx, subTags)
-
-  # Check for sub_ characters referencing nonexistent sup_ tags
-  orphanTags <- setdiff(names(tagToSubs), supTags)
-  if (length(orphanTags) > 0L) {
-    warning(sprintf(
-      "sub_ characters reference tags with no corresponding sup_: %s",
-      paste(orphanTags, collapse = ", ")
-    ))
+  if (anyDuplicated(supTags)) {
+    stop("Each controlling character must have its own tag; repeated: ",
+         paste0("sup_", unique(supTags[duplicated(supTags)]), collapse = ", "),
+         ".")
   }
 
-  # Detect nested hierarchies: a sub_ character that is also a sup_
-  # Find sub_ chars that are also in supIdx
-  subAlsoSup <- intersect(subIdx, supIdx)
+  # Match each sub_ character to the sup_ character whose tag begins its name.
+  # Tags may contain underscores, so several may match: use the longest.
+  subNames <- sub("^sub_", "", charNames[subIdx])
+  matches <- lapply(subNames, function(subName) {
+    hits <- which(startsWith(paste0(subName, "_"), paste0(supTags, "_")))
+    hits[order(nchar(supTags[hits]), decreasing = TRUE)]
+  })
 
-  # Build hierarchy
-  # First pass: create flat blocks for all sup_ tags
-  args <- list()
-  for (tag in supTags) {
-    ctrl <- tagToSup[[tag]]
-    subs <- tagToSubs[[tag]]
-    if (is.null(subs)) subs <- integer(0)
-
-    # Check which subs are themselves controlling (nested hierarchy)
-    nestedSubs <- intersect(subs, supIdx)
-    flatSubs <- setdiff(subs, supIdx)
-
-    if (length(nestedSubs) == 0L) {
-      # Simple block
-      args[[as.character(ctrl)]] <- as.integer(subs)
-    } else {
-      # Nested: build list with named sub-hierarchies
-      block <- as.list(as.integer(flatSubs))
-      for (ns in nestedSubs) {
-        nsTag <- supTags[supIdx == ns]
-        nsSubs <- tagToSubs[[nsTag]]
-        if (is.null(nsSubs)) nsSubs <- integer(0)
-        block[[as.character(ns)]] <- as.integer(nsSubs)
-      }
-      args[[as.character(ctrl)]] <- block
-    }
+  orphan <- lengths(matches) == 0L
+  if (any(orphan)) {
+    warning("Treating sub_ characters with no corresponding sup_ character as ",
+            "ordinary characters: ",
+            paste(charNames[subIdx[orphan]], collapse = ", "), ".")
   }
 
-  # Filter out sup_ chars whose index also appears in subIdx
-  # (they'll be included as children of their parent)
-  topLevelSup <- setdiff(supIdx, subIdx)
-  if (length(topLevelSup) == 0L) {
-    # All sup_ characters are also sub_ — circular or all nested.
-    # Fall back to treating all as top-level with a warning.
-    warning("All sup_ characters are also sub_ characters. ",
-            "Treating all as top-level.")
-    topLevelSup <- supIdx
+  ambiguous <- lengths(matches) > 1L
+  if (any(ambiguous)) {
+    chosen <- vapply(matches[ambiguous], `[[`, integer(1), 1L)
+    warning("Some sub_ characters match several sup_ characters; ",
+            "using the longest match: ",
+            paste0(charNames[subIdx[ambiguous]], " (",
+                   charNames[supIdx[chosen]], ")", collapse = ", "), ".")
   }
-  topLevelCtrls <- as.character(topLevelSup)
-  args <- args[topLevelCtrls]
+
+  parent <- vapply(matches, `[`, integer(1), 1L)
+  args <- lapply(seq_along(supIdx), function(i) subIdx[which(parent == i)])
+  names(args) <- supIdx
 
   do.call(CharacterHierarchy, args)
 }

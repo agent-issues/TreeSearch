@@ -743,6 +743,8 @@
 #' adding any biological information.  Set `collapse = FALSE` to return
 #' fully-resolved trees instead (one arbitrary resolution per distinct collapsed
 #' topology).
+#' Fewer branches are collapsed where inapplicable tokens are present, and none
+#' if `inapplicable` is `"hsj"` or `"xform"`: see the `collapse` argument.
 #' Functions that score trees, such as [`TreeLength()`], [`CharacterLength()`]
 #' and [`Consistency()`], require fully-resolved trees.
 #' The score of the trees returned is recorded in the `score` attribute of the
@@ -1038,11 +1040,19 @@
 #'   from inside the long phases -- overwriting one console line at a terminal,
 #'   or emitting discrete lines to a batch log -- so a slow search is
 #'   distinguishable from a hung one.  See the environment variables below.
+#'
+#'   Detail from within a replicate -- the phase reports at level `2`, and the
+#'   heartbeat from inside a phase -- is available only when `nThreads = 1`.
+#'   With several threads, a single line instead summarizes the search as a
+#'   whole: how many replicates are complete, and the best score that they have
+#'   reached (`?` until the first is complete).  It is updated at each heartbeat
+#'   and, at a terminal or if `verbosity` is `2` or above, as replicates finish.
 #' @param progressCallback Optional function called with a single list
 #'   argument containing search progress information.
 #'   The list includes elements: `replicate`, `max_replicates`,
 #'   `best_score`, `hits_to_best`, `target_hits`, `pool_size`,
 #'   `phase` (character), `elapsed` (seconds), and `phase_score`.
+#'   `best_score` is `NA` if no tree has yet been retained.
 #'   When `NULL` (default) and `verbosity >= 1` in an interactive session,
 #'   a `cli` progress bar is created automatically.
 #'   Supply a custom function (e.g. using [shiny::setProgress()])
@@ -1081,6 +1091,10 @@
 #'     to the default rather than disabling.}
 #' }
 #'
+#' With `nThreads > 1`, each heartbeat gives the number of replicates completed
+#' and their best score; progress within a replicate is reported only when
+#' `nThreads = 1`.
+#'
 #' The heartbeat reports only from searches of the whole tree under the real
 #' character weights.  Sectorial searches score a subtree, and the ratchet's
 #' perturbation phase scores a reweighted matrix; both legitimately run far below
@@ -1103,9 +1117,18 @@
 #'   returning, and de-duplicate the result on the resulting collapsed
 #'   topologies, akin to TNT's "collapse zero-length branches".  A branch is
 #'   treated as zero-length when it has minimum possible length 0 (there exists
-#'   a most-parsimonious reconstruction with no change along it), evaluated
-#'   under the same scoring method used for the search.  `n_topologies` then
-#'   counts distinct collapsed topologies, which is comparable across programs.
+#'   a most-parsimonious reconstruction with no change along it).
+#'   `n_topologies` then counts distinct collapsed topologies, which is
+#'   comparable across programs.
+#'
+#'   There are two exceptions, in which unsupported branches may remain, so
+#'   `n_topologies` may be higher and is not comparable:
+#'   - If any character contains inapplicable tokens and `inapplicable = "bgs"`
+#'     (the default), a stricter rule applies.  A branch is contracted only if it
+#'     can be shown to have no effect on the score; some branches with minimum
+#'     length 0 do not meet this test, so are retained.
+#'   - If `inapplicable` is `"hsj"` or `"xform"`, no branches are contracted.
+#'
 #'   This is the recommended behaviour: a fully-resolved tree containing a
 #'   zero-length branch asserts a grouping the data do not support, and a single
 #'   soft polytomy can otherwise inflate the apparent number of optimal trees by
@@ -1172,7 +1195,9 @@
 #'       `drift_ms`, `final_tbr_ms`, `fuse_ms`, `nni_ms`, `nni_perturb_ms`,
 #'       `anneal_ms`, `prune_reinsert_ms`, `enum_ms`.
 #'       `enum_ms` is the time spent collecting further equally optimal trees
-#'       once the replicates are complete.}
+#'       once the replicates are complete.
+#'       With `nThreads > 1`, times are added up across threads, so their total
+#'       can exceed the time that the search took.}
 #'     \item{`replicate_scores`}{Numeric vector of the best parsimony score
 #'       found by each completed replicate.  Passed to [ScoreSpectrum()] for
 #'       Chao1-style landscape coverage estimation.}
@@ -1539,7 +1564,9 @@ MaximizeParsimony <- function(
     pb_env$hits <- 0L
     pb_env$target <- as.integer(targetHits)
     progressCallback <- function(info) {
-      pb_env$best <- signif(info$best_score, 6)
+      if (!is.na(info$best_score)) {
+        pb_env$best <- signif(info$best_score, 6)
+      }
       pb_env$hits <- info$hits_to_best
       pb_env$target <- info$target_hits
       if (identical(info$phase, "done")) {
@@ -1896,11 +1923,14 @@ MaximizeParsimony <- function(
   hsjConfig <- if (length(hsjArgs) > 0L) hsjArgs
   xformConfig <- if (length(xformArgs) > 0L) xformArgs
 
+  searchStart <- proc.time()[["elapsed"]]
   result <- ts_driven_search(
     contrast, tip_data, weight, levels,
     control, runtimeConfig, scoringConfig,
     constraintConfig, hsjConfig, xformConfig
   )
+  # Not the sum of `result$timings`, which adds up time across threads
+  searchSeconds <- proc.time()[["elapsed"]] - searchStart
 
   # A pool is consumed one tree per replicate *run*, which is bounded by
   # whichever stopping rule fires first -- usually `targetHits`, not
@@ -2071,7 +2101,7 @@ MaximizeParsimony <- function(
 
   # --- Output ---
   if (verbosity > 0L) {
-    total_s <- round(sum(unlist(result$timings), na.rm = TRUE) / 1000, 1)
+    total_s <- round(searchSeconds, 1)
     stop_reason <- if (isTRUE(result$timed_out)) "timeout"
                    else if (isTRUE(result$consensus_stable)) "consensus stable"
                    else if (isTRUE(result$perturb_stop)) "perturbation limit"

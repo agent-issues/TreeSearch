@@ -631,6 +631,8 @@ the arbitrary resolution of polytomies.
 Timeout is checked between search phases and periodically within TBR, SPR,
 NNI and drift passes, sectorial searches, tree fusing, and the exact check that
 a tree is locally optimal when characters are inapplicable.
+With `inapplicable = "hsj"` or `"xform"`, where scoring a single tree can take
+milliseconds, it is checked at each branch these passes consider.
 A search thus typically stops within a few tens of milliseconds of its limit.
 Under profile parsimony, the time taken to calculate profiles before the search
 begins does not count towards the limit.

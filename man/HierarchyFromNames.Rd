@@ -17,10 +17,19 @@ detected.
 Parse character names following the TNT convention where controlling
 characters are named \verb{sup_<tag>} and their dependent characters are
 named \verb{sub_<tag>[_suffix]}.  Tags must match between a controlling
-character and its dependents.  Nested hierarchies are detected when a
-\code{sub_} character is also a \code{sup_} for further characters.
+character and its dependents.
 }
 \details{
+Tags may themselves contain underscores: \code{sub_long_tail_colour} depends on
+\code{sup_long_tail}.  If it could also depend on another character, such as
+\code{sup_long}, the longest matching tag is used, with a warning.
+\code{sub_} characters that match no controlling character are treated as ordinary
+characters, with a warning.
+
+Nested hierarchies, in which a dependent character itself controls further
+characters, cannot be expressed in character names;
+see \code{\link[=CharacterHierarchy]{CharacterHierarchy()}}.
+
 \code{\link[TreeTools:ReadCharacters]{ReadCharacters()}} replaces underscores in
 character names with spaces, so spaces are treated as underscores in any name
 that contains no underscore: \verb{sub tail colour} is equivalent to

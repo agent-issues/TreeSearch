@@ -390,6 +390,8 @@ StepInformation <- function(char, ambiguousTokens = c("-", "?"),
 #' `MaddisonSlatkin()` returns a numeric vector giving, for each requested
 #' `steps` count, the natural logarithm of the fraction of unrooted binary
 #' trees on which the character requires that number of steps.
+#' This is `-Inf` where no tree requires that number of steps, which includes
+#' all negative values of `steps`.
 #' @references \insertCite{Steel1993,Steel1995,Steel1996}{TreeSearch}
 #' \insertAllCited{}
 #' @importFrom TreeTools LogDoubleFactorial

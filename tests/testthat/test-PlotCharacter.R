@@ -273,3 +273,40 @@ test_that("PlotCharacter() supports named tokenCol", {
   expect_equal(NodeCol(tree, setNames(positional, c("x", "y", "z"))),
                NodeCol(tree, positional))
 })
+
+test_that("PlotCharacter() supports wholly unresolved consensus", {
+  trees <- c(
+    ape::read.tree(text = "((a, b), (c, (d, (e, f))));"),
+    ape::read.tree(text = "((f, c), (a, (e, (b, d))));")
+  )
+  expect_equal(TreeTools::Consensus(trees, p = 1)[["Nnode"]], 1)
+  dat <- TreeTools::StringToPhyDat("0011--", tips = letters[1:6])
+  levels <- attr(dat, "levels")
+  
+  pdf(NULL)
+  on.exit(dev.off())
+  Expect <- function(Display, Reroot = Display) {
+    cons <- Display(TreeTools::Consensus(trees, p = 1))
+    expect_equal(cons[["Nnode"]], 1)
+    recon <- PlotCharacter(trees, dat, Display = Display)
+    expect_equal(dim(recon), c(7, 3))
+    # Tips retain their observed states
+    expect_equal(levels[apply(recon[1:6, ], 1, which)],
+                 c(a = "0", b = "0", c = "1", d = "1", e = "-", f = "-")[
+                   TipLabels(cons)], ignore_attr = TRUE)
+    # Root combines the states at the root of each tree
+    expected <- logical(3)
+    names(expected) <- levels
+    for (tr in trees) {
+      root <- PlotCharacter(Preorder(Reroot(tr)), dat, plot = FALSE)[7, ]
+      expected[names(root)] <- expected[names(root)] | root
+    }
+    expect_equal(recon[7, ], expected)
+  }
+  
+  Expect(identity)
+  Expect(function(tr) RootTree(tr, c("a", "b")))
+  # If Display() collapses nodes, reconstruct on the trees as supplied
+  Expect(function(tr) TreeTools::CollapseNode(
+    tr, setdiff(seq_len(tr[["Nnode"]]), 1) + 6), identity)
+})

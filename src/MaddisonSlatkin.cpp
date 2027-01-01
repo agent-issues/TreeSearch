@@ -1343,8 +1343,16 @@ public:
               double* out) {
     if (steps_vec.empty()) return;
 
-    // Set global s_max so base-case vectors are correctly sized
-    int s_max = *std::max_element(steps_vec.begin(), steps_vec.end());
+    // Set global s_max so base-case vectors are correctly sized.
+    // n leaves can require at most n - 1 steps, so there is nothing to calculate
+    // beyond that.
+    const int most_steps = std::max(states.sum() - 1, 0);
+    const int s_max =
+      std::min(*std::max_element(steps_vec.begin(), steps_vec.end()), most_steps);
+    if (s_max < 0) {
+      std::fill(out, out + steps_vec.size(), NEG_INF);
+      return;
+    }
     s_max_global = s_max;
     const int c_size = s_max + 1;
     bailout_vec.assign(c_size, NEG_INF);
@@ -1757,8 +1765,10 @@ NumericVector MaddisonSlatkin(IntegerVector steps, IntegerVector states,
     for (int i = 0; i < (int)valid_steps.size(); ++i) {
       int m = valid_steps[i];
       // Both states present ⇒ minimum steps = 1; Carter formula needs m >= 1.
-      results[i] = (m < 1) ? NEG_INF
-                            : logCarter1_cpp(m, a, b) - lnTotal;
+      // The rarer state can arise no more than once per leaf that bears it.
+      results[i] = (m < 1 || m > std::min(a, b))
+        ? NEG_INF
+        : logCarter1_cpp(m, a, b) - lnTotal;
     }
     for (int i = 0; i < (int)valid_idx.size(); ++i) {
       out[valid_idx[i]] = results[i];

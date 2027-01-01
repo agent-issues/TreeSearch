@@ -464,6 +464,7 @@ static int drift_phase(TreeState& tree, const DataSet& ds,
 
   std::shuffle(clip_candidates.begin(), clip_candidates.end(), rng);
 
+  const int timeout_interval = ds.slow_to_score() ? 1 : 16;
   int clips_since_timeout_check = 0;
   for (int clip_node : clip_candidates) {
     if (tree.parent[clip_node] == tree.n_tip) continue;
@@ -864,7 +865,7 @@ static int drift_phase(TreeState& tree, const DataSet& ds,
     if (n_accepted >= max_changes) break;
 
     if (ts::check_interrupt()) break;
-    if (check_timeout && ++clips_since_timeout_check >= 16) {
+    if (check_timeout && ++clips_since_timeout_check >= timeout_interval) {
       clips_since_timeout_check = 0;
       if (check_timeout()) break;
     }

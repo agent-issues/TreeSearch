@@ -81,6 +81,8 @@ Profile mode sets `ds.concavity = 1.0` (finite sentinel) so existing
 - Every `tbr_search()` or `tree_fuse()` call reachable from a search must be
   given `check_timeout`, including those on reduced datasets; without it, one
   call can overrun `maxSeconds` by seconds
+- A loop that polls only once per many moves must poll at every move where
+  `DataSet::slow_to_score()` (HSJ, XFORM)
 - Worker threads make no R API calls — `ts_rng.h` provides `thread_local`
   dispatch (null → R API for serial; set → thread-local for parallel)
 

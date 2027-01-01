@@ -33,10 +33,17 @@ The function will be passed three parameters, corresponding to the
 \code{parent} and \code{child} entries of a tree's edge list, and \code{dataset}.
 The default, \code{\link[=EdgeListScore]{EdgeListScore()}}, requires \code{dataset} to be a
 \code{\link[=PrepareData]{ParsimonyData}} object (equal weights, implied
-weights or profile parsimony, according to how it was prepared).}
+weights or profile parsimony, according to how it was prepared).
+Under implied weights, its scores match those of
+\code{TreeLength(extended_iw = FALSE)}, not the default \code{TreeLength()}.}
 
 \item{EdgeSwapper}{a function that rearranges a parent and child vector,
-and returns a list with modified vectors; for example \code{\link[=SPRSwap]{SPRSwap()}}.}
+and returns a list with modified vectors; for example \code{\link[=SPRSwap]{SPRSwap()}}.
+\code{TreeSearch()} uses \code{\link[=TBRSwap]{TBRSwap()}} by default, which treats trees as unrooted.
+Use \code{\link[=RootedTBRSwap]{RootedTBRSwap()}} to consider only trees with the same two groups of
+leaves either side of the root as the starting tree.
+If the score of a tree depends on the position of its root, \code{\link[=SPRSwap]{SPRSwap()}} and
+\code{\link[=NNISwap]{NNISwap()}} are better able to move the root.}
 
 \item{scoreToBeat}{Double giving score of input tree.}
 
@@ -47,7 +54,7 @@ and returns a list with modified vectors; for example \code{\link[=SPRSwap]{SPRS
 \item{verbosity}{Numeric specifying level of detail to display in console:
 larger numbers provide more verbose feedback to the user.}
 
-\item{...}{further arguments to pass to \code{TreeScorer()}.}
+\item{\dots}{further arguments to pass to \code{TreeScorer()}.}
 }
 \value{
 This function returns a list with two to four elements, corresponding to a binary tree:

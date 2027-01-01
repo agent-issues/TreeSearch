@@ -316,6 +316,63 @@ test_that("TREESEARCH_PROGRESS_FILE is written when nThreads > 1", {
 })
 
 
+test_that("Multi-threaded search reports no score until it has one", {
+  data("inapplicable.phyData", package = "TreeSearch")
+  dataset <- inapplicable.phyData[["Zanol2014"]]
+  # Replicates outlast the search, so none finishes before the heartbeats
+  messages <- NULL
+  elapsed <- NULL
+  out <- withr::with_envvar(c(TS_HEARTBEAT_SECONDS = "0.2"), capture.output({
+    set.seed(1940)
+    elapsed <- system.time(messages <- capture_messages(
+      MaximizeParsimony(dataset, maxReplicates = 96L, maxSeconds = 2,
+                        .rung = "thorough", nThreads = 2L, verbosity = 1L)
+    ))[["elapsed"]]
+  }, type = "output"))
+  progress <- grep("2 threads", out, value = TRUE, fixed = TRUE)
+  expect_gt(length(progress), 0L)
+  expect_false(any(grepl("e+18", progress, fixed = TRUE)))
+  waiting <- grepl("Pool: 0 |", progress, fixed = TRUE)
+  expect_true(any(waiting))
+  expect_true(all(grepl("Best: ? |", progress[waiting], fixed = TRUE)))
+
+  # The closing message reports time elapsed, not time summed over threads
+  closing <- paste(messages, collapse = " ")
+  expect_match(closing, "Search complete")
+  reported <- as.numeric(sub(".*, ([0-9.]+)s\\s*$", "\\1",
+                             gsub("\\s+", " ", closing)))
+  expect_lte(reported, elapsed + 0.1) # Allow for rounding
+})
+
+test_that("Callback receives NA when no tree has been retained", {
+  data <- StringToPhyDat("11000000 11100000 11110000 00001100",
+                         paste0("t", 1:8), byTaxon = FALSE)
+  # Compatible in pairs, but no tree satisfies all five
+  impossible <- StringToPhyDat("1100???? ?1100??? 0?110??? 00?11??? 100?1???",
+                               paste0("t", 1:8), byTaxon = FALSE)
+  recorder <- function(info) {
+    log[[length(log) + 1L]] <<- info
+  }
+
+  for (nThreads in 1:2) {
+    log <- list()
+    set.seed(5120)
+    expect_error(
+      suppressWarnings(
+        MaximizeParsimony(data, constraint = impossible, maxReplicates = 2L,
+                          nThreads = nThreads, verbosity = 0L,
+                          progressCallback = recorder)
+      ), "no tree satisfying"
+    )
+    expect_gt(length(log), 0L)
+    expect_equal(vapply(log, `[[`, integer(1), "pool_size"),
+                 integer(length(log)))
+    expect_identical(vapply(log, `[[`, double(1), "best_score"),
+                     rep(NA_real_, length(log)))
+  }
+})
+
+
 # ===== Fuse events =====
 
 test_that("Fuse events appear when fusing triggers", {

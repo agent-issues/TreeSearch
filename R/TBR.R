@@ -21,15 +21,14 @@ TBRWarning <- function (parent, child, error) {
 #'
 #' \code{TBR} performs a single random \acronym{TBR} iteration.
 #'
-#' Branch lengths are not (yet) supported.
+#' Branch lengths and node labels are not supported, and will be removed.
 #' 
 #' All nodes in a tree must be bifurcating; [TreeTools::MakeTreeBinary] may help.
 #' 
 #' @param tree A bifurcating tree of class \code{\link[ape]{phylo}}, with all nodes resolved;
 #' @param edgeToBreak (optional) integer specifying the index of an edge to bisect/prune,
-#' generated randomly if not specified.  
-#' Alternatively, set to \code{-1} to return a complete list
-#' of all trees one step from the input tree.
+#' generated randomly if not specified.
+#' To list all trees one step from the input tree, use `TBRMoves()`.
 #' @param mergeEdges (optional) vector of length 1 or 2, listing edge(s) to be joined:
 #'                   In SPR, this is where the pruned subtree will be reconnected.
 #'                   In TBR, these edges will be reconnected (so must be on opposite
@@ -52,6 +51,8 @@ TBRWarning <- function (parent, child, error) {
 #' @importFrom TreeTools DescendantEdges Preorder
 #' @export
 TBR <- function(tree, edgeToBreak = NULL, mergeEdges = NULL) {
+  StopUnlessBifurcating(tree[["edge"]][, 1])
+  .CheckEdgeToBreak(edgeToBreak, "TBRMoves")
   if (is.null(treeOrder <- attr(tree, "order")) || treeOrder != "preorder") {
     tree <- Preorder(tree)
     if (!is.null(edgeToBreak)) {
@@ -62,15 +63,12 @@ TBR <- function(tree, edgeToBreak = NULL, mergeEdges = NULL) {
   }
   
   edge <- tree[["edge"]]
-  StopUnlessBifurcating(edge[, 1])
-  newEdge <- TBRSwap(
+  .SetEdgeList(tree, TBRSwap(
     parent = edge[, 1],
     child = edge[, 2],
     edgeToBreak = edgeToBreak,
     mergeEdges = mergeEdges
-  )
-  tree[["edge"]] <- cbind(newEdge[[1]], newEdge[[2]])
-  tree
+  ))
 }
 
 #' @rdname TBR 
@@ -85,7 +83,7 @@ TBRMoves <- function (tree, edgeToBreak = integer(0)) UseMethod("TBRMoves")
 #' @export
 TBRMoves.phylo <- function (tree, edgeToBreak = integer(0)) {
   .CheckStartTree(tree, NA)
-  tree <- Preorder(RootTree(tree, 1))
+  tree <- Preorder(RootTree(.TopologyOnly(tree), 1))
   edges <- unique(all_tbr(tree[["edge"]], edgeToBreak))
   structure(lapply(edges, function (edg) {
     tree[["edge"]] <- edg
@@ -115,6 +113,8 @@ TBRMoves.matrix <- function (tree, edgeToBreak = integer(0)) {
 TBRSwap <- function(parent, child, nEdge = length(parent),
                     edgeToBreak = NULL,
                     mergeEdges = NULL) {
+  StopUnlessBifurcating(parent)
+  .CheckEdgeToBreak(edgeToBreak, "TBRMoves")
   if (nEdge < 5) {
     return (list(parent, child))
   }
@@ -123,7 +123,8 @@ TBRSwap <- function(parent, child, nEdge = length(parent),
   allEdges <- seq_len(nEdge - 1L) + 1L # Only include one root edge
   not1 <- !logical(nEdge)
   not1[[1]] <- FALSE
-  if (is.null(edgeToBreak)) {
+  chooseEdge <- is.null(edgeToBreak)
+  if (chooseEdge) {
     edgeToBreak <- SampleOne(allEdges, len = nEdge - 1L)
   } else {
     if (edgeToBreak > nEdge) {
@@ -143,7 +144,9 @@ TBRSwap <- function(parent, child, nEdge = length(parent),
   brokenEdge.childNode  <-  child[edgeToBreak]
   
   if (!is.null(mergeEdges)) { # Quick sanity checks
-    if (any(mergeEdges > nEdge)) {
+    if (any(is.na(mergeEdges)) || any(mergeEdges < 1)) {
+      return(TBRWarning(parent, child, "mergeEdges must be indices of edges"))
+    } else if (any(mergeEdges > nEdge)) {
       return(TBRWarning(parent, child, "mergeEdges value > number of edges"))
     } else if (length(mergeEdges) > 2 || length(mergeEdges) == 0) {
       return(TBRWarning(
@@ -158,7 +161,6 @@ TBRSwap <- function(parent, child, nEdge = length(parent),
   
   edgesCutAdrift <- DescendantEdges(edge = edgeToBreak, parent = parent,
                                     child = child, nEdge = nEdge)
-  edgesRemaining <- !edgesCutAdrift & !brokenEdge
   
   brokenEdgeParent <- child == brokenEdge.parentNode
   brokenEdgeSister <- parent == brokenEdge.parentNode & !brokenEdge
@@ -177,6 +179,15 @@ TBRSwap <- function(parent, child, nEdge = length(parent),
   if (is.null(mergeEdges)) {
     candidateEdges <- which(!nearBrokenEdge & not1)
     nCandidates <- length(candidateEdges)
+    if (nCandidates == 0) {
+      # Only occurs with the internal edge of a four-leaf tree
+      return(if (chooseEdge) {
+        TBRSwap(parent, child, nEdge)
+      } else {
+        TBRWarning(parent, child,
+                   "No rearrangement possible on breaking this edge.")
+      })
+    }
     mergeEdges <- if (nCandidates > 1) {
       SampleOne(candidateEdges, len = nCandidates) 
     } else {
@@ -303,8 +314,7 @@ RootedTBR <- function(tree, edgeToBreak = NULL, mergeEdges = NULL) {
   edge   <- tree[["edge"]]
   edgeList <- RootedTBRSwap(edge[, 1], edge[, 2], 
                             edgeToBreak=edgeToBreak, mergeEdges=mergeEdges)
-  tree[["edge"]] <- cbind(edgeList[[1]], edgeList[[2]])
-  tree
+  .SetEdgeList(tree, edgeList)
 }
 
 #' @describeIn TBR faster version that takes and returns parent and child parameters
@@ -312,6 +322,8 @@ RootedTBR <- function(tree, edgeToBreak = NULL, mergeEdges = NULL) {
 #' @export
 RootedTBRSwap <- function (parent, child, nEdge=length(parent), 
                            edgeToBreak = NULL, mergeEdges = NULL) {
+  StopUnlessBifurcating(parent)
+  .CheckEdgeToBreak(edgeToBreak)
   if (nEdge < 5) return (TBRWarning(parent, child, "Fewer than 4 tips"))
   nTips <- (nEdge / 2L) + 1L
   rootNode <- parent[1]
@@ -368,10 +380,10 @@ RootedTBRSwap <- function (parent, child, nEdge=length(parent),
   brokenEdge.parentNode <- parent[edgeToBreak]
   brokenEdge.childNode  <-  child[edgeToBreak]
   
-  edgesRemaining <- !edgesCutAdrift & subtreeEdges
   edgesOnAdriftSegment <- edgesCutAdrift | brokenEdge
   
   if (!is.null(mergeEdges)) { # Quick sanity checks
+    if (any(is.na(mergeEdges)) || any(mergeEdges < 1)) return(TBRWarning(parent, child, "mergeEdges must be indices of edges"))
     if (any(mergeEdges > nEdge)) return(TBRWarning(parent, child, "mergeEdges value > number of edges"))
     if (length(mergeEdges) > 2 || length(mergeEdges) == 0) 
         return(TBRWarning(parent, child, paste0("mergeEdges value ", paste(mergeEdges, collapse="|"),  

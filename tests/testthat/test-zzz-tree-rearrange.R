@@ -228,6 +228,113 @@ test_that("SPR is special case of TBR", {
   expect_equal(SPR(tree11, 13, 16), TBR(tree11, 13, c(16, 12)))
 })
 
+test_that("SPR and TBR functions check their input (#125, #144, #156)", {
+  parent <- tree8[["edge"]][, 1]
+  child <- tree8[["edge"]][, 2]
+  Unchanged <- function(expr, warning) {
+    expect_warning(result <- expr, warning)
+    expect_equal(result[1:2], list(parent, child))
+  }
+  
+  expect_error(SPR(tree8, edgeToBreak = -1), "use `SPRMoves\\(\\)`")
+  expect_error(TBR(tree8, edgeToBreak = -1), "use `TBRMoves\\(\\)`")
+  expect_error(RootedSPR(tree8, edgeToBreak = -1), "not supported")
+  expect_error(RootedTBR(tree8, edgeToBreak = -1), "not supported")
+  expect_error(TBR(Postorder(tree8), edgeToBreak = -1), "not supported")
+  
+  for (Swap in list(SPRSwap, RootedSPRSwap, TBRSwap, RootedTBRSwap)) {
+    expect_error(Swap(parent, child, edgeToBreak = 3:4), "single edge")
+    expect_error(Swap(parent, child, edgeToBreak = NA), "single edge")
+    Unchanged(Swap(parent, child, edgeToBreak = 99), "edgeToBreak > nEdge")
+    Unchanged(Swap(parent, child, edgeToBreak = 0), "edgeToBreak < 1")
+  }
+  for (Swap in list(SPRSwap, RootedSPRSwap)) {
+    Unchanged(Swap(parent, child, edgeToBreak = 3, mergeEdge = 8:9), "invalid")
+    Unchanged(Swap(parent, child, edgeToBreak = 3, mergeEdge = 0), "invalid")
+    Unchanged(Swap(parent, child, edgeToBreak = 3, mergeEdge = NA), "invalid")
+    Unchanged(Swap(parent, child, edgeToBreak = 3, mergeEdge = 99),
+              "number of edges")
+  }
+  for (Swap in list(TBRSwap, RootedTBRSwap)) {
+    Unchanged(Swap(parent, child, edgeToBreak = 3, mergeEdges = 0), "indices")
+    Unchanged(Swap(parent, child, edgeToBreak = 3, mergeEdges = NA), "indices")
+    Unchanged(Swap(parent, child, edgeToBreak = 3, mergeEdges = 99),
+              "number of edges")
+  }
+})
+
+test_that("SPR and TBR functions refuse trees that aren't bifurcating (#144)", {
+  trifurcatingRoot <- Preorder(UnrootTree(tree8))
+  polytomy <- Preorder(CollapseNode(tree8, 11))
+  for (tree in list(trifurcatingRoot, polytomy)) {
+    for (Rearrange in list(SPR, RootedSPR, TBR, RootedTBR)) {
+      expect_error(Rearrange(tree), "bifurcating")
+    }
+    for (Swap in list(SPRSwap, RootedSPRSwap, TBRSwap, RootedTBRSwap)) {
+      expect_error(Swap(tree[["edge"]][, 1], tree[["edge"]][, 2],
+                        edgeToBreak = 1), "bifurcating")
+    }
+  }
+})
+
+test_that("TBR() handles four-leaf trees", {
+  tree <- Preorder(PectinateTree(4))
+  internal <- which(tree[["edge"]][, 1] == 6 & tree[["edge"]][, 2] > 4)
+  # Breaking the internal edge allows no rearrangement...
+  expect_warning(result <- TBR(tree, internal), "No rearrangement possible")
+  expect_equal(result, tree)
+  # ... so it is never chosen at random
+  set.seed(1)
+  expect_silent(replicate(40, TBR(tree)))
+})
+
+test_that("Rearranged trees have valid edges, and nothing out of date", {
+  # Split memberships, read directly from the edges, whatever their order
+  Clades <- function(tree) {
+    edge <- tree[["edge"]]
+    Leaves <- function(node) {
+      if (node <= NTip(tree)) node else {
+        unlist(lapply(edge[edge[, 1] == node, 2], Leaves))
+      }
+    }
+    lapply(unique(edge[, 1]), function(node) sort(Leaves(node)))
+  }
+  CheckEdges <- function(tree) {
+    expect_equal(attr(tree, "order"), "preorder")
+    edge <- tree[["edge"]]
+    expect_equal(edge, unname(RenumberTree(edge[, 1], edge[, 2])))
+    expect_null(tree[["edge.length"]])
+    expect_null(tree[["node.label"]])
+    expect_null(tree[["root.edge"]])
+    # The tree must be read identically without its attributes
+    bare <- structure(tree[c("edge", "Nnode", "tip.label")], class = "phylo")
+    expect_equal(NSplits(tree), 6)
+    expect_true(all(as.Splits(tree) %in% as.Splits(bare)))
+    expect_setequal(Clades(tree), Clades(Preorder(bare)))
+  }
+  
+  tree <- RootTree(BalancedTree(9), 1) # cNNI() and cSPR() need a root on a leaf
+  tree[["edge.length"]] <- as.numeric(seq_len(16))
+  tree[["node.label"]] <- paste0("n", 1:8)
+  tree[["root.edge"]] <- 1
+  unlabelled <- Postorder(tree)
+  attr(unlabelled, "order") <- NULL
+  
+  set.seed(1)
+  for (start in list(Preorder(tree), Postorder(tree), unlabelled)) {
+    for (Rearrange in list(NNI, RootedNNI, SPR, RootedSPR, TBR, RootedTBR,
+                           cNNI)) {
+      for (i in 1:5) CheckEdges(Rearrange(start))
+    }
+    for (List in list(function(x) NNI(x, -1), function(x) RootedNNI(x, -1),
+                      SPRMoves, TBRMoves)) {
+      moves <- List(start)
+      for (move in moves[seq_len(min(5, length(moves)))]) CheckEdges(move)
+    }
+  }
+  for (i in 1:20) CheckEdges(cSPR(Preorder(tree)))
+})
+
 #' @template MRS
 CheckTreeSanity <- function (tree) {
   nTip <- length(tree[["tip.label"]])

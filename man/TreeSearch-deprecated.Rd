@@ -24,12 +24,12 @@ MorphyLength(parent, child, morphyObj, inPostorder = FALSE, nTaxa = NULL)
 
 MorphyTreeLength(tree, morphyObj)
 
-MorphyBootstrap(edgeList, morphyObj, ...)
+MorphyBootstrap(edgeList, morphyObj, ..., TreeScorer = EdgeListScore)
 
 RandomMorphyTree(nTip)
 }
 \arguments{
-\item{phy, char, morphyObj, tree, parent, child, edgeList, nTip, gap, weight, inPostorder, nTaxa, \dots}{Passed to the replacement function.}
+\item{phy, char, morphyObj, tree, parent, child, edgeList, nTip, gap, weight, inPostorder, nTaxa, TreeScorer, \dots}{Passed to the replacement function.}
 }
 \value{
 The value of the corresponding replacement function.

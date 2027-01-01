@@ -446,6 +446,8 @@ FuseResult tree_fuse(TreeState& recipient, const DataSet& ds,
 
       for (size_t si = 0; si < shared.size(); ++si) {
         if (stale[si]) continue;
+        // The loop over donors polls again, so will stop too
+        if (ds.slow_to_score() && check_timeout && check_timeout()) break;
 
         const SharedSplit& ss = shared[si];
 

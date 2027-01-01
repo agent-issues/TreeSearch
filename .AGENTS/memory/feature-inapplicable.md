@@ -113,8 +113,13 @@ Do not reach for `unique()` on the token strings: an ambiguity token such as
 and one more factor in `prod(k_i)`), and level ordering follows locale
 collation. A token admitting every applicable state establishes none.
 
-Two consequences to preserve when touching `RecodeHierarchy()`:
+Things to preserve when touching `RecodeHierarchy()`:
 
+- Scoring relies on `SankoffChar::find_factors()` recognizing the cost matrix
+  (gain, loss, and a cost per differing secondary; whole numbers; first secondary
+  varying fastest). Then each edge costs O(states x secondaries). A matrix that
+  departs from this pattern still scores correctly, but in O(states^2), which is
+  about 100 times slower at 1024 combinations.
 - `tip_sec_known` holds a **bit mask** of admissible levels per (tip,
   secondary), 0 = unconstrained — not a single level index. Both consumers are
   in `src/ts_rcpp.cpp` (`unpack_xform` and `ts_sankoff_test`); change them

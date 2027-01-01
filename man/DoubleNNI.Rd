@@ -18,8 +18,11 @@ matrix of a tree of class \code{\link[ape]{phylo}}, i.e.
 \item{edgeToBreak}{In (\code{Rooted}/\code{Double})\code{NNI()}, an optional integer
 specifying the index of an edge to rearrange, generated randomly if not
 specified.
-If \code{-1}, a complete list of all trees one step from the input tree
-will be returned.
+This must be an internal edge.
+If the root has a leaf as a child, specifying its other edge in \code{NNI()} will
+only move the root; this edge is never selected at random.
+If \code{-1}, \code{NNI()} and \code{RootedNNI()} return a complete list of all trees one
+step from the input tree.
 In \code{cNNI()}, an integer from zero to \code{nEdge(tree) - nTip(tree) - 2},
 specifying which internal edge to break; negative values are not supported.}
 }

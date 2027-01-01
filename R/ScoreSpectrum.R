@@ -128,7 +128,7 @@ ScoreSpectrum <- function(trees, tol = 1e-4) {
   unseen_fraction <- if (s_hat > 0) 1 - s_obs / s_hat else 0
 
   best_score <- min(scores_binned)
-  best_score_reps <- sum(scores_binned <= best_score + tol)
+  best_score_reps <- sum(scores_binned == best_score)
 
   # Trim trailing zeros from f_k for a compact spectrum
   last_nonzero <- max(which(f_k > 0L), 0L)

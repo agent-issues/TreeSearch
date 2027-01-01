@@ -73,7 +73,8 @@ SearchResult nni_search(TreeState& tree, const DataSet& ds, int maxHits,
   std::mt19937 rng = ts::make_rng();
 
   // Poll timeout every n_tip edges (capped at 50)
-  const int timeout_interval = std::max(1, std::min(tree.n_tip, 50));
+  const int timeout_interval = ds.slow_to_score() ? 1
+      : std::max(1, std::min(tree.n_tip, 50));
 
   bool keep_going = true;
   while (keep_going) {
@@ -267,7 +268,8 @@ SearchResult spr_search(TreeState& tree, const DataSet& ds, int maxHits,
 
   bool keep_going = true;
   bool need_shuffle = true;
-  const int timeout_interval = std::max(tree.n_tip, 50);
+  const int timeout_interval = ds.slow_to_score() ? 1
+      : std::max(tree.n_tip, 50);
   int clips_since_timeout_check = 0;
   bool timed_out = false;
 

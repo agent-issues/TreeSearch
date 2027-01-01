@@ -64,3 +64,122 @@ test_that("MultiRatchet() survives an already-met stopAtScore", {
     expect_equal(TreeLength(phy, dataset), attr(phy, "score"))
   }
 })
+
+test_that("Ratchet() sends TreeScorer to its bootstrap phase (#137)", {
+  calls <- new.env(parent = emptyenv())
+  calls[["n"]] <- 0
+  Scorer <- function(parent, child, dataset, ...) {
+    calls[["n"]] <- calls[["n"]] + 1
+    EdgeListScore(parent, child, dataset, ...)
+  }
+  calls[["booting"]] <- 0
+  Count <- function(Bootstrap) {
+    before <- calls[["n"]]
+    result <- Bootstrap
+    calls[["booting"]] <- calls[["booting"]] + calls[["n"]] - before
+    result
+  }
+  Run <- function(Bootstrapper) {
+    calls[["booting"]] <- 0
+    Ratchet(startTree, preparedData, TreeScorer = Scorer,
+            Bootstrapper = Bootstrapper, ratchIter = 1, searchIter = 5,
+            verbosity = 0)
+    calls[["booting"]]
+  }
+  
+  # Has an argument named `TreeScorer`
+  expect_gt(Run(function(edgeList, dataset, TreeScorer, ...) {
+    expect_identical(TreeScorer, Scorer)
+    Count(BootstrapTree(edgeList, dataset, TreeScorer = TreeScorer, ...))
+  }), 0)
+  # Passes on whatever arguments it receives
+  expect_gt(Run(function(...) Count(BootstrapTree(...))), 0)
+  # Sets its own TreeScorer, so mustn't be sent another in `...`
+  expect_equal(Run(function(edgeList, dataset, ...) {
+    Count(BootstrapTree(edgeList, dataset, TreeScorer = EdgeListScore, ...))
+  }), 0)
+  # Accepts no other arguments
+  expect_equal(Run(function(edgeList, dataset, EdgeSwapper, maxIter, maxHits,
+                            verbosity, stopAtPeak, stopAtPlateau) {
+    edgeList[1:2]
+  }), 0)
+  
+  # The default Bootstrapper
+  BootOnly <- function(parent, child, dataset, ...) {
+    if (!identical(dataset[["weight"]], preparedData[["weight"]])) {
+      calls[["reweighted"]] <- TRUE
+    }
+    EdgeListScore(parent, child, dataset)
+  }
+  set.seed(1)
+  Ratchet(startTree, preparedData, TreeScorer = BootOnly, ratchIter = 3,
+          searchIter = 5, verbosity = 0)
+  expect_true(calls[["reweighted"]])
+})
+
+test_that("BootstrapTree() explains that it needs ParsimonyData", {
+  expect_error(Ratchet(startTree, dataset, verbosity = 0,
+                       TreeScorer = function(parent, child, dataset, ...) 1),
+               "supply your own `Bootstrapper`")
+})
+
+test_that("Ratchet(returnAll = TRUE) includes an optimal starting tree (#155)", {
+  comb <- TreeTools::PectinateTree(20)
+  splits <- t(as.logical(TreeTools::as.Splits(comb, TreeTools::TipLabels(comb))))
+  splits[] <- as.integer(splits)
+  rownames(splits) <- TreeTools::TipLabels(comb)
+  combData <- PrepareData(TreeTools::MatrixToPhyDat(splits))
+  for (seed in 1:5) {
+    # Too short to recover the only optimal tree
+    set.seed(seed)
+    result <- Ratchet(comb, combData, returnAll = TRUE, ratchIter = 2,
+                      searchIter = 2, verbosity = 0)
+    expect_length(result, 1)
+    expect_equal(attr(result[[1]], "score"), 17)
+    expect_equal_tree(TreeTools::RootTree(result[[1]], 1),
+                      TreeTools::RootTree(comb, 1))
+  }
+  # Even if `suboptimal` leaves no margin
+  expect_length(Ratchet(comb, combData, returnAll = TRUE, ratchIter = 1,
+                        searchIter = 2, suboptimal = 0, verbosity = 0), 1)
+})
+
+test_that("Ratchet(returnAll = TRUE) reports each unrooted tree once (#155)", {
+  small <- TreeTools::StringToPhyDat(
+    "11000000 11100000 11110000 00001100 00000011 10101010",
+    paste0("t", 1:8), byTaxon = FALSE)
+  smallData <- PrepareData(small)
+  SplitKey <- function(tree) {
+    splits <- as.logical(TreeTools::as.Splits(TreeTools::UnrootTree(tree),
+                                              names(small)))
+    paste(sort(apply(splits, 1, function(x) {
+      paste(+(x == x[[1]]), collapse = "")
+    })), collapse = "|")
+  }
+  set.seed(1)
+  start <- TreeTools::RandomTree(small, root = TRUE)
+  Search <- function(...) {
+    Ratchet(start, smallData, returnAll = TRUE, ratchIter = 20, ratchHits = 20,
+            searchIter = 200, verbosity = 0, ...)
+  }
+  found <- Search()
+  expect_gt(length(found), 1)
+  expect_false(any(duplicated(vapply(found, SplitKey, ""))))
+  for (tree in found) {
+    expect_equal(attr(tree, "score"), TreeLength(tree, small))
+  }
+  
+  # A custom scorer may depend on the root, so rootings remain distinct
+  rootings <- Search(TreeScorer = function(...) EdgeListScore(...))
+  expect_true(any(duplicated(vapply(rootings, SplitKey, ""))))
+  expect_false(any(duplicated(lapply(rootings, `[[`, "edge"))))
+})
+
+test_that("MultiRatchet() reports each unrooted tree once", {
+  set.seed(1)
+  found <- MultiRatchet(startTree, preparedData, nSearch = 6,
+                        swappers = list(TBRSwap, SPRSwap))
+  # Only one tree is optimal
+  expect_length(found, 1)
+  expect_equal(attr(found[[1]], "score"), trueScore)
+})

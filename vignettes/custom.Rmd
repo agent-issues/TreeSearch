@@ -147,18 +147,21 @@ iwTree <- TreeSearch(NJTree(dataset), dataset, TreeScorer = IWScore,
 
 The parsimony ratchet [@Nixon1999] can help to escape local optima.
 This needs a `Bootstrapper()` that resamples the characters in `dataset`.
+`Ratchet()` sends its `TreeScorer` to any `Bootstrapper()` with an argument of
+that name.
 With a `phyDat` object, we can resample by modifying the `"weight"` attribute
 of `dataset`:
 
 ```{r iw-bootstrap}
-IWBootstrap <- function (edgeList, dataset, EdgeSwapper = NNISwap,
+IWBootstrap <- function (edgeList, dataset, TreeScorer = IWScore,
+                         EdgeSwapper = NNISwap,
                          maxIter, maxHits, verbosity = 1L, ...) {
   startWeights <- attr(dataset, "weight")
   resampling <- tabulate(sample(rep.int(seq_along(startWeights), startWeights),
                                 replace = TRUE), length(startWeights))
   attr(dataset, "weight") <- as.integer(resampling)
 
-  res <- EdgeListSearch(edgeList[1:2], dataset, TreeScorer = IWScore,
+  res <- EdgeListSearch(edgeList[1:2], dataset, TreeScorer = TreeScorer,
                         EdgeSwapper = EdgeSwapper,
                         maxIter = maxIter, maxHits = maxHits,
                         verbosity = verbosity - 1L, ...)

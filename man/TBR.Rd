@@ -41,8 +41,7 @@ RootedTBRSwap(
 
 \item{edgeToBreak}{(optional) integer specifying the index of an edge to bisect/prune,
 generated randomly if not specified.
-Alternatively, set to \code{-1} to return a complete list
-of all trees one step from the input tree.}
+To list all trees one step from the input tree, use \code{TBRMoves()}.}
 
 \item{mergeEdges}{(optional) vector of length 1 or 2, listing edge(s) to be joined:
 In SPR, this is where the pruned subtree will be reconnected.
@@ -75,7 +74,7 @@ to the rearranged \code{parent} and \code{child} parameters.
 \code{TBR} performs a single random \acronym{TBR} iteration.
 }
 \details{
-Branch lengths are not (yet) supported.
+Branch lengths and node labels are not supported, and will be removed.
 
 All nodes in a tree must be bifurcating; \link[TreeTools:MakeTreeBinary]{TreeTools::MakeTreeBinary} may help.
 }

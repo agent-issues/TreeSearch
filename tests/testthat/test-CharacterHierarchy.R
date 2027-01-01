@@ -153,7 +153,106 @@ test_that("HierarchyFromNames returns NULL with no hierarchy", {
 
 test_that("HierarchyFromNames warns on orphan sub_ tags", {
   nms <- c("sup_tail", "sub_tail_colour", "sub_arm_length")
-  expect_warning(HierarchyFromNames(nms), "no corresponding sup_")
+  expect_warning(h <- HierarchyFromNames(nms),
+                 "no corresponding sup_ .* sub_arm_length")
+  expect_equal(h, CharacterHierarchy("1" = 2))
+})
+
+test_that("HierarchyFromNames matches tags that contain underscores", {
+  nms <- c("sup_long_tail", "sub_long_tail_colour", "eyes", "sub_long_tail",
+           "sup_wing", "sub_wing_vein_count")
+  expected <- CharacterHierarchy("1" = c(2, 4), "5" = 6)
+  expect_no_warning(h <- HierarchyFromNames(nms))
+  expect_equal(h, expected)
+  expect_equal(HierarchyFromNames(gsub("_", " ", nms)), expected)
+
+  # Only whole words match
+  expect_warning(h <- HierarchyFromNames(c("sup_tail", "sub_tailfin_length")),
+                 "sub_tailfin_length")
+  expect_equal(h, CharacterHierarchy("1" = integer(0)))
+  expect_warning(HierarchyFromNames(c("sup_long_tail", "sub_long_colour")),
+                 "no corresponding sup_ .* sub_long_colour")
+})
+
+test_that("HierarchyFromNames reports ambiguous tags", {
+  nms <- c("sup_long", "sup_long_tail", "sub_long_tail_colour", "sub_long_arm")
+  for (order in list(1:4, c(2, 1, 3, 4))) {
+    expect_warning(
+      h <- HierarchyFromNames(nms[order]),
+      "several .* longest match: sub_long_tail_colour \\(sup_long_tail\\)\\.$"
+    )
+    expect_equal(h[[match(2, order)]]$dependents, 3L)
+    expect_equal(h[[match(1, order)]]$dependents, 4L)
+  }
+
+  expect_error(HierarchyFromNames(c("sup_tail", "sub_tail_a", "sup_tail")),
+               "own tag; repeated: sup_tail")
+})
+
+test_that("Controlling characters may be ambiguous", {
+  mat <- cbind(
+    c(1, 1, 1, 0, 0, "?", "?", 1),
+    c(0, 1, 1, "-", "-", "-", 1, 0),
+    c(0, 1, 0, "-", "-", "?", 0, 1),
+    c(0, 0, 1, 1, 1, 0, 2, 2)
+  )
+  rownames(mat) <- paste0("t", 1:8)
+  h <- CharacterHierarchy("1" = 2:3)
+  # The second tree groups t6 with the taxa that lack the structure
+  trees <- c(
+    TreeTools::BalancedTree(8),
+    TreeTools::PectinateTree(paste0("t", c(1:3, 7:8, 4:6))),
+    TreeTools::RootTree(TreeTools::PectinateTree(8), "t6")
+  )
+  Score <- function(token, method, keep = 1:8) {
+    mat[mat[, 1] == "?", 1] <- token
+    # Drop taxa from trees, so that `dataset` must be recompressed
+    trees[] <- lapply(trees, TreeTools::KeepTip, rownames(mat)[keep])
+    TreeLength(trees, TreeTools::MatrixToPhyDat(mat), hierarchy = h,
+               inapplicable = method)
+  }
+  for (method in c("hsj", "xform")) {
+    # Without t4 and t5, "0" and "-" occur only within ambiguities
+    for (keep in list(1:8, c(1:3, 6:8), c(1:3, 7:8))) {
+      unknown <- Score("?", method, keep)
+      expect_equal(Score("{01}", method, keep), unknown)
+      expect_equal(Score("{01-}", method, keep), unknown)
+      expect_equal(Score("{1-}", method, keep), unknown)
+    }
+    expect_false(isTRUE(all.equal(Score("?", method), Score("1", method))))
+  }
+
+  # An ambiguity between "absent" and "inapplicable" denotes absence
+  mat[, 2:3] <- c("0", "1", "1", "-", "-", "-", "-", "0")
+  for (method in c("hsj", "xform")) {
+    expect_equal(Score("{0-}", method), Score("0", method))
+  }
+
+  mat[6, 1] <- "{02}"
+  expect_error(
+    ValidateHierarchy(h, TreeTools::MatrixToPhyDat(mat)),
+    "Controlling character 1 must be binary .* has states: .*02"
+  )
+})
+
+test_that("MaximizeParsimony() handles ambiguous controlling characters", {
+  skip_on_cran()
+  mat <- cbind(c(1, 1, 1, 0, 0, "?"), c(0, 1, 1, "-", "-", "-"),
+               c(0, 0, 1, 1, 1, 0))
+  rownames(mat) <- paste0("t", 1:6)
+  Search <- function(token, method) {
+    mat[6, 1] <- token
+    set.seed(1)
+    MaximizeParsimony(TreeTools::MatrixToPhyDat(mat), inapplicable = method,
+                      hierarchy = CharacterHierarchy("1" = 2),
+                      maxReplicates = 4, verbosity = 0)
+  }
+  for (method in c("hsj", "xform")) {
+    unknown <- Search("?", method)
+    ambiguous <- Search("{01}", method)
+    expect_equal(attr(ambiguous, "score"), attr(unknown, "score"))
+    expect_equal(length(ambiguous), length(unknown))
+  }
 })
 
 test_that("ValidateHierarchy passes on well-formed data", {

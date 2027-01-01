@@ -15,9 +15,10 @@ std::unique_ptr<NeighbourScorer> make_neighbour_scorer(const DataSet& ds) {
         new TermNeighbours<HsjTerm>(ds.n_tips, std::move(terms)));
   }
   if (ds.scoring_mode == ScoringMode::XFORM) {
-    const SankoffData data = sankoff_data(ds);
     std::vector<SankoffTerm> terms;
-    for (int i = 0; i < data.n_chars; ++i) terms.emplace_back(data, i);
+    for (int i = 0; i < ds.sankoff_n_chars; ++i) {
+      terms.emplace_back(*ds.sankoff, i);
+    }
     return std::unique_ptr<NeighbourScorer>(
         new TermNeighbours<SankoffTerm>(ds.n_tips, std::move(terms)));
   }

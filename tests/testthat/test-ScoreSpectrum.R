@@ -78,6 +78,19 @@ test_that("ScoreSpectrum bins floating-point scores with tolerance", {
   expect_equal(sp_exact$observed_levels, 3L)
 })
 
+test_that("ScoreSpectrum counts only replicates that reach the best score", {
+  # The next-best scores are one `tol` away, so in a different bin
+  sp <- ScoreSpectrum(c(100, 100.0001, 100.0001, 101))
+  expect_equal(sp$observed_levels, 3L)
+  expect_equal(sp$best_score_reps, 1L)
+
+  # With a coarse `tol`, whole scores fall in neighbouring bins
+  expect_equal(ScoreSpectrum(c(50, 50, 51, 52), tol = 1)$best_score_reps, 2L)
+
+  # Scores within the best bin all count
+  expect_equal(ScoreSpectrum(c(100, 100.00001, 101))$best_score_reps, 2L)
+})
+
 test_that("ScoreSpectrum accepts raw numeric vector or multiPhylo", {
   scores <- c(10, 10, 10, 20, 30)
   sp_vec <- ScoreSpectrum(scores)

@@ -507,12 +507,17 @@ PlotCharacter.multiPhylo <- function(tree, dataset, char = 1L,
   }
   # Check labels: definitely identical, possibly in different sequence
   consTree <- Display(Consensus(tree, p = 1, check.labels = TRUE))
-  consEdge <- Preorder(consTree[["edge"]])
-  consOutgroup <- DescendantTips(consEdge[, 1], consEdge[, 2], node = nTip + 2)
-  if (sum(consOutgroup) > nTip / 2) {
-    consOutgroup <- !consOutgroup
+  consOutgroup <- if (consTree[["Nnode"]] > 1) {
+    consEdge <- Preorder(consTree[["edge"]])
+    outgroup <- DescendantTips(consEdge[, 1], consEdge[, 2], node = nTip + 2)
+    if (sum(outgroup) > nTip / 2) {
+      outgroup <- !outgroup
+    }
+    TipLabels(consTree)[outgroup]
+  } else {
+    # Wholly unresolved: compatible with any root, so RootTree() need do nothing
+    character(0)
   }
-  consOutgroup <- TipLabels(consTree)[consOutgroup]
   .MatchRooting <- function(tr) {
     RootTree(tr, consOutgroup)
   }
