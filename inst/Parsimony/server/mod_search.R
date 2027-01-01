@@ -550,6 +550,13 @@ search_server <- function(id, r, AnyTrees, HaveData, UpdateAllTrees, log_fns) {
       } else {
         r$dataset
       }
+      uncoded <- setdiff(TipLabels(r$trees[[1]]), names(ds))
+      if (length(uncoded)) {
+        Notification(type = "warning", paste0(
+          "Trees can't be scored, as the dataset lacks ", length(uncoded),
+          " of their taxa: ", ListTaxa(uncoded)))
+        return(NULL)
+      }
       PutTree(r$trees)
       PutData(ds)
       useXpiwe <- extendedIw()
@@ -559,9 +566,15 @@ search_server <- function(id, r, AnyTrees, HaveData, UpdateAllTrees, log_fns) {
         signif(ScoreTrees(r$trees, ds)),
         error = function (x) {
           if (HaveData() && AnyTrees()) {
-            cli::cli_alert(x[[2]])
-            cli::cli_alert_danger(x[[1]])
-            Notification(type = "error", conditionMessage(x))
+            # Pass message as a value: cli interprets {braces} in its message text
+            msg <- conditionMessage(x)
+            cli::cli_alert_danger("{msg}")
+            if (grepl("must be binary", msg, fixed = TRUE)) {
+              Notification(type = "warning",
+                           "Trees can't be scored, as some are not fully resolved")
+            } else {
+              Notification(type = "error", msg)
+            }
           }
           NULL
        })
@@ -812,6 +825,7 @@ search_server <- function(id, r, AnyTrees, HaveData, UpdateAllTrees, log_fns) {
         searchLabel, duration = NULL, type = "message", closeButton = FALSE
       )
       r$searchDataHash <- r$dataHash
+      r$searchTreeLoads <- r$treeLoads
       r$searchInProgress <- TRUE
       output$results <- renderUI(HTML(searchLabel))
 
@@ -1168,6 +1182,18 @@ search_server <- function(id, r, AnyTrees, HaveData, UpdateAllTrees, log_fns) {
           return()
         }
 
+        if (!identical(r$treeLoads, r$searchTreeLoads)) {
+          Notification(
+            paste("Trees were loaded from a file during the search. These are",
+                  "shown, and the search results have been discarded.",
+                  "Search again to replace the loaded trees."),
+            type = "warning", duration = 10
+          )
+          LogComment("Search results discarded: trees loaded during search")
+          DisplayTreeScores()
+          return()
+        }
+
         r$sortTrees <- TRUE
 
         # Accumulate trees across searches: if the new result matches the
@@ -1243,6 +1269,7 @@ search_server <- function(id, r, AnyTrees, HaveData, UpdateAllTrees, log_fns) {
           combined
         } else {
           LogComment("New score or taxa: replacing trees")
+          prevCount <- 0L # Report every tree as new
           r$bestSearchScore  <- newScore
           r$searchTotalHits  <- newHits
           r$searchTotalReps  <- newReps

@@ -39,6 +39,34 @@ WideSampleCode <- function(treesVar, range, nTree,
     ", ", nTree, ")")
 }
 
+# Do trees contain nodes with a single child, such as arise from the redundant
+# outer bracket in "(((a, b), (c, d)));"?
+HasSingles <- function(trees) {
+  vapply(trees, function(tr) any(tabulate(tr[["edge"]][, 1]) == 1L),
+         logical(1), USE.NAMES = FALSE)
+}
+
+# Remove nodes with a single child, retaining the distances between leaves.
+# Such nodes overflow the C stack, ending the R process and thus every open
+# session, when TreeTools <= 2.5.0 (or packages built against it) calculates a
+# consensus.
+# This function is copied into session logs, so must only call exported
+# functions of packages that the log loads.
+RemoveSingles <- function(tree) {
+  tree <- Preorder(tree)
+  root <- NTip(tree) + 1L
+  # CollapseNode() can't remove the root, so absorb its only child instead.
+  # In preorder, this child is numbered root + 1.
+  while (tree$Nnode > 1L && sum(tree$edge[, 1] == root) == 1L) {
+    if (!is.null(tree$edge.length)) {
+      tree$edge.length[tree$edge[, 2] == root + 1L] <- 0
+    }
+    tree <- CollapseNode(tree, root + 1L)
+  }
+  singles <- which(tabulate(tree$edge[, 1]) == 1L)
+  CollapseNode(tree, setdiff(singles, root))
+}
+
 data_ui <- function(id) {
   ns <- NS(id)
   list(
@@ -125,8 +153,91 @@ ReadNewick <- function(filepath) {
   trees
 }
 
+# Do any names contain non-ASCII characters not marked as UTF-8?
+NeedsRecoding <- function(labels) {
+  any(Encoding(labels) != Encoding(enc2utf8(labels)))
+}
+
+# R code to mark leaf labels as UTF-8, as they are in datasets
+RecodeCode <- function(treesVar) {
+  c(
+    "# Use the same encoding for names of leaves as for taxa in the dataset",
+    paste0(treesVar, "[] <- lapply(", treesVar, ", function(tree) {"),
+    "  tree$tip.label <- enc2utf8(tree$tip.label)",
+    "  tree",
+    "})"
+  )
+}
+
+# Read trees from a TNT file.
+# Trees may refer to leaves by number, in which case names are taken from any
+# matrix in the same file, or otherwise from `dataset`.
+# Returns a list: `trees`, and the `code` that reads them; or NULL on failure.
+ReadTntFile <- function(filepath, dataset) {
+  # Files that TNT names as the source of its data are not used: they are sought
+  # in an empty directory
+  emptyDir <- tempfile("empty-")
+  dir.create(emptyDir)
+  on.exit(unlink(emptyDir, recursive = TRUE))
+  Quietly <- function(expr) {
+    withCallingHandlers(expr, warning = function(w) {
+      if (grepl("incomplete final line", conditionMessage(w),
+                ignore.case = TRUE)) {
+        invokeRestart("muffleWarning")
+      }
+    })
+  }
+  Result <- function(trees, code) {
+    if (is.null(trees)) NULL else list(trees = trees, code = code)
+  }
+  NamesFromData <- function(cond) {
+    if (length(dataset) < 3L) {
+      return(NULL)
+    }
+    tryCatch(
+      Result(suppressWarnings(
+        ReadTntTree(filepath, tipLabels = TipLabels(dataset))
+      ), "ReadTntTree(treeFile, tipLabels = TipLabels(dataset))"),
+      error = function(e) NULL
+    )
+  }
+  # ReadTntTree() may fail if names are needed, but there's no link to a file
+  tryCatch(
+    Result(Quietly(ReadTntTree(filepath, relativePath = emptyDir)),
+           "ReadTntTree(treeFile)"),
+    warning = NamesFromData,
+    error = NamesFromData
+  )
+}
+
+# Is this a file of trees from TNT?
+IsTntTrees <- function(filepath) {
+  any(grepl("^\\s*tread?\\b", suppressWarnings(readLines(filepath)),
+            ignore.case = TRUE, useBytes = TRUE))
+}
+
+# Do all trees have enough leaves to analyse?
+# TreeDist 2.15.0's ConsensusInfo(), called when looking for rogue taxa, ends the
+# R process, and thus every open session, if given trees with two leaves.
+EnoughLeaves <- function(trees) {
+  all(vapply(c(trees), function(tr) length(TipLabels(tr)), 1L) >= 3L)
+}
+tooFewLeaves <- "Trees not loaded: each tree must have three or more leaves"
+
 # Advice if a spreadsheet does not have the expected layout
 checkStart <- "Check the sheet, and the first character row and column."
+
+# Remove all types of space from around the text in each cell of a spreadsheet.
+# readxl::read_excel() leaves non-breaking spaces, which would otherwise be
+# treated as a character state. Cells that contain only spaces are blank (NA).
+# Keep the code logged by UpdateData() in step with this function.
+TrimSheet <- function(sheet) {
+  sheet[] <- lapply(sheet, function(cells) {
+    cells <- trimws(cells, whitespace = "[\\h\\v]")
+    replace(cells, cells %in% "", NA)
+  })
+  sheet
+}
 
 # Coding matrix from a spreadsheet, as read by readxl::read_excel() with
 # `col_types = "text"`: taxon names are in column `nameCol`, with characters in
@@ -373,6 +484,18 @@ data_server <- function(id, r, parent_session, callbacks, log_fns) {
       if (length(newTrees) > 1L) {
         newTrees <- RenumberTips(newTrees, newTrees[[1]]$tip.label)
       }
+      # 'fastmatch' distinguishes identical names with different encodings
+      recode <- length(newTrees) && NeedsRecoding(newTrees[[1]]$tip.label)
+      if (recode) {
+        newTrees[] <- lapply(newTrees, function(tree) {
+          tree$tip.label <- enc2utf8(tree$tip.label)
+          tree
+        })
+      }
+      singles <- which(HasSingles(newTrees))
+      for (i in singles) {
+        newTrees[[i]] <- RemoveSingles(newTrees[[i]])
+      }
       if (identical(newTrees, r$newTrees)) {
         LogMsg("   <Trees unchanged; returning>")
         return()
@@ -384,6 +507,19 @@ data_server <- function(id, r, parent_session, callbacks, log_fns) {
       if (!identical(r$allTrees, newTrees)) {
         # c() gives a list of trees even if newTrees is a single tree
         LogCode("allTrees <- c(newTrees)")
+        if (recode) {
+          LogCode(RecodeCode("allTrees"))
+        }
+        if (length(singles)) {
+          LogComment("Remove nodes with a single child")
+          LogCode(c(
+            "RemoveSingles <-",
+            deparse(RemoveSingles),
+            "for (i in seq_along(allTrees)) {",
+            "  allTrees[[i]] <- RemoveSingles(allTrees[[i]])",
+            "}"
+          ))
+        }
         r$allTrees <- newTrees
       }
       nTrees <- length(newTrees)
@@ -523,17 +659,27 @@ data_server <- function(id, r, parent_session, callbacks, log_fns) {
             )
 
             firstCol <- SheetStart(input$readxlSkipCols) - 1L
+            if (firstCol < 1L) {
+              stop("the first character column must be 2 or higher, ",
+                   "as taxon names are read from the column before it.")
+            }
             if (ncol(tibble) <= firstCol) {
               stop("no characters found. ", checkStart)
             }
+            trimmed <- TrimSheet(tibble)
+            spaces <- !identical(trimmed, tibble)
+            tibble <- trimmed
             chars <- colnames(tibble)[-seq_len(firstCol)]
             taxNames <- gsub(" ", "_", trimws(tibble[[firstCol]]))
+            ShowFirst <- function(x) {
+              htmltools::htmlEscape(paste(head(x, 3), collapse = ", "))
+            }
             output$readxl_taxa <- renderUI(HTML(paste(
               "<em>Taxon names</em>:",
-              paste(head(taxNames[!is.na(taxNames)], 3), collapse = ", "), "...\n")))
+              ShowFirst(taxNames[!is.na(taxNames)]), "...\n")))
             output$readxl_chars <- renderUI(HTML(paste(
               "<em>Character names</em>:",
-              paste(head(chars, 3), collapse = ", "), "...")))
+              ShowFirst(chars), "...")))
             r$chars <- chars
 
             codings <- SheetToMatrix(tibble, firstCol)
@@ -561,6 +707,13 @@ data_server <- function(id, r, parent_session, callbacks, log_fns) {
               "  .name_repair = \"minimal\",",
               "  col_types = \"text\"",
               ")",
+              if (spaces) c(
+                "# Remove non-breaking spaces from around the text in each cell",
+                "excelSheet[] <- lapply(excelSheet, function(cells) {",
+                "  cells <- trimws(cells, whitespace = \"[\\\\h\\\\v]\")",
+                "  replace(cells, cells %in% \"\", NA)",
+                "})"
+              ),
               if (blankRows) c(
                 "# Ignore blank rows",
                 paste0("excelSheet <- excelSheet[!is.na(excelSheet[[",
@@ -691,9 +844,14 @@ data_server <- function(id, r, parent_session, callbacks, log_fns) {
         # when a NEXUS file has unequal counts of [ and ] comment brackets on
         # a line (upstream ape bug; does not affect parsing correctness).
         dataFileTrees <- suppressWarnings(read.nexus(dataFile))
+        if (!EnoughLeaves(dataFileTrees)) {
+          Notification(tooFewLeaves, type = "error")
+          stop(tooFewLeaves)
+        }
         LogComment("Read trees from dataset file")
         LogCode("newTrees <- read.nexus(dataFile)")
         UpdateAllTrees(dataFileTrees)
+        r$treeLoads <- r$treeLoads + 1L
         CacheInput("tree", dataFile)
         r$readTreeFile <- "read.nexus(treeFile)"
       }, error = function(e) {
@@ -744,36 +902,16 @@ data_server <- function(id, r, parent_session, callbacks, log_fns) {
           stop("Next handler, please")
         }
       },
-      error = function(x) tryCatch(
-        # withCallingHandlers muffles the benign readLines "incomplete final
-        # line" warning from ReadTntTree before it reaches the outer warning
-        # handler (which is for genuine TNT tip-label warnings only).
-        withCallingHandlers(
-          {
-            r$readTreeFile <- "ReadTntTree(treeFile)"
-            ReadTntTree(tmpFile)
-          },
-          warning = function(w) {
-            if (grepl("incomplete final line", conditionMessage(w),
-                      ignore.case = TRUE)) {
-              invokeRestart("muffleWarning")
-            }
+      error = function(x) {
+        tnt <- ReadTntFile(tmpFile, r$dataset)
+        if (!is.null(tnt)) {
+          r$readTreeFile <- tnt$code
+          if (grepl("tipLabels", tnt$code, fixed = TRUE)) {
+            Notification("Inferring tip labels from dataset", type = "warning")
           }
-        ),
-        warning = function(x) tryCatch({
-          Notification(as.character(x), type = "warning")
-          tryLabels <- TipLabels(r$dataset)
-          if (length(tryLabels) > 2) {
-            Notification("Inferring tip labels from dataset",
-                         type = "warning")
-            r$readTreeFile <-
-              "ReadTntTree(treeFile, tipLabels = TipLabels(dataset))"
-            ReadTntTree(tmpFile, tipLabels = tryLabels)
-          } else {
-            NULL
-          }
-        }, error = function(e) NULL),
-        error = function(e) NULL))))
+        }
+        tnt$trees
+      })))
 
       if (is.null(newTrees)) {
         # No trees found: check whether the file is a data file uploaded to
@@ -806,8 +944,16 @@ data_server <- function(id, r, parent_session, callbacks, log_fns) {
             type = "message"
           )
         } else {
-          Notification("Trees not in a recognized format", type = "error")
+          Notification(
+            if (IsTntTrees(tmpFile)) {
+              paste("Could not match trees to taxa. If they refer to taxa by",
+                    "number, first load the corresponding dataset.")
+            } else {
+              "Trees not in a recognized format"
+            }, type = "error")
         }
+      } else if (!EnoughLeaves(newTrees)) {
+        Notification(tooFewLeaves, type = "error")
       } else {
         LogComment("Load tree from file", 2)
         CacheInput("tree", tmpFile)
@@ -831,6 +977,20 @@ data_server <- function(id, r, parent_session, callbacks, log_fns) {
         })
 
         if (loaded) {
+          r$treeLoads <- r$treeLoads + 1L
+          # These trees are not search results: old run counts and best score no
+          # longer apply, and the next search must replace the trees, not add to
+          # them.
+          r$searchTotalHits <- 0L
+          r$searchTotalReps <- 0L
+          r$searchReplicateScores <- numeric(0)
+          r$bestSearchScore <- NULL
+          r$searchLastImprovedRep <- NULL
+          r$searchConsensusStable <- FALSE
+          r$searchTimedOut <- FALSE
+          r$searchCount <- 0L
+          DisplayTreeScores() # Last drawn before the counts were reset
+
           removeModal()
           Notification(paste("Loaded", length(r$allTrees), "trees",
                              if (length(r$trees) < length(r$allTrees)) {

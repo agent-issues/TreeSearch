@@ -505,9 +505,9 @@ Fitch <- function(tree, dataset) {
   
   if (length(tipLabel) < length(dataNames)) {
     if (all(tipLabel %in% dataNames)) {
-      cli_alert(paste0(
-        paste0(setdiff(dataNames, tipLabel), collapse = ", "),
-        " not in tree"))
+      # Pass labels as a value: cli interprets {braces} in its message text
+      absent <- paste0(setdiff(dataNames, tipLabel), collapse = ", ")
+      cli_alert("{absent} not in tree")
       dataset <- dataset[intersect(dataNames, tipLabel)]
     } else {
       stop("Tree tips ", 
@@ -522,10 +522,10 @@ Fitch <- function(tree, dataset) {
 .TreeForTaxa <- function(tree, dataNames) {
   tipLabel <- TipLabels(tree)
   if (length(tipLabel) > length(dataNames)) {
-    cli_alert(paste0(
-      paste0(setdiff(tipLabel, dataNames), collapse = ", "),
-      " not in `dataset`"))
-    
+    # Pass labels as a value: cli interprets {braces} in its message text
+    absent <- paste0(setdiff(tipLabel, dataNames), collapse = ", ")
+    cli_alert("{absent} not in `dataset`")
+
     tree <- KeepTip(tree, dataNames)
   }
   tree <- RenumberTips(tree, dataNames)

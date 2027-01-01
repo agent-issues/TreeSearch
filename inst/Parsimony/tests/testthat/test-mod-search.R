@@ -127,6 +127,7 @@ make_search_state <- function(...) {
     treeHash           = NULL,
     searchWithout      = NULL,
     searchCount        = 0L,
+    treeLoads          = 0L,
     searchDataHash     = NULL,
     searchNotification = NULL,
     searchInProgress   = FALSE,
@@ -1403,4 +1404,119 @@ test_that("Starting tree is built from prepared profiles", {
       expect_setequal(TreeTools::TipLabels(r$trees[[1]]), taxa)
     })
   }
+})
+
+test_that("Labels that contain braces are shown literally", {
+  label <- "{pi}"
+  notes <- character(0)
+  modEnv <- environment(search_server)
+  oldNotification <- get("Notification", modEnv)
+  on.exit(assign("Notification", oldNotification, envir = modEnv))
+  assign("Notification", function(ui, ...) notes <<- c(notes, ui),
+         envir = modEnv)
+
+  r <- make_search_state()
+  r$dataset <- search_data
+  r$trees <- c(TreeTools::BalancedTree(names(search_data)))
+  shiny::testServer(
+    search_server,
+    args = list(r = r, AnyTrees = reactive(TRUE), HaveData = reactive(TRUE),
+                UpdateAllTrees = function(x) NULL, log_fns = stub_log_fns),
+    {
+      session$setInputs(implied.weights = "off")
+      env <- environment(ScoreTrees)
+      assign("ScoreTrees", function(...) stop("No codings for ", label),
+             envir = env)
+      r$trees <- c(TreeTools::PectinateTree(names(search_data)))
+      expect_message(expect_null(scores()), label, fixed = TRUE)
+      expect_match(notes, label, fixed = TRUE, all = FALSE)
+    }
+  )
+})
+
+test_that("Reasons that trees can't be scored are given", {
+  notes <- character(0)
+  modEnv <- environment(search_server)
+  oldNotification <- get("Notification", modEnv)
+  on.exit(assign("Notification", oldNotification, envir = modEnv))
+  assign("Notification", function(ui, ...) notes <<- c(notes, ui),
+         envir = modEnv)
+
+  r <- make_search_state()
+  r$dataset <- search_data[1:6]
+  r$trees <- c(TreeTools::BalancedTree(names(search_data)))
+  shiny::testServer(
+    search_server,
+    args = list(r = r, AnyTrees = reactive(TRUE), HaveData = reactive(TRUE),
+                UpdateAllTrees = function(x) NULL, log_fns = stub_log_fns),
+    {
+      session$setInputs(implied.weights = "off")
+      expect_null(scores())
+      expect_equal(unique(notes), paste(
+        "Trees can't be scored, as the dataset lacks 2 of their taxa: t7, t8"))
+
+      notes <<- character(0)
+      r$dataset <- search_data
+      expect_length(scores(), 1)
+      expect_length(notes, 0)
+
+      r$trees <- c(TreeTools::StarTree(names(search_data)))
+      suppressMessages(expect_null(scores()))
+      expect_match(notes, "not fully resolved")
+    }
+  )
+})
+
+test_that("Trees loaded during a search are kept", {
+  notes <- character(0)
+  modEnv <- environment(search_server)
+  oldNotification <- get("Notification", modEnv)
+  on.exit(assign("Notification", oldNotification, envir = modEnv))
+  assign("Notification", function(ui, ...) notes <<- c(notes, ui),
+         envir = modEnv)
+
+  code <- character(0)
+  log_fns <- stub_log_fns
+  log_fns$LogCode <- function(...) code <<- c(code, ...)
+  r <- make_search_state()
+  r$dataset <- search_data
+  r$dataHash <- "loaded"
+  shiny::testServer(
+    search_server,
+    args = list(
+      r = r,
+      AnyTrees       = reactive(length(r$trees) > 0),
+      HaveData       = reactive(TRUE),
+      UpdateAllTrees = function(x) r$trees <- r$allTrees <- c(x),
+      log_fns        = log_fns
+    ),
+    {
+      session$setInputs(implied.weights = "off", searchWithout = NULL,
+                        epsilon = 0, targetHits = 1, maxReplicates = 2,
+                        nThreads = 1)
+      session$setInputs(go = 1)
+      expect_true(r$searchInProgress)
+      # As when a tree file is loaded
+      loaded <- c(TreeTools::PectinateTree(names(search_data)))
+      r$trees <- r$allTrees <- loaded
+      r$treeLoads <- r$treeLoads + 1L
+      nCode <- length(code)
+
+      deadline <- Sys.time() + 30
+      while (r$searchInProgress && Sys.time() < deadline) {
+        later::run_now(0.1)
+        session$flushReact()
+      }
+      expect_false(r$searchInProgress)
+      expect_equal(r$allTrees, loaded)
+      expect_null(r$bestSearchScore)
+      expect_match(notes, "loaded from a file during the search", all = FALSE)
+      expect_length(code, nCode)
+
+      # The next search replaces them
+      run_search(session, r)
+      expect_equal(r$searchCount, 1L)
+      expect_false(is.null(r$bestSearchScore))
+    }
+  )
 })

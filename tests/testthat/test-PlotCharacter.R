@@ -310,3 +310,14 @@ test_that("PlotCharacter() supports wholly unresolved consensus", {
   Expect(function(tr) TreeTools::CollapseNode(
     tr, setdiff(seq_len(tr[["Nnode"]]), 1) + 6), identity)
 })
+
+test_that("PlotCharacter() matches names whatever their declared encoding", {
+  skip_if_not(l10n_info()$`UTF-8`)
+  taxa <- c("caf\u00e9", "Zo\u00eb", "\u00fcber", "plain")
+  dataset <- TreeTools::StringToPhyDat("0011", taxa)
+  marked <- TreeTools::BalancedTree(taxa)
+  unmarked <- marked
+  Encoding(unmarked[["tip.label"]]) <- "unknown"
+  expect_equal(PlotCharacter(unmarked, dataset, plot = FALSE),
+               PlotCharacter(marked, dataset, plot = FALSE))
+})

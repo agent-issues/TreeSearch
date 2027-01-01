@@ -338,6 +338,12 @@
   blank cells, which it treats as missing data (`?`), with a warning. If a file
   cannot be read, or a spreadsheet lists a taxon twice, the app explains why.
 
+- `EasyTrees()` treats spreadsheet cells that contain only a non-breaking space as
+  blank, rather than as a character state.
+
+- `EasyTrees()` explains why trees can't be scored if the dataset lacks some of
+  their taxa, or if they are not fully resolved.
+
 - `EasyTrees()` recognizes spreadsheets whose file extension is in capitals.
 
 - `EasyTrees()` no longer silently applies "Exclude taxa" to the next dataset.
@@ -361,7 +367,36 @@
 
 - `EasyTrees()` maps characters when some trees are not fully resolved, using the
   trees that are.  If none can be used, it says so, instead of requesting a
-  different dataset.  Trees with single-child nodes can also be used.
+  different dataset.
+
+- `EasyTrees()` removes nodes with a single child from trees when loading them.
+  A file of trees with a redundant outer bracket, such as `(((a, b), (c, d)));`,
+  could crash R, ending every open session.
+
+- `EasyTrees()` does not load trees with fewer than three leaves, which could
+  crash R.  "Never drop" can be used with nearly every leaf selected.
+
+- `PlotCharacter()` and `EasyTrees()` recognize names that contain non-English
+  letters as the same in trees and data, even if files declare their encoding
+  differently.
+
+- After trees are loaded from a file, the next search in `EasyTrees()` replaces
+  them.  Previously, they could be added to the results of the search if it
+  matched the best score of an earlier search.
+  The app no longer shows the results of earlier searches beside loaded trees.
+
+- If trees are loaded into `EasyTrees()` during a search, they are kept, and the
+  app says that the search results have been discarded.  Previously, the results
+  silently replaced the trees, and the session log did not reproduce them.
+
+- When a TNT tree file refers to taxa by number, `EasyTrees()` takes their names
+  from the tree file itself or the loaded dataset, and says if a dataset is
+  needed.
+
+- Labels that contain braces are now shown literally in messages.
+
+- R scripts exported from `EasyTrees()` run if taxon names contain quotation
+  marks, backslashes or other punctuation.
 
 - `EasyTrees()` retains taxon names when loading data from an Excel
   spreadsheet, instead of naming taxa after the column header (`Taxon1`,

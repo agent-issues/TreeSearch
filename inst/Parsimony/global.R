@@ -307,8 +307,13 @@ Venna2001 <- Reference(
 
 
 
+# Express `x` as R code, escaping quotation marks, backslashes and line breaks
 Enquote <- function(x, ...) {
   if (mode(x) == "character") {
+    x <- gsub("\\", "\\\\", x, fixed = TRUE)
+    x <- gsub("\"", "\\\"", x, fixed = TRUE)
+    x <- gsub("\n", "\\n", x, fixed = TRUE)
+    x <- gsub("\r", "\\r", x, fixed = TRUE)
     paste0("\"", x, "\"")
   } else {
     signif(x, ...)

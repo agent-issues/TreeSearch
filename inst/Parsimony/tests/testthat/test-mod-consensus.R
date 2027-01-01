@@ -585,6 +585,17 @@ test_that("Emptied and cleared boxes are heeded", {
       session$elapse(200)
       expect_false(is.na(r$keepNTips))
 
+      # Never drop (almost) any: all are kept
+      for (i in 7:10) {
+        session$setInputs(neverDrop = tips[seq_len(i)])
+        session$elapse(200)
+        r$keepNTips <- nNonRogues()
+        expect_gte(length(KeptTips()), i)
+        if (i > 7) {
+          expect_setequal(KeptTips(), tips)
+        }
+      }
+
       # Never drop: emptying the box restores the original selection
       session$setInputs(neverDrop = NULL)
       session$elapse(200)
@@ -830,8 +841,6 @@ test_that("Characters are mapped onto whichever trees are fully resolved", {
   single <- ape::read.tree(text = "(t1,(t2,(t3,(((t4,(t5,t6)))))));")
   expect_equal(IsResolved(list(resolved, polytomy, single, UnrootTree(other))),
                c(TRUE, FALSE, TRUE, TRUE))
-  expect_equal(HasSingles(list(resolved, polytomy, single)),
-               c(FALSE, FALSE, TRUE))
 
   dataset <- support_data(2, paste0("t", 1:6))
   shown <- NULL
@@ -891,7 +900,8 @@ test_that("Characters are mapped onto whichever trees are fully resolved", {
     c(ret, list(comments = comments))
   }
 
-  mixed <- list(polytomy, resolved, single, other)
+  # Single-child nodes are removed when trees are loaded: see test-mod-data.R
+  mixed <- list(polytomy, resolved, resolved, other)
   cons <- View(mixed, 0L)
   expect_null(shown)
   expect_match(notes, "the 3 of 4 trees that are fully resolved", all = FALSE)
@@ -902,7 +912,6 @@ test_that("Characters are mapped onto whichever trees are fully resolved", {
   one <- View(mixed, 3L)
   expect_null(shown)
   expect_length(notes, 0)
-  expect_false(HasSingles(list(one$displayed)))
   expect_equal(one$script, one$app)
 
   poly <- View(mixed, 1L)

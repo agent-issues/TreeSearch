@@ -129,12 +129,6 @@ IsResolved <- function(trees) {
   }, logical(1), USE.NAMES = FALSE)
 }
 
-# Do trees contain nodes with a single child, as those from TNT files may?
-HasSingles <- function(trees) {
-  vapply(trees, function(tr) any(tabulate(tr[["edge"]][, 1]) == 1L),
-         logical(1), USE.NAMES = FALSE)
-}
-
 # ---------------------------------------------------------------------------
 # Server
 # ---------------------------------------------------------------------------
@@ -302,9 +296,20 @@ consensus_server <- function(id, r,
       Rogue::ColByStability(r$trees)
     })
 
+    # QuickRogue() requires at least three leaves that may be dropped
+    Droppable <- reactive(setdiff(tipLabels(), input$neverDrop))
+    CanDrop <- reactive(length(Droppable()) > 2L)
+
     # Do not log code here: it would be missing from the log whenever the result
     # is retrieved from the cache, which is shared between sessions.
     RogueAnalysis <- bindCache(reactive({
+      if (!CanDrop()) {
+        # In the format of QuickRogue(), with nothing to gain by dropping leaves
+        return(data.frame(num = seq_len(length(Droppable()) + 1L) - 1L,
+                          taxNum = c(NA, match(Droppable(), tipLabels())),
+                          taxon = c(NA, Droppable()),
+                          rawImprovement = 0, IC = 0))
+      }
       withProgress(
         message = "Identifying rogues", value = 0.99,
         Rogue::QuickRogue(r$trees, neverDrop = input$neverDrop,
@@ -313,7 +318,9 @@ consensus_server <- function(id, r,
     }), r$treeHash, input$neverDrop, consP())
 
     Rogues <- reactive({
-      if (AnyTrees() && inherits(r$trees, "multiPhylo")) {
+      if (AnyTrees() && inherits(r$trees, "multiPhylo") && !CanDrop()) {
+        RogueAnalysis()
+      } else if (AnyTrees() && inherits(r$trees, "multiPhylo")) {
         LogComment("Check for rogue taxa", 2)
         LogComment(paste0(
           "Use RogueTaxa() in place of QuickRogue() for a more complete ",
@@ -565,39 +572,17 @@ consensus_server <- function(id, r,
     # Reconstructing states at a polytomy would require an arbitrary resolution.
     mappable <- reactive(IsResolved(r$trees))
 
-    # The mappable trees, without any single-child nodes
-    MappedTrees <- reactive({
-      trees <- r$trees[mappable()]
-      if (any(HasSingles(trees))) {
-        trees <- structure(lapply(trees, function(tr) {
-          ape::collapse.singles(Preorder(tr))
-        }), class = "multiPhylo")
-      }
-      trees
-    })
+    MappedTrees <- reactive(r$trees[mappable()])
 
     # Log code to create `mappedTrees`, if necessary.
     # Returns the name of the variable that contains the mapped trees.
     LogMappedTrees <- function() {
-      singles <- any(HasSingles(r$trees[mappable()]))
-      if (all(mappable()) && !singles) {
+      if (all(mappable())) {
         return("trees")
       }
       LogCommentP("Characters can only be mapped onto fully resolved trees")
-      LogCodeP(if (all(mappable())) {
-        "mappedTrees <- trees"
-      } else {
-        c("resolved <- vapply(trees, NSplits, 1) == NTip(trees) - 3",
-          "mappedTrees <- trees[resolved]")
-      })
-      if (singles) {
-        LogCommentP("Remove nodes with a single child", 0)
-        LogCodeP(
-          "mappedTrees[] <- lapply(mappedTrees, function(tr) {",
-          "  ape::collapse.singles(Preorder(tr))",
-          "})"
-        )
-      }
+      LogCodeP("resolved <- vapply(trees, NSplits, 1) == NTip(trees) - 3",
+               "mappedTrees <- trees[resolved]")
       "mappedTrees"
     }
 
@@ -925,9 +910,10 @@ consensus_server <- function(id, r,
           }
         },
         error = function(cond) {
-          cli::cli_alert_danger(cond)
-          Notification(type = "error", paste("Could not map character:",
-                                             conditionMessage(cond)))
+          # Pass message as a value: cli interprets {braces} in its message text
+          msg <- conditionMessage(cond)
+          cli::cli_alert_danger("{msg}")
+          Notification(type = "error", paste("Could not map character:", msg))
           ErrorPlot("Could not map character")
           return()
         }

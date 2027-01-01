@@ -103,7 +103,8 @@ PlotCharacter.phylo <- function(tree, dataset, char = 1L,
   datasetTaxa <- names(dataset)
   tree <- Display(tree)
   treeTaxa <- tree[["tip.label"]]
-  if(!all(treeTaxa %fin% datasetTaxa)) {
+  # Not %fin%, which distinguishes identical names with different encodings
+  if (!all(treeTaxa %in% datasetTaxa)) {
     stop("Taxa in tree missing from dataset:\n  ",
          paste0(setdiff(treeTaxa, datasetTaxa), collapse = ", "))
   }
