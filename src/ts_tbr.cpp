@@ -6,6 +6,7 @@
 #include "ts_tabu.h"
 #include "ts_splits.h"
 #include "ts_neighbours.h"
+#include "ts_na_neighbours.h"
 #include <algorithm>
 #include <numeric>
 #include <random>
@@ -637,6 +638,16 @@ static int reroot_fragment(TreeState& tree, int frag_root,
   return reroot_parent;
 }
 
+// TS_NA_INCR_AUDIT (dev/test only): stop if a result of NaNeighbourScorer,
+// given `limit`, is inconsistent with the true score.
+static void check_na_score(double result, double score, double limit) {
+  const double tol = 1e-6;
+  if (result < limit ? std::fabs(result - score) > tol : score < result - tol) {
+    Rcpp::stop("TS_NA_INCR_AUDIT mismatch: incremental %.6f, full %.6f, limit %.6f",
+               result, score, limit);
+  }
+}
+
 // IW/NA variant of the root-edge enumeration: the EW additive split
 // (base_split + Fitch join) is invalid for implied weights (concave) and
 // inapplicables (3-pass), so here we score each candidate by APPLYING it and
@@ -645,12 +656,16 @@ static int reroot_fragment(TreeState& tree, int frag_root,
 // (convergence only).  Snapshot the clean topology once, then
 // restore->apply->rescore per candidate so each starts clean.
 //
+// `scorer`, if given, must hold the current tree.  It rules out candidates that
+// would not improve the score, sparing them a full rescore.
+//
 // `should_stop` is polled once per rooting of the left half.  When it fires, the
 // best move found so far (if any) is still applied, so tree and best_score stay
 // in step; but a false return then certifies nothing.
 static bool try_root_edge_moves_rescore(TreeState& tree, const DataSet& ds,
                                         double& best_score,
-                                        const std::function<bool()>& should_stop) {
+                                        const std::function<bool()>& should_stop,
+                                        NaNeighbourScorer* scorer = nullptr) {
   const int n_tip = tree.n_tip;
   const int cL = tree.left[0];
   const int cR = tree.right[0];
@@ -688,13 +703,23 @@ static bool try_root_edge_moves_rescore(TreeState& tree, const DataSet& ds,
     return true;
   };
 
+  const bool audit = scorer && std::getenv("TS_NA_INCR_AUDIT") != nullptr;
   double best_cand = best_score;
   int bestLi = -1, bestRi = -1;
+  if (scorer) scorer->cut_root();
   for (int li = 0; li < nL && !should_stop(); ++li) {
+    if (scorer) scorer->reroot(metaL[li].first, metaL[li].second);
     for (int ri = 0; ri < nR; ++ri) {
       if (li == 0 && ri == 0) continue;            // identity = current tree
+      double bound = 0;
+      if (scorer) {
+        bound = scorer->score_rooted(metaR[ri].first, metaR[ri].second,
+                                     best_cand - eps);
+        if (bound >= best_cand - eps && !audit) continue;
+      }
       if (rejoin(li, ri)) {
         double cand = full_rescore(tree, ds);
+        if (audit) check_na_score(bound, cand, best_cand - eps);
         if (cand < best_cand - eps) { best_cand = cand; bestLi = li; bestRi = ri; }
       }
       restore_topology(tree, snap);                // back to clean state
@@ -961,8 +986,8 @@ uint64_t exact_verify_cache_key(const TreeState& tree, const DataSet& ds) {
 // (confirmed by dev/benchmarks/tbr_oracle_na.R: both the direct scan AND the
 // physical-reroot path leave improving NA neighbours).  At convergence this
 // sweeps every NON-root edge's TBR neighbourhood (the 2n-4 edges not incident on
-// the display root), scoring each candidate EXACTLY via apply_tbr_move +
-// full_rescore, applies the first strict improver found (first-improvement: the
+// the display root), testing each candidate EXACTLY (NaNeighbourScorer, or
+// apply_tbr_move + full_rescore), applies the first strict improver found (the
 // cheap approximate loop re-climbs between calls), and returns true.  The clip
 // loop structurally skips root-child clips, so the ONE root edge (cL-cR) is
 // enumerated separately at the optimum exit via try_root_edge_moves_rescore;
@@ -991,30 +1016,20 @@ static bool exact_verify_sweep(TreeState& tree, const DataSet& ds,
   std::vector<char> in_sub;
   std::vector<int> dfs, marked;
 
-  // TS_NA_INCR_AUDIT: validate the incremental dirty-rescore of each candidate
-  // against full_rescore (the prospective fast path for exact_verify). Decisions
-  // still use full_rescore — this only cross-checks the incremental score, so it
-  // is SAFE while developing. The incremental path uses the 3-seed dirty passes
-  // (nz, nx, clip_node) + Pass3 + (IW: extract+compute_iw | EW: +ew_offset),
-  // mirroring the SPR accept path but covering reroot via the clip_node seed.
+  // NaNeighbourScorer rules out candidates that would not improve the score; its
+  // verdicts match those of full_rescore(), at a small fraction of the cost.
+  // TS_NA_INCR_AUDIT checks each result against full_rescore(); TS_NA_NOINCR uses
+  // full_rescore() alone.
+  // HSJ and XFORM add terms that the scorer does not know -> full_rescore().
   const bool na_incr_audit = std::getenv("TS_NA_INCR_AUDIT") != nullptr;
-  // Incremental dirty rescore is the PRODUCTION DEFAULT for exact_verify
-  // candidates (validated byte-identical to legacy full_rescore: per-candidate
-  // audit + 180/180 roster climbs + 40/40 mission cells; ~25-30% native-NA
-  // mission wall). Kill-switch TS_NA_NOINCR restores the legacy full_rescore
-  // path. Disabled in audit mode (which uses full_rescore for decisions).
-  // getenv is read per exact_verify call (per-convergence, not per-candidate).
-  const bool na_incr = std::getenv("TS_NA_NOINCR") == nullptr && !na_incr_audit;
-  // Mirror score_tree/fitch_score_ew's dispatch exactly (NOT isfinite(concavity)):
-  // weighted modes (IW/XPIWE/PROFILE) extract per-pattern steps + compute_weighted;
-  // EW adds ew_offset. HSJ/XFORM have extra DP/Sankoff scoring score_tree wraps
-  // around fitch_score_ew, so the incremental path can't reproduce them -> skip.
   const bool ev_weighted = (ds.scoring_mode == ScoringMode::IW ||
                             ds.scoring_mode == ScoringMode::XPIWE ||
                             ds.scoring_mode == ScoringMode::PROFILE);
-  const bool ev_incr_ok = ev_weighted || ds.scoring_mode == ScoringMode::EW;
-  const double na_incr_tol = ev_weighted ? 1e-6 : 0.5;
-  std::vector<int> incr_char_steps;
+  const bool any_active = std::any_of(ds.blocks.begin(), ds.blocks.end(),
+      [](const CharBlock& blk) { return blk.active_mask != 0; });
+  const bool incremental =
+      (ev_weighted || ds.scoring_mode == ScoringMode::EW) && any_active &&
+      (na_incr_audit || std::getenv("TS_NA_NOINCR") == nullptr);
 
   tree.build_postorder();
   best_score = full_rescore(tree, ds);   // sync to the current (converged) tree
@@ -1060,6 +1075,8 @@ static bool exact_verify_sweep(TreeState& tree, const DataSet& ds,
 
   save_topology(tree, snap);
   in_sub.assign(tree.n_node, 0);
+  std::unique_ptr<NaNeighbourScorer> scorer;
+  if (incremental) scorer.reset(new NaNeighbourScorer(tree, ds));
 
   bool stopped = false;
   for (int clip_node = 0; clip_node < tree.n_node && !stopped; ++clip_node) {
@@ -1086,11 +1103,17 @@ static bool exact_verify_sweep(TreeState& tree, const DataSet& ds,
     collect_subtree_edges(tree, clip_node, sub_edges);   // fragment rerootings
     const int n_reroot = 1 + static_cast<int>(sub_edges.size());
 
+    if (scorer) scorer->cut(clip_node);
+
     bool found = false;
     for (int ri = 0; ri < n_reroot && !found; ++ri) {
       if (should_stop()) { stopped = true; break; }
       int rp = (ri == 0) ? -1 : sub_edges[ri - 1].first;   // -1 => SPR (no reroot)
       int rc = (ri == 0) ? -1 : sub_edges[ri - 1].second;
+      // "Rerooting" at the fragment's own root repeats the moves of ri == 0.
+      if (rp == clip_node) continue;
+      if (scorer) scorer->reroot(rp, rc);
+
       for (int below = 0; below < tree.n_node; ++below) {
         if (below == tree.n_tip || in_sub[below] || below == nx) continue;
         int above = tree.parent[below];
@@ -1098,80 +1121,30 @@ static bool exact_verify_sweep(TreeState& tree, const DataSet& ds,
         if (above < 0 || above == nx) continue;
         if (ri == 0 && below == ns) continue; // identity (no reroot, original spot)
 
+        const double limit = best_score - eps;
+        double result = 0;
+        if (scorer) {
+          result = scorer->score(below, limit);
+          if (result >= limit && !na_incr_audit) continue;
+        }
+        // Apply the move to `tree` itself, which must be fully scored if kept.
         if (!apply_tbr_move(tree, clip_node, rp, rc, above, below)) {
           restore_topology(tree, snap);
           continue;
         }
         tree.build_postorder();
-        double s;
-        if (na_incr_audit && ev_incr_ok) {
-          // INCREMENTAL AUDIT: recompute this candidate via the 3-seed dirty
-          // rescore from a clean BASE state, and compare to full_rescore.
-          // (The legacy loop maintains only base topology, not base state, so we
-          // reconstruct base state here.) full_rescore at the end overwrites the
-          // dirty modifications, so no save/restore-undo is needed in audit mode;
-          // we only clear the undo buffer to stop it growing across candidates.
-          restore_topology(tree, snap);
-          tree.build_postorder();
-          full_rescore(tree, ds);                                 // base state
-          apply_tbr_move(tree, clip_node, rp, rc, above, below);  // re-apply (known ok)
-          tree.build_postorder();
-          if (tree.prealloc_undo) tree.prealloc_undo->clear();
-          else tree.clip_undo_stack.clear();
-          int third = (clip_node >= tree.n_tip) ? clip_node : -1;
-          fitch_na_dirty_downpass(tree, ds, nz, nx, third);
-          fitch_na_dirty_uppass(tree, ds, nz, nx, third);
-          double s_incr;
-          if (ev_weighted) {
-            incr_char_steps.resize(ds.n_patterns);
-            fitch_na_pass3_score(tree, ds, &incr_char_steps);   // fused (= fast path)
-            s_incr = compute_weighted_score(ds, incr_char_steps);
-          } else {
-            s_incr = static_cast<double>(fitch_na_pass3_score(tree, ds)) + ds.ew_offset;
-          }
-          if (tree.prealloc_undo) tree.prealloc_undo->clear();
-          else tree.clip_undo_stack.clear();
-          s = full_rescore(tree, ds);                             // authoritative
-          if (std::fabs(s_incr - s) > na_incr_tol) {
-            Rcpp::stop("TS_NA_INCR_AUDIT mismatch clip=%d ri=%d below=%d rp=%d rc=%d "
-                       "incr=%.6f full=%.6f", clip_node, ri, below, rp, rc, s_incr, s);
-          }
-        } else if (na_incr && ev_incr_ok) {
-          // FAST incremental path: 3-seed dirty rescore is the decision score.
-          // State stays valid on accept; on reject it is undone below (restore_
-          // prealloc_undo / restore_saved_states) before restore_topology.
-          if (tree.prealloc_undo) tree.prealloc_undo->clear();
-          else tree.clip_undo_stack.clear();
-          int third = (clip_node >= tree.n_tip) ? clip_node : -1;
-          fitch_na_dirty_downpass(tree, ds, nz, nx, third);
-          fitch_na_dirty_uppass(tree, ds, nz, nx, third);
-          if (ev_weighted) {
-            // Fused: Pass3 fills char_steps in its own walk; skip extract.
-            incr_char_steps.resize(ds.n_patterns);
-            fitch_na_pass3_score(tree, ds, &incr_char_steps);
-            s = compute_weighted_score(ds, incr_char_steps);
-          } else {
-            s = static_cast<double>(fitch_na_pass3_score(tree, ds)) + ds.ew_offset;
-          }
-        } else {
-          s = full_rescore(tree, ds);
-        }
-        if (s < best_score - eps) {           // keep this improver applied
+        const double full = full_rescore(tree, ds);
+        if (scorer && na_incr_audit) check_na_score(result, full, limit);
+        if (full < limit) {                   // keep this improver applied
           if (cache_hit) {                    // TS_EV_AUDIT: cache lied
             Rcpp::stop("TS_EV_AUDIT: exact_verify cache returned FALSE (optimum) "
                        "for a topology with an improving neighbour (%.4f < %.4f) "
                        "- weighting-regime contamination in the cache key.",
-                       s, best_score);
+                       full, best_score);
           }
-          best_score = s;
+          best_score = full;
           found = true;
           break;
-        }
-        // Reject: fast path must undo the dirty-rescore state before topology,
-        // so the base state stays valid for the next candidate's dirty rescore.
-        if (na_incr && ev_incr_ok) {
-          if (tree.prealloc_undo) tree.restore_prealloc_undo();
-          else tree.restore_saved_states();
         }
         restore_topology(tree, snap);
       }
@@ -1194,7 +1167,8 @@ static bool exact_verify_sweep(TreeState& tree, const DataSet& ds,
   // FALSE — means a TRUE unrooted-TBR optimum over all 2n-3 edges, not just the
   // 2n-4 non-root ones.
   if (try_root_edge_moves_rescore(tree, ds, best_score,
-                                  [&] { return stopped = should_stop(); })) {
+                                  [&] { return stopped = should_stop(); },
+                                  scorer.get())) {
     return true;
   }
   if (stopped) return false;

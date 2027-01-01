@@ -66,6 +66,10 @@
 
 - `TBR()` no longer fails at random when given a tree with four leaves.
 
+- `MaximizeParsimony()` is faster with inapplicable characters under equal and
+  implied weights, particularly with many taxa.  Checking whether any neighbouring
+  tree is better now rules out most neighbours without scoring them in full.
+  Results are unchanged unless `maxSeconds` ends the search.
 - NNI, SPR and TBR functions, including `cNNI()` and `cSPR()`, now report the order
   of edges in the trees that they return correctly.  Trees derived from a tree
   labelled as in postorder could be misread by other functions, with splits lost.

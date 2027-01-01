@@ -1,5 +1,16 @@
 # The native-NA wall is `exact_verify_sweep`, not per-clip overhead
 
+> **Update (2026-12-26).** `exact_verify_sweep` now uses `NaNeighbourScorer`
+> (`src/ts_na_neighbours.*`), which prunes with a sound lower bound and gives
+> identical trees.  The bound is not the union of finals considered in (b) below,
+> but the cheapest labelling of the tree (regions + changes - 1), found by dynamic
+> programming; the proof is in the header.  Alone it prunes little on matrices
+> with much inapplicable data, but its slack sits in a few patterns (56 of 418 on
+> `mbank_X30754`), so those are scored exactly and the rest bounded.  One default
+> replicate of `mbank_X30754` (180 taxa) fell from 979 s to 85 s (seed 1) and from
+> 1167 s to 120 s (seed 2), with identical trees; the sweep is no longer most of
+> the time there.  The timings below predate this.
+
 **Question (2026-07-28).** The same matrix costs 74–151× more per ratchet re-opt cycle
 with inapplicables kept than recoded `-`→`?`, on **identical pattern and character
 counts** (Zanol2014 210 patterns both ways, Giles2015 236 both ways — only the state
